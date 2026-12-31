@@ -31,7 +31,7 @@ final class Combat {
         }
         health = player.health();
         var block = player.view().crosshair();
-        if (block != null && (block.block().endsWith("sand") || block.block().equals("minecraft:gravel"))
+        if (block != null && Mining.falling(block.block())
                 && block.y() == (int) Math.floor(player.eyeY())
                 && Math.abs(block.x() + 0.5 - player.x()) < 0.81
                 && Math.abs(block.z() + 0.5 - player.z()) < 0.81) {
@@ -78,6 +78,13 @@ final class Combat {
         }
         scan = 3;
         if (threat.type().equals("minecraft:creeper") && !player.inWater() && nearest < 5.5) {
+            if (player.equipped("minecraft:shield") && nearest < 3.6) {
+                var weapon = player.find(item -> item.endsWith("_sword") || item.endsWith("_pickaxe"));
+                if (weapon != null && player.selectedSlot() != weapon.slot()) {
+                    return Crafting.equip(player, weapon.slot());
+                }
+                return threat.aim(player).interact().sneaking();
+            }
             escapeUntil = player.tick() + 37;
             escapeYaw = 180 + threat.aim(player).yaw();
             return Controls.look(escapeYaw, 38);

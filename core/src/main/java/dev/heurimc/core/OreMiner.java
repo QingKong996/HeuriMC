@@ -194,7 +194,7 @@ final class OreMiner {
             if (Mining.liquid(hit.block()) || hit.block().equals("minecraft:bedrock")) {
                 return turn(player, feet);
             }
-            if (hit.block().endsWith("sand") || hit.block().equals("minecraft:gravel")) {
+            if (Mining.falling(hit.block())) {
                 fallingUntil = player.tick() + 15;
             }
             return Mining.breakBlock(player);

@@ -40,9 +40,9 @@ final class Workshop {
             }
         }
         if (player.count("minecraft:stone_pickaxe") > 0 && player.count(item -> item.endsWith("_shovel")) == 0
-                && player.count(Crafting::cobble) > 0 && player.count("minecraft:stick") >= 2
+                && player.count(Crafting::cobble) > 0
                 && player.count(Crafting::planks) >= 10) {
-            return crafting.start(player, Recipe.STONE_SHOVEL);
+            return crafting.start(player, player.count("minecraft:stick") >= 2 ? Recipe.STONE_SHOVEL : Recipe.STICKS);
         }
         return Crafting.close(player);
     }

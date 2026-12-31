@@ -12,6 +12,10 @@ final class Mining {
         return block.equals("minecraft:water") || block.equals("minecraft:lava");
     }
 
+    static boolean falling(String block) {
+        return block.equals("minecraft:gravel") || block.equals("minecraft:sand") || block.equals("minecraft:red_sand");
+    }
+
     static boolean filler(String item) {
         return switch (item) {
             case "minecraft:dirt", "minecraft:andesite", "minecraft:granite", "minecraft:diorite",

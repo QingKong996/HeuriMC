@@ -28,6 +28,11 @@ final class Outfit {
         boolean diamondTool = player.count("minecraft:diamond_pickaxe") > 0;
         boolean lighter = player.count("minecraft:flint_and_steel") > 0;
         boolean bucket = player.count(item -> item.equals("minecraft:bucket") || item.equals("minecraft:water_bucket")) > 0;
+        if (diamondTool && player.count(item -> item.endsWith("_shovel")) == 0
+                && player.count("minecraft:stick") >= 2 && player.count(Crafting::cobble) > 0
+                && shop.hasTable(player) && player.onGround() && player.inventory().size() < 34) {
+            return shop.craft(player, Recipe.STONE_SHOVEL);
+        }
         if (lighter && (obsidian || diamondTool && bucket)) {
             return shop.pack(player);
         }

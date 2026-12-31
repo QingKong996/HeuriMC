@@ -12,6 +12,7 @@ final class Pillar {
     private Pos checked;
     private int surfaceUntil;
     private int survey;
+    private int settleUntil;
 
     Controls surface(Observation player) {
         if (player.y() < 62) {
@@ -130,6 +131,13 @@ final class Pillar {
             return up;
         }
         var hit = player.view().crosshair();
+        if (hit != null && Mining.falling(hit.block())) {
+            settleUntil = player.tick() + 16;
+            return Mining.breakBlock(player);
+        }
+        if (player.tick() < settleUntil) {
+            return up;
+        }
         if (hit != null && hit.y() <= player.y() + 3 && !Mining.liquid(hit.block())) {
             return Mining.breakBlock(player);
         }
