@@ -35,9 +35,6 @@ public final class VisionTest implements ModInitializer {
     public void onInitialize() {
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
             player = (EntityPlayerMPFake) server.getPlayerList().getPlayers().getFirst();
-            var spawn = player.position();
-            float yaw = player.getYRot();
-            float pitch = player.getXRot();
             origin = new BlockPos(player.getBlockX(), player.level().getMaxY() - 16, player.getBlockZ());
             put(0, -2, 0, Blocks.STONE);
             player.snapTo(origin.getX() + 0.5, origin.getY() - 1, origin.getZ() + 0.5, 0, 0);
@@ -45,7 +42,9 @@ public final class VisionTest implements ModInitializer {
             occlusion();
             camera();
             player.setSprinting(false);
-            player.snapTo(spawn, yaw, pitch);
+            put(0, -2, 1, Blocks.STONE);
+            put(0, -2, 2, Blocks.STONE);
+            wall(Blocks.STONE);
             publish();
         });
         ServerTickEvents.END_SERVER_TICK.register(server -> {
