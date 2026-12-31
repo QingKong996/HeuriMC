@@ -12,34 +12,46 @@ final class GatherWood {
     private int pickupUntil;
     private int stuck;
     private int initialLogs;
+    private int chasing;
+    private int ignoreDrops;
 
     static boolean log(String item) {
         return item.endsWith("_log");
     }
 
     static int logs(Observation player) {
-        int count = 0;
-        for (var stack : player.inventory()) {
-            if (log(stack.item())) {
-                count += stack.count();
-            }
-        }
-        return count;
+        return player.count(GatherWood::log);
     }
 
     Controls step(Observation player) {
+        if (player.inWater() && !player.onGround()) {
+            if (target != null) {
+                forget(player);
+            }
+            return explore.step(player);
+        }
         if (target != null && (player.tick() >= deadline || logs(player) > initialLogs)) {
             forget(player);
         }
         for (var entity : player.view().entities()) {
-            if (entity.item() != null && log(entity.item())) {
+            if (entity.item() != null && log(entity.item()) && player.tick() >= ignoreDrops) {
+                if (++chasing > 55) {
+                    chasing = 0;
+                    ignoreDrops = player.tick() + 140;
+                    break;
+                }
                 var look = Pos.aim(player, entity.hitX(), entity.hitY(), entity.hitZ());
                 if (!Explore.unsafe(player, look.yaw())) {
+                    var obstruction = player.view().crosshair();
+                    if (player.horizontalCollision() && obstruction != null && obstruction.block().endsWith("_leaves")) {
+                        return look.mine();
+                    }
                     return look.move(Math.hypot(entity.hitX() - player.x(), entity.hitZ() - player.z()) > 0.45,
                             Explore.jump(player));
                 }
             }
         }
+        chasing = 0;
         if (target == null) {
             find(player);
         }
