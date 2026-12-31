@@ -8,16 +8,27 @@ public final class SurvivalPolicy implements Policy {
     private final Supplies supplies = new Supplies(shop);
     private final Outfit outfit = new Outfit(shop, food);
     private final WaterEscape water = new WaterEscape();
+    private final WaterLanding landing = new WaterLanding();
     private final FireEscape fire = new FireEscape();
     private final WaterBucket bucket = new WaterBucket();
     private final Obsidian obsidian = new Obsidian();
     private final Pillar pillar = new Pillar();
     private final PortalBuilder portal = new PortalBuilder();
+    private final Nether nether = new Nether(combat, shop);
+    private final Stronghold stronghold = new Stronghold();
+    private final DragonFight dragon = new DragonFight(combat);
+    private boolean seekingStronghold;
 
     @Override
     public Controls decide(Observation player) {
         if (player.tick() == 0) {
             backpack.remember(player);
+            seekingStronghold = player.dimension().equals("minecraft:overworld")
+                    && player.count("minecraft:ender_eye") >= 12;
+        }
+        boolean inNether = player.dimension().equals("minecraft:the_nether");
+        if (inNether) {
+            nether.observe(player);
         }
         if (player.menu().kind().equals("chest")) {
             return supplies.chest(player);
@@ -30,21 +41,60 @@ public final class SurvivalPolicy implements Policy {
         if (extinguish != null) {
             return extinguish;
         }
+        if (!inNether) {
+            var rescue = landing.step(player);
+            if (rescue != null) {
+                return rescue;
+            }
+        }
+        if (seekingStronghold && player.dimension().equals("minecraft:overworld")) {
+            var cliff = stronghold.descendCliff(player);
+            if (cliff != null) {
+                return cliff;
+            }
+        }
+        if (WaterEscape.needsAir(player)) {
+            return water.step(player, false);
+        }
         boolean overworld = player.dimension().equals("minecraft:overworld");
+        var obstruction = player.view().crosshair();
+        if (obstruction != null && Mining.vegetation(obstruction.block())
+                && obstruction.x() == (int) Math.floor(player.x())
+                && obstruction.y() == (int) Math.floor(player.eyeY())
+                && obstruction.z() == (int) Math.floor(player.z())) {
+            return player.still().mine();
+        }
         if (overworld) {
             bucket.remember(player);
+            if (player.inWater() && player.count("minecraft:bucket") > 0
+                    && player.count("minecraft:water_bucket") == 0) {
+                var fill = bucket.fill(player);
+                if (fill != null) {
+                    return fill;
+                }
+            }
+            if (bucket.justFilled(player) && player.onGround() && !player.inWater()) {
+                water.leaveBank(player, player.yaw() + 180);
+            }
             var flowing = obsidian.tend(player);
-            if (flowing != null && player.air() >= 260) {
+            if (flowing != null) {
                 return flowing;
             }
         }
-        if (!player.inWater() || player.air() >= 260) {
-            var defense = combat.defend(player);
-            if (defense != null) {
-                return defense;
+        if (player.dimension().equals("minecraft:the_end")) {
+            return dragon.step(player, food);
+        }
+        if (player.burning() && !player.inLava() && player.onGround()) {
+            var meal = food.eat(player);
+            if (meal != null) {
+                return meal;
             }
         }
-        var escape = water.step(player);
+        var defense = combat.defend(player);
+        if (defense != null) {
+            return defense;
+        }
+        var escape = water.step(player, seekingStronghold && overworld && stronghold.crossing(player));
         if (escape != null) {
             return escape;
         }
@@ -60,8 +110,27 @@ public final class SurvivalPolicy implements Policy {
         if (wear != null) {
             return wear;
         }
+        if (inNether || overworld && !portal.building()) {
+            var pickup = supplies.pickup(player);
+            if (pickup != null) {
+                return pickup;
+            }
+        }
+        if (inNether) {
+            var meal = outfit.travel(player);
+            return meal != null ? meal : nether.step(player);
+        }
         if (!overworld) {
             return player.still();
+        }
+        if (seekingStronghold || player.count("minecraft:ender_eye") >= Nether.EYES) {
+            seekingStronghold = true;
+            var leave = nether.exit(player);
+            if (leave == null && stronghold.travelling()) {
+                leave = outfit.travel(player);
+            }
+            var action = leave != null ? leave : stronghold.step(player);
+            return player.inWater() && action.click() == null ? action.move(action.forward(), true) : action;
         }
         if (portal.building()) {
             return portal.step(player);
@@ -70,7 +139,7 @@ public final class SurvivalPolicy implements Policy {
         if (forage != null) {
             return forage;
         }
-        if (player.count("minecraft:water_bucket") == 0) {
+        if (!player.inWater() && player.count("minecraft:water_bucket") == 0) {
             var fill = bucket.fill(player);
             if (fill != null) {
                 return fill;
@@ -84,6 +153,10 @@ public final class SurvivalPolicy implements Policy {
             return player.count("minecraft:water_bucket") > 0 ? obsidian.step(player) : bucket.seek(player);
         }
         var ascend = pillar.surface(player);
-        return ascend == null ? portal.step(player) : ascend;
+        if (ascend != null) {
+            return ascend;
+        }
+        var prepare = outfit.provisions(player);
+        return prepare != null ? prepare : portal.step(player);
     }
 }
