@@ -124,17 +124,18 @@ final class WaterBucket {
             destination = null;
         }
         if (destination == null) {
-            double nearest = 160;
+            double nearest = 180;
             for (var source : sources.values()) {
-                if (Math.abs(source.y() - player.y()) > 7
-                        || skipped.getOrDefault(source, 0) > player.tick()) {
+                double dy = Math.abs(source.y() - player.y());
+                if (dy > 32 || skipped.getOrDefault(source, 0) > player.tick()) {
                     continue;
                 }
                 double distance = source.distance(player);
-                if (distance < nearest) {
-                    nearest = distance;
+                double score = distance + dy * 2.5;
+                if (score < nearest) {
+                    nearest = score;
                     destination = source;
-                    until = player.tick() + 100 + (int) (distance * 14);
+                    until = player.tick() + 120 + (int) (distance * 14);
                 }
             }
         }
