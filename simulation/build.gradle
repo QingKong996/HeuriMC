@@ -4,6 +4,8 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Semaphore
 import javax.inject.Inject
 
 plugins {
@@ -100,21 +102,30 @@ interface EpisodeParameters extends WorkParameters {
     ConfigurableFileCollection getRuntime()
     DirectoryProperty getOutput()
     MapProperty<String, String> getSettings()
+    Property<String> getBatchId()
+    Property<Integer> getMaxConcurrent()
 }
 
 abstract class RunEpisode implements WorkAction<EpisodeParameters> {
+    static final ConcurrentHashMap<String, Semaphore> PERMITS = new ConcurrentHashMap<>()
+
     @Inject abstract ExecOperations getExecOperations()
 
     void execute() {
         File folder = parameters.output.get().asFile
         def settings = parameters.settings.get()
+        Semaphore gate = PERMITS.computeIfAbsent(parameters.batchId.get()) {
+            new Semaphore(parameters.maxConcurrent.get())
+        }
+        gate.acquire()
         long start = System.nanoTime()
         try {
             execOperations.javaexec {
                 workingDir folder
                 mainClass = 'dev.heurimc.launch.Launcher'
                 classpath = parameters.runtime
-                maxHeapSize = '2G'
+                maxHeapSize = '1536m'
+                jvmArgs '-XX:ActiveProcessorCount=4'
                 systemProperty 'fabric.development', 'true'
                 systemProperty 'java.awt.headless', 'true'
                 settings.each { key, value -> systemProperty "heurimc.${key}", value }
@@ -122,6 +133,8 @@ abstract class RunEpisode implements WorkAction<EpisodeParameters> {
         } catch (Exception failure) {
             Logging.getLogger(RunEpisode).error("Episode failed in ${folder}", failure)
             return
+        } finally {
+            gate.release()
         }
         if (new File(folder, 'summary.json').isFile()) {
             def timing = [wallSeconds: (System.nanoTime() - start) / 1e9]
@@ -186,29 +199,33 @@ abstract class Simulate extends DefaultTask {
         logger.lifecycle("HeuriMC results: ${batch}")
         long start = System.nanoTime()
         def queue = workerExecutor.noIsolation()
-        for (int index = 1; index <= episodes.get(); index++) {
-            File episode = new File(batch, index.toString())
-            if (!episode.mkdirs()) {
-                throw new GradleException("Cannot create ${episode}")
-            }
-            if (sources) {
-                File source = sources.size() == 1 ? sources.first() : sources[index - 1]
-                fileOperations.copy {
-                    from new File(source, 'world')
-                    into new File(episode, 'world')
-                    exclude 'session.lock'
+        String batchId = batch.name
+        try {
+            for (int index = 1; index <= episodes.get(); index++) {
+                File episode = new File(batch, index.toString())
+                if (!episode.mkdirs()) {
+                    throw new GradleException("Cannot create ${episode}")
+                }
+                if (sources) {
+                    File source = sources.size() == 1 ? sources.first() : sources[index - 1]
+                    fileOperations.copy {
+                        from new File(source, 'world')
+                        into new File(episode, 'world')
+                        exclude 'session.lock'
+                    }
+                }
+                queue.submit(RunEpisode) { params ->
+                    params.runtime.from(this.runtime)
+                    params.output.set(episode)
+                    params.settings.set(settings.collectEntries { key, value -> [key, value.toString()] })
+                    params.batchId.set(batchId)
+                    params.maxConcurrent.set(workers.get())
                 }
             }
-            queue.submit(RunEpisode) { params ->
-                params.runtime.from(this.runtime)
-                params.output.set(episode)
-                params.settings.set(settings.collectEntries { key, value -> [key, value.toString()] })
-            }
-            if (index % workers.get() == 0) {
-                queue.await()
-            }
+            queue.await()
+        } finally {
+            RunEpisode.PERMITS.remove(batchId)
         }
-        queue.await()
         def failed = (1..episodes.get()).findAll { !new File(batch, "${it}/timing.json").isFile() }
         def result = [wallSeconds: (System.nanoTime() - start) / 1e9, failed: failed]
         new File(batch, 'finished.json').setText(JsonOutput.toJson(result), 'UTF-8')
