@@ -23,7 +23,13 @@ ORANGE = "#c45c24"
 RED = "#a23246"
 MONO = "DejaVu Sans Mono"
 LOG = logging.getLogger("heurimc")
-STAGE_LABELS = {"log": "First log", "three_logs": "Hold 3 logs"}
+STAGE_LABELS = {
+    "log": "First log",
+    "three_logs": "Hold 3 logs",
+    "planks": "Planks",
+    "crafting_table": "Crafting table",
+    "wooden_pickaxe": "Wooden pickaxe",
+}
 
 
 def heading(fig, report, title, dark=False):

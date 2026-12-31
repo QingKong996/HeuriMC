@@ -17,7 +17,7 @@ from charts import render
 ROOT = Path(__file__).resolve().parents[1]
 SETTINGS = ("ticks", "mode", "fov", "width", "height")
 LOG = logging.getLogger("heurimc")
-STAGES = ("log", "three_logs")
+STAGES = ("log", "three_logs", "planks", "crafting_table", "wooden_pickaxe")
 
 
 def read(path):
@@ -91,7 +91,15 @@ def interval(successes, scheduled):
 
 
 def milestones(state, reached):
-    logs = sum(stack["count"] for stack in state["inventory"] if stack["item"].endswith("_log"))
+    logs = 0
+    for stack in state["inventory"]:
+        item = stack["item"].removeprefix("minecraft:")
+        if item.endswith("_log"):
+            logs += stack["count"]
+        if item.endswith("_planks"):
+            reached.setdefault("planks", state["tick"])
+        if item in STAGES:
+            reached.setdefault(item, state["tick"])
     if logs:
         reached.setdefault("log", state["tick"])
     if logs >= 3:
@@ -101,7 +109,8 @@ def milestones(state, reached):
 def stage_totals(batch):
     trials = batch["episodes"]
     result = {}
-    for stage in STAGES:
+    goals = STAGES[:max(2, STAGES.index(batch["objective"]) + 1)] if batch["objective"] in STAGES else STAGES
+    for stage in goals:
         times = [trial["firstTick"][stage] for trial in trials if stage in trial.get("firstTick", {})]
         result[stage] = {
             "successes": len(times),
