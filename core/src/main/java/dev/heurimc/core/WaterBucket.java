@@ -86,6 +86,10 @@ final class WaterBucket {
     }
 
     Controls seek(Observation player) {
+        if (player.y() < 56) {
+            destination = null;
+            return pillar.climb(player);
+        }
         if (destination != null && (player.tick() > until || destination.distance(player) < 1.7)) {
             sources.remove(region(destination));
             destination = null;

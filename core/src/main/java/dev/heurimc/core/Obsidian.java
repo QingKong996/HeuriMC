@@ -8,6 +8,7 @@ final class Obsidian {
     private static final String WATER = "minecraft:water_bucket";
     private static final String LAVA = "minecraft:lava";
     private final OreMiner tunnel = new OreMiner(-54);
+    private final Navigator shore = new Navigator();
     private final Map<Pos, Integer> cooled = new HashMap<>();
     private final Map<Pos, Integer> skipped = new HashMap<>();
     private Pos lake;
@@ -35,17 +36,19 @@ final class Obsidian {
         }
         var aim = Pos.aim(player, source.x() + 0.5, source.y() + 0.6, source.z() + 0.5);
         var bucket = player.find("minecraft:bucket"::equals);
-        if (age < 36 || bucket == null) {
+        if (age < 25 || bucket == null) {
             return aim.sneaking();
         }
         if (bucket.slot() != player.selectedSlot()) {
             return Crafting.equip(player, bucket.slot()).sneaking();
         }
         var hit = player.view().crosshair();
-        if (source.matches(hit) && hit.block().equals("minecraft:water") && age % 5 == 1) {
-            return player.still().sneaking().interact();
+        if (age % 5 == 0 && source.distance(player) < 4 && Mining.aligned(player, aim)
+                && (player.inWater() || hit != null && hit.block().equals("minecraft:water"))) {
+            return aim.interact();
         }
-        return aim.move(source.distance(player) > 2.5 && !Explore.unsafe(player, aim.yaw()), false).sneaking();
+        boolean closer = source.distance(player) > 2.5 && !Explore.unsafe(player, aim.yaw());
+        return aim.move(closer, closer && player.inWater());
     }
 
     Controls step(Observation player) {
@@ -94,13 +97,13 @@ final class Obsidian {
     }
 
     private Controls cool(Observation player) {
-        if (lake == null || attempts++ > 8) {
+        if (lake == null || attempts++ > 65) {
             if (lake != null) {
                 cooled.put(lake, player.tick() + 200);
             }
             lake = null;
             attempts = 0;
-            double best = 4.3;
+            double best = 7;
             for (var face : player.view().blocks()) {
                 if (!face.block().equals(LAVA) || !face.face().equals("up")
                         || face.y() >= player.y() || face.y() < player.y() - 2.1) {
@@ -115,6 +118,9 @@ final class Obsidian {
         }
         if (lake == null) {
             return null;
+        }
+        if (lake.distance(player) > 3.2 && attempts < 48) {
+            return shore.toward(player, lake.x() + 0.5, lake.z() + 0.5, 2.8);
         }
         Pos best = null;
         double nearest = 3.7;
@@ -146,7 +152,7 @@ final class Obsidian {
         source = best.offset(0, 1, 0);
         poured = player.tick();
         cooled.put(lake, player.tick() + 450);
-        attempts = 10;
+        attempts = 70;
         return player.still().interact();
     }
 

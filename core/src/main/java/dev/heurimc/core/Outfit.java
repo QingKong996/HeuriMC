@@ -100,6 +100,9 @@ final class Outfit {
         if (ingots < needed) {
             return iron.step(player);
         }
+        if (!obsidian && player.count("minecraft:water_bucket") == 0) {
+            return null;
+        }
         if (!lighter) {
             var gather = flint.step(player);
             if (gather != null) {

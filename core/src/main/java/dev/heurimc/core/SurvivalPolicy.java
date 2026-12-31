@@ -8,6 +8,7 @@ public final class SurvivalPolicy implements Policy {
     private final Supplies supplies = new Supplies(shop);
     private final Outfit outfit = new Outfit(shop, food);
     private final WaterEscape water = new WaterEscape();
+    private final FireEscape fire = new FireEscape();
     private final WaterBucket bucket = new WaterBucket();
     private final Obsidian obsidian = new Obsidian();
     private final Pillar pillar = new Pillar();
@@ -24,6 +25,10 @@ public final class SurvivalPolicy implements Policy {
         var menu = shop.menu(player);
         if (menu != null) {
             return menu;
+        }
+        var extinguish = fire.step(player);
+        if (extinguish != null) {
+            return extinguish;
         }
         boolean overworld = player.dimension().equals("minecraft:overworld");
         if (overworld) {

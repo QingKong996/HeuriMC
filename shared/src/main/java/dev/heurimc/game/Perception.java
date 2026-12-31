@@ -27,7 +27,8 @@ public final class Perception {
         close = view.crosshair() != null && view.blocks().size() < 28 && view.entities().isEmpty();
         return new Observation(tick, player.level().dimension().identifier().toString(),
                 player.getX(), player.getY(), player.getZ(), player.getEyeY(), player.getYRot(), player.getXRot(),
-                player.onGround(), player.isInWater(), player.horizontalCollision, player.getTicksFrozen() > 0,
+                player.onGround(), player.isInWater(), player.isInLava(), player.isOnFire(),
+                player.horizontalCollision, player.getTicksFrozen() > 0,
                 player.getHealth(), player.getFoodData().getFoodLevel(), player.getAirSupply(),
                 player.getAttackStrengthScale(0.5F) >= 0.98F, inventory.getSelectedSlot(), items, menu(player), view);
     }
