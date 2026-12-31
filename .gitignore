@@ -4,5 +4,6 @@
 *.iml
 /runs/
 /simulation/run/
+/client/run/
 /.venv/
 __pycache__/

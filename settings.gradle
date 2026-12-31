@@ -7,4 +7,4 @@ pluginManagement {
 }
 
 rootProject.name = 'HeuriMC'
-include 'core', 'simulation'
+include 'core', 'simulation', 'client'

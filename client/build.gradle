@@ -1,0 +1,34 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version '1.19.7'
+}
+
+base.archivesName = 'heurimc'
+
+loom {
+    clientOnlyMinecraftJar()
+}
+
+sourceSets.main.java.srcDir rootProject.file('shared/src/main/java')
+
+dependencies {
+    minecraft 'com.mojang:minecraft:26.4.1'
+    implementation 'net.fabricmc:fabric-loader:0.20.1'
+    implementation project(':core')
+}
+
+processResources {
+    inputs.property('version', project.version)
+    filesMatching('fabric.mod.json') {
+        expand(version: project.version)
+    }
+}
+
+jar {
+    from rootProject.file('LICENSE')
+    from { project(':core').sourceSets.main.output }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 25
+    options.compilerArgs.add('-Xlint:deprecation')
+}
