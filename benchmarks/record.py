@@ -10,6 +10,7 @@ import statistics
 import tempfile
 import zipfile
 from collections import Counter
+from datetime import datetime
 from pathlib import Path
 
 from charts import render
@@ -17,12 +18,15 @@ from charts import render
 
 ROOT = Path(__file__).resolve().parents[1]
 SETTINGS = ("ticks", "mode", "fov", "width", "height")
+DEFAULT_WORLDS = 100
 LOG = logging.getLogger("heurimc")
 STAGES = (
     "log", "three_logs", "planks", "crafting_table", "wooden_pickaxe", "cobblestone", "stone_pickaxe",
     "raw_iron", "furnace", "iron_ingot", "iron_pickaxe",
     "bucket", "diamond", "diamond_pickaxe", "flint_and_steel", "water_bucket",
     "obsidian", "ten_obsidian", "nether",
+    "golden_boots", "blaze_rod", "ender_pearl", "ender_eye",
+    "return_overworld", "end", "dragon_kill", "game_completion",
 )
 
 
@@ -46,12 +50,16 @@ def load_batch(folder, vision):
     result = read(folder / "finished.json")
     if batch["version"] != vision["version"]:
         raise ValueError(f"Version mismatch in {folder}")
+    failed = set(result["failed"])
+    if (batch["episodes"] < 1 or batch["workers"] < 1 or result["wallSeconds"] <= 0
+            or len(failed) != len(result["failed"]) or not failed.issubset(range(1, batch["episodes"] + 1))):
+        raise ValueError(f"Invalid batch outcome in {folder}")
     settings = {key: batch[key] for key in SETTINGS}
     objective = batch.get("objective", "survival")
     trials = []
     for number in range(1, batch["episodes"] + 1):
         episode = folder / str(number)
-        if number in result["failed"]:
+        if number in failed:
             trials.append({"number": number, "status": "error"})
             continue
         summary = read(episode / "summary.json")
@@ -67,8 +75,11 @@ def load_batch(folder, vision):
         if (summary["version"] != batch["version"] or summary["minecraft"] != vision["minecraft"]
                 or summary["settings"] != settings or player_ticks != summary["playerTicks"]
                 or not 0 < ticks <= settings["ticks"] or summary["status"] not in ("tick_limit", "died", "won")
-                or (summary["status"] == "won" and (objective != "game_completion" or not summary.get("credits")
-                    or not 0 < summary.get("dragonKillTick", 0) < ticks))
+                or bool(summary.get("credits")) != (summary["status"] == "won")
+                or not 0 <= summary.get("dragonKillTick", 0) <= ticks
+                or (summary["status"] == "won" and (objective != "game_completion"
+                    or not 0 < summary.get("dragonKillTick", 0) < ticks
+                    or summary["last"]["dimension"] != "minecraft:the_end"))
                 or (summary["status"] == "tick_limit" and ticks != settings["ticks"])):
             raise ValueError(f"Invalid episode outcome in {episode}")
         trials.append({
@@ -83,6 +94,7 @@ def load_batch(folder, vision):
             "tps": round(summary["tps"], 3),
             "horizontalDistance": round(summary["horizontalDistance"], 3),
             **({"dragonKillTick": summary["dragonKillTick"]} if summary.get("dragonKillTick") else {}),
+            **({"credits": True} if summary.get("credits") else {}),
         })
     if objective not in (*STAGES, "survival", "game_completion"):
         raise ValueError(f"Unknown benchmark objective {objective}")
@@ -96,6 +108,36 @@ def load_batch(folder, vision):
         "workers": batch["workers"],
         "wallSeconds": result["wallSeconds"],
         "episodes": trials,
+    }
+
+
+def combine_batches(batches):
+    first = batches[0]
+    if any(batch["snapshot"] is not None or batch["settings"]["mode"] != "sprint" for batch in batches):
+        raise ValueError("The baseline requires fresh random worlds in sprint mode")
+    if len(batches) == 1:
+        return first
+    if not re.fullmatch(r"[0-9a-f]{40}", first.get("revision", "")):
+        raise ValueError("Combining batches requires a fixed Git revision")
+    for key in ("revision", "settings", "objective"):
+        if any(batch.get(key) != first[key] for batch in batches):
+            raise ValueError(f"Inconsistent {key} across batches")
+    sources = []
+    episodes = []
+    for batch in sorted(batches, key=lambda b: datetime.fromisoformat(b["startedAt"])):
+        sources.append({
+            "id": batch["id"], "startedAt": batch["startedAt"], "workers": batch["workers"],
+            "wallSeconds": batch["wallSeconds"], "episodes": len(batch["episodes"]),
+        })
+        for trial in batch["episodes"]:
+            episodes.append({
+                **trial, "number": len(episodes) + 1,
+                "batchId": batch["id"], "sourceEpisode": trial["number"],
+            })
+    return {
+        **first, "id": sources[0]["id"], "startedAt": sources[0]["startedAt"], "sources": sources,
+        "episodes": episodes, "workers": max(batch["workers"] for batch in batches),
+        "wallSeconds": sum(batch["wallSeconds"] for batch in batches),
     }
 
 
@@ -113,6 +155,10 @@ def milestones(state, reached):
     obsidian = 0
     if state["dimension"] == "minecraft:the_nether":
         reached.setdefault("nether", state["tick"])
+    elif state["dimension"] == "minecraft:overworld" and "nether" in reached:
+        reached.setdefault("return_overworld", state["tick"])
+    elif state["dimension"] == "minecraft:the_end":
+        reached.setdefault("end", state["tick"])
     for stack in state["inventory"]:
         item = stack["item"].removeprefix("minecraft:")
         if item == "obsidian":
@@ -153,7 +199,7 @@ def totals(batch):
     trials = batch["episodes"]
     completed = [trial for trial in trials if trial["status"] != "error"]
     survivors = sum(trial["status"] != "died" for trial in completed)
-    full_games = completed if batch["objective"] == "game_completion" else []
+    full_games = trials if batch["objective"] == "game_completion" else []
     wins = sum(trial["status"] == "won" for trial in full_games)
     ticks = sum(trial["ticks"] for trial in completed)
     seconds = sum(trial["loopSeconds"] for trial in completed)
@@ -169,6 +215,7 @@ def totals(batch):
             "attempts": len(full_games),
             "wins": wins,
             "rate": round(wins / len(full_games), 6) if full_games else None,
+            **({"wilson95": interval(wins, len(full_games))} if full_games else {}),
         },
         "simulatedTicks": ticks,
         "simulatedSeconds": ticks / 20,
@@ -179,14 +226,24 @@ def totals(batch):
     }
 
 
-def record_tracks(folder, batch, destination):
+def record_tracks(folders, batch, destination):
+    trace_hashes = set()
     with destination.open("w", encoding="utf-8", newline="") as output:
         writer = csv.writer(output, lineterminator="\n")
         writer.writerow(("episode", "tick", "dx", "dz"))
         for trial in batch["episodes"]:
             if trial["status"] == "error":
                 continue
-            episode = folder / str(trial["number"])
+            folder = folders[trial.get("batchId", batch["id"])]
+            episode = folder / str(trial.get("sourceEpisode", trial["number"]))
+            if "sources" in batch:
+                trace = episode / "trace.jsonl.gz"
+                with (trace if trace.exists() else episode / "trace.jsonl").open("rb") as stream:
+                    digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                if digest in trace_hashes:
+                    raise ValueError(f"Duplicate trajectory in {episode}")
+                trace_hashes.add(digest)
+                trial["traceSha256"] = digest
             count = 0
             visible_faces = 0
             entity_ticks = 0
@@ -198,6 +255,8 @@ def record_tracks(folder, batch, destination):
                 state = frame["observation"]
                 milestones(state, reached)
                 if previous is None:
+                    if state["inventory"] or state["dimension"] != "minecraft:overworld":
+                        raise ValueError(f"Expected an empty inventory in the Overworld in {episode}")
                     start_x, start_z = state["x"], state["z"]
                 elif previous["dimension"] != state["dimension"]:
                     change = expected.pop(count, None)
@@ -206,6 +265,10 @@ def record_tracks(folder, batch, destination):
                     start_x += state["x"] - previous["x"]
                     start_z += state["z"] - previous["z"]
                 previous = state
+                if count + 1 == trial.get("dragonKillTick"):
+                    if state["dimension"] != "minecraft:the_end":
+                        raise ValueError(f"Invalid dragon kill in {episode}")
+                    reached["dragon_kill"] = count + 1
                 if count % 10 == 0 or count == trial["ticks"] - 1:
                     writer.writerow((trial["number"], count, round(state["x"] - start_x, 3),
                                      round(state["z"] - start_z, 3)))
@@ -224,6 +287,10 @@ def record_tracks(folder, batch, destination):
                 last = read(episode / "summary.json")["last"]
                 if last:
                     milestones(last, reached)
+                if trial["status"] == "won":
+                    if "dragon_kill" not in reached or previous["dimension"] != "minecraft:the_end":
+                        raise ValueError(f"Incomplete victory in {episode}")
+                    reached["game_completion"] = count
                 trial["firstTick"] = reached
             trial["meanVisibleFaces"] = round(visible_faces / count, 2)
             trial["ticksWithVisibleEntities"] = entity_ticks
@@ -285,14 +352,19 @@ def replay_pair(realtime, sprint, source, vision):
     return result
 
 
-def record(batch_path, output, pair_paths=(), parallel_path=None):
+def required_worlds(version):
+    return 200 if version == "2.0.0" else DEFAULT_WORLDS
+
+
+def record(batch_path, output, pair_paths=(), parallel_path=None, additional_batches=()):
     vision = read(ROOT / "simulation/build/reports/vision.json")
     version = vision["version"]
     if not re.fullmatch(r"\d+\.\d+\.\d+", version) or not vision["checks"]:
         raise ValueError("A verified three-part release version is required")
-    baseline = load_batch(batch_path, vision)
-    if baseline["snapshot"] is not None or baseline["settings"]["mode"] != "sprint":
-        raise ValueError("The baseline must be a sprint batch on fresh worlds")
+    paths = [path.resolve() for path in (batch_path, *additional_batches)]
+    folders = {path.name: path for path in paths}
+    fresh = [load_batch(path, vision) for path in paths]
+    baseline = combine_batches(fresh)
     pairs = [replay_pair(normal, fast, batch_path, vision) for normal, fast in pair_paths]
     parallel = load_batch(parallel_path, vision) if parallel_path else None
     if parallel and (parallel["workers"] < 2 or len(parallel["episodes"]) < 2):
@@ -304,10 +376,11 @@ def record(batch_path, output, pair_paths=(), parallel_path=None):
                 first = next(frames(parallel_path / str(trial["number"])))["observation"]["view"]
                 trial["initialVerticalFov"] = first["verticalFov"]
                 trial["initialHorizontalFov"] = first["horizontalFov"]
-    batches = [baseline] + [pair[mode] for pair in pairs for mode in ("realtime", "sprint")]
+    batches = fresh + [pair[mode] for pair in pairs for mode in ("realtime", "sprint")]
     if parallel:
         batches.append(parallel)
-    if len({batch["id"] for batch in batches}) != len(batches):
+    if (len({batch["id"] for batch in batches}) != len(batches)
+            or len({batch["startedAt"] for batch in fresh}) != len(fresh)):
         raise ValueError("Each batch can only be counted once")
     policies = {trial["policy"] for batch in batches for trial in batch["episodes"] if "policy" in trial}
     if len(policies) > 1:
@@ -334,12 +407,20 @@ def record(batch_path, output, pair_paths=(), parallel_path=None):
         "timingPairs": pairs,
         "parallel": parallel,
     }
+    if output.resolve() == ROOT / "benchmarks" and tuple(map(int, version.split("."))) >= (0, 7, 0):
+        if len(baseline["episodes"]) < required_worlds(version) or not baseline.get("revision"):
+            raise ValueError(f"Release {version} requires at least {required_worlds(version)} worlds at a fixed revision")
+        games = report["totals"]["gameCompletion"]
+        if version == "1.0.0" and not games["wins"]:
+            raise ValueError("Version 1.0.0 requires a verified game completion")
+        if version == "2.0.0" and (not games["attempts"] or games["wins"] * 10 < games["attempts"] * 9):
+            raise ValueError("Version 2.0.0 requires at least 90% game completion")
     releases = output / "releases"
     releases.mkdir(exist_ok=True, parents=True)
     destination = releases / version
     with tempfile.TemporaryDirectory(dir=output) as temp:
         stage = Path(temp)
-        record_tracks(batch_path, baseline, stage / "tracks.csv")
+        record_tracks(folders, baseline, stage / "tracks.csv")
         if baseline["objective"] != "survival":
             report["totals"]["milestones"] = stage_totals(baseline)
         summary = json.dumps(report, indent=2, allow_nan=False) + "\n"
@@ -358,8 +439,10 @@ if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     parser = argparse.ArgumentParser(description="Archive a verified release and redraw the benchmark figures.")
     parser.add_argument("batch", type=Path, help="A completed random-world sprint batch in runs/")
+    parser.add_argument("--additional-batch", type=Path, action="append", default=[],
+                        help="Another fresh batch with the same revision, objective and settings (repeatable)")
     parser.add_argument("--pair", type=Path, nargs=2, action="append", default=[], metavar=("REALTIME", "SPRINT"))
     parser.add_argument("--parallel", type=Path, help="An independent multi-worker validation batch")
     parser.add_argument("--output", type=Path, default=ROOT / "benchmarks")
     args = parser.parse_args()
-    record(args.batch, args.output, args.pair, args.parallel)
+    record(args.batch, args.output, args.pair, args.parallel, args.additional_batch)

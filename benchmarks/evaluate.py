@@ -5,7 +5,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from record import ROOT, load_batch, read, record
+from record import ROOT, load_batch, read, record, required_worlds
 
 
 GRADLE = ROOT / ("gradlew.bat" if os.name == "nt" else "gradlew")
@@ -31,6 +31,9 @@ def simulate(**settings):
 def evaluate(episodes, ticks, workers, output, replay):
     subprocess.run([GRADLE, "build", "--console=plain"], cwd=ROOT, check=True)
     vision = read(ROOT / "simulation/build/reports/vision.json")
+    minimum = required_worlds(vision["version"])
+    if episodes is None:
+        episodes = minimum
     if output and (output / "releases" / vision["version"]).exists():
         raise FileExistsError("This version is already archived. Omit --output for a local evaluation.")
     source = ""
@@ -38,6 +41,8 @@ def evaluate(episodes, ticks, workers, output, replay):
         changes = subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT)
         if not changes:
             source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    if output and output.resolve() == ROOT / "benchmarks" and (episodes < minimum or not source):
+        raise ValueError(f"Release evaluations require at least {minimum} worlds and a clean Git revision")
     fresh = simulate(episodes=episodes, workers=workers, ticks=ticks, mode="sprint", revision=source)
     if not replay:
         record(fresh, output or fresh / "report")
@@ -59,12 +64,12 @@ def evaluate(episodes, ticks, workers, output, replay):
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     parser = argparse.ArgumentParser(description="Run the HeuriMC survival, replay and concurrency benchmarks.")
-    parser.add_argument("--episodes", type=int, default=24, help="Number of fresh worlds (default 24)")
+    parser.add_argument("--episodes", type=int, help="Fresh worlds (default 100, or 200 for 2.0.0)")
     parser.add_argument("--ticks", type=int, default=1200)
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--skip-replay", action="store_true")
     parser.add_argument("--output", type=Path, help="Release archive directory (default runs/<batch>/report)")
     args = parser.parse_args()
-    if min(args.episodes, args.workers, args.ticks) < 1:
+    if (args.episodes is not None and args.episodes < 1) or min(args.workers, args.ticks) < 1:
         parser.error("--episodes, --workers and --ticks must be positive")
     evaluate(args.episodes, args.ticks, args.workers, args.output, not args.skip_replay)
