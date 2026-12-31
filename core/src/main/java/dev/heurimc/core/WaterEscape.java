@@ -10,6 +10,10 @@ final class WaterEscape {
     private Pos digging;
     private int clearAbove;
     private int checkAbove;
+    private Pos shore;
+    private int shoreUntil;
+    private int searchAfter;
+    private int survey;
 
     Controls step(Observation player) {
         if (player.freezing()) {
@@ -19,6 +23,12 @@ final class WaterEscape {
             wet++;
             dry = 0;
         } else if (player.onGround() || ++dry > 15) {
+            if (player.onGround() && player.y() >= 56) {
+                shore = Pos.feet(player);
+                shoreUntil = player.tick() + 300;
+            }
+            survey = 0;
+            searchAfter = 0;
             wet = 0;
             blocked = 0;
             ledge = null;
@@ -38,6 +48,12 @@ final class WaterEscape {
         }
         if (wet == 0) {
             return null;
+        }
+        if (wet > 45 && player.y() > 55 && player.air() >= 275) {
+            var swim = swimToShore(player);
+            if (swim != null) {
+                return swim;
+            }
         }
         if (player.horizontalCollision()) {
             blocked++;
@@ -122,5 +138,42 @@ final class WaterEscape {
             return digging.aim(player).move(false, afloat);
         }
         return ledge.aim(player).move(true, true);
+    }
+
+    private Controls swimToShore(Observation player) {
+        if (player.tick() < searchAfter) {
+            return null;
+        }
+        if (shore != null && (player.tick() > shoreUntil || shore.distance(player) < 0.4
+                || Math.abs(shore.y() - player.y()) > 2.2)) {
+            shore = null;
+            searchAfter = player.tick() + 50;
+            return null;
+        }
+        if (shore == null) {
+            double best = 23;
+            for (var face : player.view().blocks()) {
+                if (!face.face().equals("up") || !Navigator.dryGround(face.block())
+                        || face.y() + 1 < player.y() - 0.2 || face.y() + 1 > player.y() + 1.7) {
+                    continue;
+                }
+                Pos bank = Pos.of(face).offset(0, 1, 0);
+                double distance = bank.distance(player);
+                if (distance < best && distance > 0.5) {
+                    best = distance;
+                    shore = bank;
+                    shoreUntil = player.tick() + 48 + (int) (distance * 16);
+                }
+            }
+            if (shore == null) {
+                if (++survey >= 6) {
+                    survey = 0;
+                    searchAfter = player.tick() + 82;
+                }
+                return Controls.look(player.yaw() + 60, 16).move(false, true);
+            }
+        }
+        survey = 0;
+        return Controls.look(shore.aim(player).yaw(), 18).move(true, true);
     }
 }

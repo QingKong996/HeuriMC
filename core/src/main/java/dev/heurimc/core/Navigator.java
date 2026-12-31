@@ -298,6 +298,10 @@ final class Navigator {
         return name.isEmpty() || name.equals("water");
     }
 
+    static boolean dryGround(String block) {
+        return !Mining.liquid(block) && floor(block.substring(block.indexOf(':') + 1));
+    }
+
     private static boolean floor(String name) {
         return !DANGER.contains(name) && (SOIL.contains(name) || ROCK.contains(name)
                 || GROUND.contains(name) || name.endsWith("_block") || name.endsWith("_leaves")

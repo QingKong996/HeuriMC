@@ -38,13 +38,15 @@ public final class SurvivalPolicy implements Policy {
                 return flowing;
             }
         }
+        if (!player.inWater() || player.air() >= 260) {
+            var defense = combat.defend(player);
+            if (defense != null) {
+                return defense;
+            }
+        }
         var escape = water.step(player);
         if (escape != null) {
             return escape;
-        }
-        var defense = combat.defend(player);
-        if (defense != null) {
-            return defense;
         }
         var eat = food.eat(player);
         if (eat != null) {
