@@ -49,7 +49,7 @@ final class Outfit {
                 return pack;
             }
             if (huntingUntil == 0) {
-                huntingUntil = player.tick() + 680;
+                huntingUntil = player.tick() + (player.food() < 15 ? 1550 : 1050);
             }
             if (player.y() >= 58 && !diamondTool && !bucket && player.tick() < huntingUntil && Food.portions(player) < 5) {
                 var hunt = food.hunt(player);
@@ -74,14 +74,18 @@ final class Outfit {
             return shop.craft(player, Recipe.BUCKET);
         }
         int needed = (ironTool || obsidian ? 0 : 3) + (bucket || obsidian ? 0 : 3) + (lighter ? 0 : 1);
+        boolean shield = !obsidian && !diamondTool && !player.equipped("minecraft:shield")
+                && player.count("minecraft:shield") == 0 && player.count(Crafting::planks) >= 12;
+        if (shield && ironTool && bucket && ingots > needed) {
+            return shop.craft(player, Recipe.SHIELD);
+        }
+        if (shield && !ironTool) {
+            needed++;
+        }
         int rock = player.count(Crafting::cobble);
         if (ingots < needed && player.count("minecraft:raw_iron") + ingots >= needed
                 && (shop.hasFurnace(player) || rock >= 8)) {
             return shop.smelt(player);
-        }
-        if (ironTool && bucket && ingots > needed && !player.equipped("minecraft:shield")
-                && player.count("minecraft:shield") == 0 && player.count(Crafting::planks) >= 12) {
-            return shop.craft(player, Recipe.SHIELD);
         }
         int stoneDurability = 0;
         for (var stack : player.inventory()) {
