@@ -9,6 +9,12 @@ loom {
 }
 
 sourceSets.main.java.srcDir rootProject.file('shared/src/main/java')
+sourceSets {
+    clientTest {
+        compileClasspath += sourceSets.main.compileClasspath
+        runtimeClasspath += configurations.runtimeClasspath.filter { !it.name.startsWith('heurimc-core-') }
+    }
+}
 
 dependencies {
     minecraft 'com.mojang:minecraft:26.4.1'
@@ -32,3 +38,18 @@ tasks.withType(JavaCompile).configureEach {
     options.release = 25
     options.compilerArgs.add('-Xlint:deprecation')
 }
+
+tasks.register('verifyClient', JavaExec) {
+    group = 'verification'
+    description = 'Load the packaged client and apply its mixins in an isolated Fabric client runtime.'
+    dependsOn jar, clientTestClasses
+    classpath = sourceSets.clientTest.runtimeClasspath.filter { it.exists() } + files(tasks.jar.archiveFile)
+    mainClass = 'dev.heurimc.launch.ClientCheck'
+    systemProperty 'fabric.development', 'true'
+    systemProperty 'java.awt.headless', 'true'
+    maxHeapSize = '1G'
+    timeout.set(java.time.Duration.ofMinutes(2))
+    workingDir = temporaryDir
+}
+
+check.dependsOn verifyClient
