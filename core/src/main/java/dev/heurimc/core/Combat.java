@@ -266,6 +266,9 @@ final class Combat {
             guarding = player.tick();
             return aim.interact();
         }
+        if (player.dimension().equals("minecraft:the_nether") && target.type().equals("minecraft:enderman")) {
+            return aim;
+        }
         boolean close = distance < 2.45;
         return aim.move(!close && !Explore.unsafe(player, aim.yaw()), player.inWater() || !close && Explore.jump(player));
     }

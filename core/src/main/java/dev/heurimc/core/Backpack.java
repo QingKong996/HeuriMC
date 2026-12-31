@@ -11,7 +11,12 @@ final class Backpack {
             "minecraft:granite", "minecraft:diorite", "minecraft:andesite", "minecraft:tuff",
             "minecraft:dirt", "minecraft:gravel", "minecraft:sandstone", "minecraft:dripstone_block",
             "minecraft:sulfur", "minecraft:cinnabar", "minecraft:raw_copper", "minecraft:leaf_litter",
-            "minecraft:netherrack", "minecraft:basalt", "minecraft:calcite", "minecraft:redstone");
+            "minecraft:netherrack", "minecraft:basalt", "minecraft:calcite", "minecraft:redstone",
+            "minecraft:soul_sand", "minecraft:soul_soil", "minecraft:quartz", "minecraft:nether_brick",
+            "minecraft:magma_cream", "minecraft:leather", "minecraft:crying_obsidian",
+            "minecraft:fire_charge", "minecraft:nether_wart_block", "minecraft:weeping_vines",
+            "minecraft:crimson_roots", "minecraft:warped_roots", "minecraft:wildflowers",
+            "minecraft:rotten_flesh", "minecraft:spider_eye", "minecraft:bone", "minecraft:gunpowder");
     private final Map<String, Integer> protectedItems = new HashMap<>();
     private int nextDrop;
 
