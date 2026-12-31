@@ -5,6 +5,8 @@ import java.util.Map;
 
 final class Explore {
     private final Map<Pos, Integer> visits = new HashMap<>();
+    private final Navigator detour = new Navigator();
+    private int detourUntil;
     private float heading;
     private float candidate;
     private double best;
@@ -16,6 +18,9 @@ final class Explore {
     private double lastZ;
 
     Controls step(Observation player) {
+        if (player.tick() < detourUntil) {
+            return detour.wander(player);
+        }
         if (walkTicks == 0 && scan == 0) {
             heading = player.yaw();
             lastX = player.x();
@@ -50,7 +55,16 @@ final class Explore {
             stuck = 0;
             return Controls.look(heading, 25).move(false, player.inWater());
         }
-        return Controls.look(heading, 22).move(true, jump(player));
+        if (player.onGround() && !player.inWater() && !player.horizontalCollision() && !support(player, heading)) {
+            var down = Controls.look(heading, 58);
+            if (!Mining.aligned(player, down)) {
+                return down.sneaking();
+            }
+            detourUntil = player.tick() + 40;
+            nextScan = walkTicks;
+            return detour.wander(player);
+        }
+        return Controls.look(heading, 38).move(true, jump(player));
     }
 
     private void consider(Observation player) {
@@ -85,6 +99,19 @@ final class Explore {
 
     static boolean jump(Observation player) {
         return player.inWater() || player.onGround() && player.horizontalCollision();
+    }
+
+    static boolean support(Observation player, float yaw) {
+        double angle = Math.toRadians(yaw);
+        int x = (int) Math.floor(player.x() - Math.sin(angle));
+        int z = (int) Math.floor(player.z() + Math.cos(angle));
+        for (var face : player.view().blocks()) {
+            if (face.x() == x && face.z() == z && face.y() >= player.y() - 3 && face.y() <= player.y()
+                    && !face.block().equals("minecraft:lava") && !face.block().equals("minecraft:powder_snow")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     static boolean unsafe(Observation player, float yaw) {

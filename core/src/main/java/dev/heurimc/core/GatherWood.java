@@ -5,6 +5,7 @@ import java.util.Map;
 
 final class GatherWood {
     private final Explore explore = new Explore();
+    private final Navigator navigator = new Navigator();
     private final Map<Pos, Integer> avoid = new HashMap<>();
     private Pos target;
     private int deadline;
@@ -79,6 +80,9 @@ final class GatherWood {
         if (Explore.unsafe(player, aim.yaw()) || stuck > 75) {
             forget(player);
             return explore.step(player);
+        }
+        if (distance > 3.2 && !player.inWater() && !Explore.support(player, aim.yaw())) {
+            return navigator.toward(player, target.x() + 0.5, target.z() + 0.5, 2.5);
         }
         if (cross != null && Math.abs(aim.pitch() - player.pitch()) < 5
                 && Math.cos(Math.toRadians(aim.yaw() - player.yaw())) > 0.99) {
