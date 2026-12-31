@@ -29,6 +29,8 @@ STAGE_LABELS = {
     "planks": "Planks",
     "crafting_table": "Crafting table",
     "wooden_pickaxe": "Wooden pickaxe",
+    "cobblestone": "Stone material",
+    "stone_pickaxe": "Stone pickaxe",
 }
 
 

@@ -17,7 +17,7 @@ from charts import render
 ROOT = Path(__file__).resolve().parents[1]
 SETTINGS = ("ticks", "mode", "fov", "width", "height")
 LOG = logging.getLogger("heurimc")
-STAGES = ("log", "three_logs", "planks", "crafting_table", "wooden_pickaxe")
+STAGES = ("log", "three_logs", "planks", "crafting_table", "wooden_pickaxe", "cobblestone", "stone_pickaxe")
 
 
 def read(path):
@@ -98,6 +98,8 @@ def milestones(state, reached):
             logs += stack["count"]
         if item.endswith("_planks"):
             reached.setdefault("planks", state["tick"])
+        if item in ("cobbled_deepslate", "blackstone"):
+            reached.setdefault("cobblestone", state["tick"])
         if item in STAGES:
             reached.setdefault(item, state["tick"])
     if logs:
