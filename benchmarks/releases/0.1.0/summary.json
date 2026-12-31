@@ -1,0 +1,677 @@
+{
+  "version": "0.1.0",
+  "minecraft": "26.4.1",
+  "policy": "MovementProbe",
+  "visionChecks": [
+    "Front target visible",
+    "Rear target hidden",
+    "Distant target outside reach",
+    "Horizontal FOV at 16:9",
+    "Wide frame includes side target",
+    "Square frame excludes side target",
+    "Narrow FOV excludes side target",
+    "Upper target outside 70 degrees",
+    "Upper target within 110 degrees",
+    "Pitch reveals upper target",
+    "Turning reveals rear target",
+    "Crosshair reports reachable face",
+    "Unobstructed entity visible",
+    "Wall hides block",
+    "Wall hides entity",
+    "Wall is first hit",
+    "Removing wall reveals entity",
+    "Invisible entity hidden",
+    "Removing wall reveals block",
+    "Targets beyond 24 blocks hidden",
+    "Base camera FOV",
+    "Submerged camera FOV",
+    "Sprint smoothly widens FOV"
+  ],
+  "totals": {
+    "scheduled": 24,
+    "survived": 20,
+    "deaths": 4,
+    "errors": 0,
+    "survivalRate": 0.833333,
+    "survivalWilson95": [
+      0.641469,
+      0.933213
+    ],
+    "gameCompletion": {
+      "attempts": 0,
+      "wins": 0,
+      "rate": null
+    },
+    "simulatedTicks": 26486,
+    "simulatedSeconds": 1324.3,
+    "loopSeconds": 119.764,
+    "loopTps": 221.151,
+    "loopSpeedup": 11.058,
+    "batchSpeedup": 3.016
+  },
+  "baseline": {
+    "id": "20261231-232014-c6356f05",
+    "startedAt": "2026-12-31T15:20:14.798136900Z",
+    "snapshot": null,
+    "objective": "survival",
+    "settings": {
+      "ticks": 1200,
+      "mode": "sprint",
+      "fov": 70,
+      "width": 1920,
+      "height": 1080
+    },
+    "workers": 1,
+    "wallSeconds": 439.1628558,
+    "episodes": [
+      {
+        "number": 1,
+        "policy": "MovementProbe",
+        "status": "tick_limit",
+        "finalHealth": 20.0,
+        "ticks": 1200,
+        "loopSeconds": 5.1008148,
+        "wallSeconds": 17.8392186,
+        "tps": 235.257,
+        "horizontalDistance": 102.705,
+        "meanVisibleFaces": 57.27,
+        "ticksWithVisibleEntities": 0,
+        "minimumHealth": 20.0
+      },
+      {
+        "number": 2,
+        "policy": "MovementProbe",
+        "status": "tick_limit",
+        "finalHealth": 20.0,
+        "ticks": 1200,
+        "loopSeconds": 3.9218819,
+        "wallSeconds": 16.8911967,
+        "tps": 305.976,
+        "horizontalDistance": 201.547,
+        "meanVisibleFaces": 109.68,
+        "ticksWithVisibleEntities": 0,
+        "minimumHealth": 20.0
+      },
+      {
+        "number": 3,
+        "policy": "MovementProbe",
+        "status": "tick_limit",
+        "finalHealth": 20.0,
+        "ticks": 1200,
+        "loopSeconds": 5.0102469,
+        "wallSeconds": 17.4175376,
+        "tps": 239.509,
+        "horizontalDistance": 81.674,
+        "meanVisibleFaces": 59.83,
+        "ticksWithVisibleEntities": 0,
+        "minimumHealth": 20.0
+      },
+      {
+        "number": 4,
+        "policy": "MovementProbe",
+        "status": "tick_limit",
+        "finalHealth": 20.0,
+        "ticks": 1200,
+        "loopSeconds": 4.7721145,
+        "wallSeconds": 18.8881064,
+        "tps": 251.461,
+        "horizontalDistance": 70.6,
+        "meanVisibleFaces": 41.95,
+        "ticksWithVisibleEntities": 57,
+        "minimumHealth": 18.0
+      },
+      {
+        "number": 5,
+        "policy": "MovementProbe",
+        "status": "tick_limit",
+        "finalHealth": 20.0,
+        "ticks": 1200,
+        "loopSeconds": 5.6702589,
+        "wallSeconds": 19.7222102,
+        "tps": 211.631,
+        "horizontalDistance": 146.234,
+        "meanVisibleFaces": 99.4,
+        "ticksWithVisibleEntities": 3,
+        "minimumHealth": 18.0
+      },
+      {
+        "number": 6,
+        "policy": "MovementProbe",
+        "status": "tick_limit",
+        "finalHealth": 4.5001984,
+        "ticks": 1200,
+        "loopSeconds": 7.649736,
+        "wallSeconds": 22.8711373,
+        "tps": 156.868,
+        "horizontalDistance": 102.472,
+        "meanVisibleFaces": 64.31,
+        "ticksWithVisibleEntities": 72,
+        "minimumHealth": 4.5001984
+      },
+      {
+        "number": 7,
+        "policy": "MovementProbe",
+        "status": "tick_limit",
+        "finalHealth": 20.0,
+        "ticks": 1200,
+        "loopSeconds": 5.484706,
+        "wallSeconds": 19.0509744,
+        "tps": 218.79,
+        "horizontalDistance": 187.734,
+        "meanVisibleFaces": 115.28,
+        "ticksWithVisibleEntities": 0,
+        "minimumHealth": 20.0
+      },
+      {
+        "number": 8,
+        "policy": "MovementProbe",
+        "status": "tick_limit",
+        "finalHealth": 20.0,
+        "ticks": 1200,
+        "loopSeconds": 4.9946069,
+        "wallSeconds": 18.6430165,
+        "tps": 240.259,
+        "horizontalDistance": 86.493,
+        "meanVisibleFaces": 61.48,
+        "ticksWithVisibleEntities": 68,
+        "minimumHealth": 20.0
+      },
+      {
+        "number": 9,
+        "policy": "MovementProbe",
+        "status": "tick_limit",
+        "finalHealth": 20.0,
+        "ticks": 1200,
+        "loopSeconds": 5.1150666,
+        "wallSeconds": 17.712379,
+        "tps": 234.601,
+        "horizontalDistance": 136.396,
+        "meanVisibleFaces": 76.53,
+        "ticksWithVisibleEntities": 0,
+        "minimumHealth": 19.0
+      },
+      {
+        "number": 10,
+        "policy": "MovementProbe",
+        "status": "tick_limit",
+        "finalHealth": 20.0,
+        "ticks": 1200,
+        "loopSeconds": 4.8417076,
+        "wallSeconds": 17.320682,
+        "tps": 247.846,
+        "horizontalDistance": 208.477,
+        "meanVisibleFaces": 133.26,
+        "ticksWithVisibleEntities": 0,
+        "minimumHealth": 20.0
+      },
+      {
+        "number": 11,
+        "policy": "MovementProbe",
+        "status": "tick_limit",
+        "finalHealth": 20.0,
+        "ticks": 1200,
+        "loopSeconds": 5.2106823,
+        "wallSeconds": 18.76284,
+        "tps": 230.296,
+        "horizontalDistance": 35.6,
+        "meanVisibleFaces": 34.25,
+        "ticksWithVisibleEntities": 0,
+        "minimumHealth": 18.0
+      },
+      {
+        "number": 12,
+        "policy": "MovementProbe",
+        "status": "tick_limit",
+        "finalHealth": 14.333332,
+        "ticks": 1200,
+        "loopSeconds": 4.9085536,
+        "wallSeconds": 18.9343758,
+        "tps": 244.471,
+        "horizontalDistance": 110.577,
+        "meanVisibleFaces": 63.65,
+        "ticksWithVisibleEntities": 0,
+        "minimumHealth": 14.0
+      },
+      {
+        "number": 13,
+        "policy": "MovementProbe",
+        "status": "died",
+        "finalHealth": 0,
+        "ticks": 706,
+        "loopSeconds": 3.8404069,
+        "wallSeconds": 17.2476935,
+        "tps": 183.835,
+        "horizontalDistance": 69.495,
+        "meanVisibleFaces": 77.16,
+        "ticksWithVisibleEntities": 55,
+        "minimumHealth": 0
+      },
+      {
+        "number": 14,
+        "policy": "MovementProbe",
+        "status": "tick_limit",
+        "finalHealth": 20.0,
+        "ticks": 1200,
+        "loopSeconds": 5.4190234,
+        "wallSeconds": 19.5583462,
+        "tps": 221.442,
+        "horizontalDistance": 143.622,
+        "meanVisibleFaces": 95.81,
+        "ticksWithVisibleEntities": 392,
+        "minimumHealth": 20.0
+      },
+      {
+        "number": 15,
+        "policy": "MovementProbe",
+        "status": "tick_limit",
+        "finalHealth": 20.0,
+        "ticks": 1200,
+        "loopSeconds": 4.9069884,
+        "wallSeconds": 17.7765407,
+        "tps": 244.549,
+        "horizontalDistance": 145.006,
+        "meanVisibleFaces": 97.98,
+        "ticksWithVisibleEntities": 114,
+        "minimumHealth": 20.0
+      },
+      {
+        "number": 16,
+        "policy": "MovementProbe",
+        "status": "died",
+        "finalHealth": 0,
+        "ticks": 309,
+        "loopSeconds": 2.4949524,
+        "wallSeconds": 15.5348189,
+        "tps": 123.85,
+        "horizontalDistance": 27.724,
+        "meanVisibleFaces": 81.55,
+        "ticksWithVisibleEntities": 6,
+        "minimumHealth": 0
+      },
+      {
+        "number": 17,
+        "policy": "MovementProbe",
+        "status": "died",
+        "finalHealth": 0,
+        "ticks": 926,
+        "loopSeconds": 3.6779676,
+        "wallSeconds": 16.1734086,
+        "tps": 251.769,
+        "horizontalDistance": 83.311,
+        "meanVisibleFaces": 39.5,
+        "ticksWithVisibleEntities": 0,
+        "minimumHealth": 0
+      },
+      {
+        "number": 18,
+        "policy": "MovementProbe",
+        "status": "tick_limit",
+        "finalHealth": 18.0,
+        "ticks": 1200,
+        "loopSeconds": 5.2299726,
+        "wallSeconds": 18.306285,
+        "tps": 229.447,
+        "horizontalDistance": 189.188,
+        "meanVisibleFaces": 114.11,
+        "ticksWithVisibleEntities": 34,
+        "minimumHealth": 18.0
+      },
+      {
+        "number": 19,
+        "policy": "MovementProbe",
+        "status": "tick_limit",
+        "finalHealth": 20.0,
+        "ticks": 1200,
+        "loopSeconds": 6.081271,
+        "wallSeconds": 19.5897784,
+        "tps": 197.327,
+        "horizontalDistance": 207.965,
+        "meanVisibleFaces": 126.94,
+        "ticksWithVisibleEntities": 301,
+        "minimumHealth": 20.0
+      },
+      {
+        "number": 20,
+        "policy": "MovementProbe",
+        "status": "died",
+        "finalHealth": 0,
+        "ticks": 545,
+        "loopSeconds": 4.0221123,
+        "wallSeconds": 17.06359,
+        "tps": 135.501,
+        "horizontalDistance": 50.6,
+        "meanVisibleFaces": 23.97,
+        "ticksWithVisibleEntities": 0,
+        "minimumHealth": 0
+      },
+      {
+        "number": 21,
+        "policy": "MovementProbe",
+        "status": "tick_limit",
+        "finalHealth": 20.0,
+        "ticks": 1200,
+        "loopSeconds": 5.466333,
+        "wallSeconds": 18.3918982,
+        "tps": 219.526,
+        "horizontalDistance": 119.133,
+        "meanVisibleFaces": 76.98,
+        "ticksWithVisibleEntities": 0,
+        "minimumHealth": 18.0
+      },
+      {
+        "number": 22,
+        "policy": "MovementProbe",
+        "status": "tick_limit",
+        "finalHealth": 20.0,
+        "ticks": 1200,
+        "loopSeconds": 4.6166191,
+        "wallSeconds": 17.8743076,
+        "tps": 259.93,
+        "horizontalDistance": 97.999,
+        "meanVisibleFaces": 67.84,
+        "ticksWithVisibleEntities": 0,
+        "minimumHealth": 20.0
+      },
+      {
+        "number": 23,
+        "policy": "MovementProbe",
+        "status": "tick_limit",
+        "finalHealth": 20.0,
+        "ticks": 1200,
+        "loopSeconds": 5.6925969,
+        "wallSeconds": 18.6424143,
+        "tps": 210.8,
+        "horizontalDistance": 193.786,
+        "meanVisibleFaces": 102.01,
+        "ticksWithVisibleEntities": 0,
+        "minimumHealth": 19.0
+      },
+      {
+        "number": 24,
+        "policy": "MovementProbe",
+        "status": "tick_limit",
+        "finalHealth": 5.3333335,
+        "ticks": 1200,
+        "loopSeconds": 5.6358129,
+        "wallSeconds": 18.8556715,
+        "tps": 212.924,
+        "horizontalDistance": 113.688,
+        "meanVisibleFaces": 96.79,
+        "ticksWithVisibleEntities": 0,
+        "minimumHealth": 2.5
+      }
+    ]
+  },
+  "timingPairs": [
+    {
+      "realtime": {
+        "id": "20261231-232745-5525aba8",
+        "startedAt": "2026-12-31T15:27:45.510994Z",
+        "snapshot": "20261231-232014-c6356f05/1",
+        "objective": "survival",
+        "settings": {
+          "ticks": 600,
+          "mode": "realtime",
+          "fov": 70,
+          "width": 1920,
+          "height": 1080
+        },
+        "workers": 1,
+        "wallSeconds": 39.249102,
+        "episodes": [
+          {
+            "number": 1,
+            "policy": "MovementProbe",
+            "status": "tick_limit",
+            "finalHealth": 20.0,
+            "ticks": 600,
+            "loopSeconds": 29.9507087,
+            "wallSeconds": 39.1580552,
+            "tps": 20.033,
+            "horizontalDistance": 63.392
+          }
+        ]
+      },
+      "sprint": {
+        "id": "20261231-232839-876be333",
+        "startedAt": "2026-12-31T15:28:39.484172600Z",
+        "snapshot": "20261231-232014-c6356f05/1",
+        "objective": "survival",
+        "settings": {
+          "ticks": 600,
+          "mode": "sprint",
+          "fov": 70,
+          "width": 1920,
+          "height": 1080
+        },
+        "workers": 1,
+        "wallSeconds": 12.8368144,
+        "episodes": [
+          {
+            "number": 1,
+            "policy": "MovementProbe",
+            "status": "tick_limit",
+            "finalHealth": 20.0,
+            "ticks": 600,
+            "loopSeconds": 2.7400747,
+            "wallSeconds": 12.7448311,
+            "tps": 218.972,
+            "horizontalDistance": 63.392
+          }
+        ]
+      },
+      "comparison": {
+        "savedPositionRestored": true,
+        "comparedFrames": 600,
+        "matchingFrames": {
+          "player": 600,
+          "controls": 600,
+          "view": 600
+        },
+        "firstDifferentFrame": null,
+        "lastDifferentFrame": null,
+        "extraVisibleFacesAndEntities": {
+          "realtime": {},
+          "sprint": {}
+        }
+      }
+    },
+    {
+      "realtime": {
+        "id": "20261231-232912-e16be1de",
+        "startedAt": "2026-12-31T15:29:12.832761100Z",
+        "snapshot": "20261231-232014-c6356f05/2",
+        "objective": "survival",
+        "settings": {
+          "ticks": 600,
+          "mode": "realtime",
+          "fov": 70,
+          "width": 1920,
+          "height": 1080
+        },
+        "workers": 1,
+        "wallSeconds": 40.2452305,
+        "episodes": [
+          {
+            "number": 1,
+            "policy": "MovementProbe",
+            "status": "tick_limit",
+            "finalHealth": 20.0,
+            "ticks": 600,
+            "loopSeconds": 29.9503344,
+            "wallSeconds": 40.1433715,
+            "tps": 20.033,
+            "horizontalDistance": 107.125
+          }
+        ]
+      },
+      "sprint": {
+        "id": "20261231-232855-ddbdc89d",
+        "startedAt": "2026-12-31T15:28:55.799130100Z",
+        "snapshot": "20261231-232014-c6356f05/2",
+        "objective": "survival",
+        "settings": {
+          "ticks": 600,
+          "mode": "sprint",
+          "fov": 70,
+          "width": 1920,
+          "height": 1080
+        },
+        "workers": 1,
+        "wallSeconds": 13.514764,
+        "episodes": [
+          {
+            "number": 1,
+            "policy": "MovementProbe",
+            "status": "tick_limit",
+            "finalHealth": 20.0,
+            "ticks": 600,
+            "loopSeconds": 2.8763699,
+            "wallSeconds": 13.4185731,
+            "tps": 208.596,
+            "horizontalDistance": 107.125
+          }
+        ]
+      },
+      "comparison": {
+        "savedPositionRestored": true,
+        "comparedFrames": 600,
+        "matchingFrames": {
+          "player": 600,
+          "controls": 600,
+          "view": 600
+        },
+        "firstDifferentFrame": null,
+        "lastDifferentFrame": null,
+        "extraVisibleFacesAndEntities": {
+          "realtime": {},
+          "sprint": {}
+        }
+      }
+    },
+    {
+      "realtime": {
+        "id": "20261231-232956-059c4102",
+        "startedAt": "2026-12-31T15:29:56.409121300Z",
+        "snapshot": "20261231-232014-c6356f05/3",
+        "objective": "survival",
+        "settings": {
+          "ticks": 600,
+          "mode": "realtime",
+          "fov": 70,
+          "width": 1920,
+          "height": 1080
+        },
+        "workers": 1,
+        "wallSeconds": 39.2957237,
+        "episodes": [
+          {
+            "number": 1,
+            "policy": "MovementProbe",
+            "status": "tick_limit",
+            "finalHealth": 20.0,
+            "ticks": 600,
+            "loopSeconds": 29.9515249,
+            "wallSeconds": 39.2014682,
+            "tps": 20.032,
+            "horizontalDistance": 66.15
+          }
+        ]
+      },
+      "sprint": {
+        "id": "20261231-233038-60dbb931",
+        "startedAt": "2026-12-31T15:30:38.928801900Z",
+        "snapshot": "20261231-232014-c6356f05/3",
+        "objective": "survival",
+        "settings": {
+          "ticks": 600,
+          "mode": "sprint",
+          "fov": 70,
+          "width": 1920,
+          "height": 1080
+        },
+        "workers": 1,
+        "wallSeconds": 14.5829475,
+        "episodes": [
+          {
+            "number": 1,
+            "policy": "MovementProbe",
+            "status": "tick_limit",
+            "finalHealth": 20.0,
+            "ticks": 600,
+            "loopSeconds": 3.5915018,
+            "wallSeconds": 14.4886889,
+            "tps": 167.061,
+            "horizontalDistance": 66.15
+          }
+        ]
+      },
+      "comparison": {
+        "savedPositionRestored": true,
+        "comparedFrames": 600,
+        "matchingFrames": {
+          "player": 600,
+          "controls": 600,
+          "view": 578
+        },
+        "firstDifferentFrame": 503,
+        "lastDifferentFrame": 524,
+        "extraVisibleFacesAndEntities": {
+          "realtime": {
+            "minecraft:pig": 22
+          },
+          "sprint": {
+            "minecraft:grass_block": 27,
+            "minecraft:short_grass": 22,
+            "minecraft:oak_leaves": 11,
+            "minecraft:oak_log": 3
+          }
+        }
+      }
+    }
+  ],
+  "parallel": {
+    "id": "20261231-233129-418cc919",
+    "startedAt": "2026-12-31T15:31:29.096077500Z",
+    "snapshot": "20261231-232014-c6356f05/1",
+    "objective": "survival",
+    "settings": {
+      "ticks": 240,
+      "mode": "sprint",
+      "fov": 90,
+      "width": 1280,
+      "height": 960
+    },
+    "workers": 2,
+    "wallSeconds": 14.933143,
+    "episodes": [
+      {
+        "number": 1,
+        "policy": "MovementProbe",
+        "status": "tick_limit",
+        "finalHealth": 20.0,
+        "ticks": 240,
+        "loopSeconds": 2.6753911,
+        "wallSeconds": 14.8331903,
+        "tps": 89.707,
+        "horizontalDistance": 19.523,
+        "initialVerticalFov": 90.0,
+        "initialHorizontalFov": 106.26020470831195
+      },
+      {
+        "number": 2,
+        "policy": "MovementProbe",
+        "status": "tick_limit",
+        "finalHealth": 20.0,
+        "ticks": 240,
+        "loopSeconds": 2.6701885,
+        "wallSeconds": 14.7402314,
+        "tps": 89.881,
+        "horizontalDistance": 19.523,
+        "initialVerticalFov": 90.0,
+        "initialHorizontalFov": 106.26020470831195
+      }
+    ],
+    "workerSeconds": 29.5734217
+  }
+}
