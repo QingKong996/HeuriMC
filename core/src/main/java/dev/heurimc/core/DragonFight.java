@@ -59,6 +59,7 @@ final class DragonFight {
     private int dragonShotAfter;
 
     private int lastTick = -2;
+    private int lastGroundTick;
     private float lastHealth;
 
     DragonFight(Combat combat) {
@@ -67,6 +68,9 @@ final class DragonFight {
 
     Controls step(Observation player, Food food) {
         int now = player.tick();
+        if (player.onGround()) {
+            lastGroundTick = now;
+        }
         boolean consecutive = now == lastTick + 1;
         boolean hurt = consecutive && player.health() < lastHealth;
         lastTick = now;
@@ -105,7 +109,8 @@ final class DragonFight {
                 edging = false;
                 clearance = 0;
             }
-            if (!player.onGround() && !player.inWater() && Math.hypot(player.x(), player.z()) > 24) {
+            if (!player.onGround() && !player.inWater() && Math.hypot(player.x(), player.z()) > 24
+                    && (now - lastGroundTick > 10 || player.y() < 46)) {
                 return Pos.aim(player, 0.5, player.eyeY(), 0.5).move(true, false);
             }
             if (cloudClose || cloudTargeted || hurt) {
@@ -139,7 +144,8 @@ final class DragonFight {
                 return action;
             }
         }
-        if (!player.onGround() && !player.inWater() && Math.hypot(player.x(), player.z()) > 24) {
+        if (!player.onGround() && !player.inWater() && Math.hypot(player.x(), player.z()) > 24
+                && (now - lastGroundTick > 10 || player.y() < 54)) {
             target = null;
             return Pos.aim(player, 0.5, player.eyeY(), 0.5).move(true, false);
         }
@@ -175,7 +181,9 @@ final class DragonFight {
         }
         if (now < dodgeUntil) {
             target = null;
-            if (now % 4 == 0) {
+            if (player.horizontalCollision()) {
+                escapeYaw = safestHeading(player, escapeYaw + 90, true);
+            } else if (now % 4 == 0) {
                 escapeYaw = safestHeading(player, escapeYaw, false);
             }
             double radius = Math.hypot(player.x(), player.z());
