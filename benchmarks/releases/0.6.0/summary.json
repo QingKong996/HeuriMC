@@ -1,0 +1,830 @@
+{
+  "version": "0.6.0",
+  "client": {
+    "file": "heurimc-0.6.0.jar",
+    "sha256": "5401db2e1204f4e83c0d8c0324a2a9a2053bcf70702437c8b85603833bb6dcd6"
+  },
+  "minecraft": "26.4.1",
+  "policy": "SurvivalPolicy",
+  "visionChecks": [
+    "Front target visible",
+    "Rear target hidden",
+    "Distant target outside reach",
+    "Horizontal FOV at 16:9",
+    "Wide frame includes side target",
+    "Square frame excludes side target",
+    "Narrow FOV excludes side target",
+    "Upper target outside 70 degrees",
+    "Upper target within 110 degrees",
+    "Pitch reveals upper target",
+    "Turning reveals rear target",
+    "Crosshair reports reachable face",
+    "Unobstructed entity visible",
+    "Distant entity outside attack reach",
+    "Wall hides block",
+    "Wall hides entity",
+    "Wall prevents targeting",
+    "Wall is first hit",
+    "Removing wall reveals entity",
+    "Reachable entity on crosshair",
+    "Invisible entity hidden",
+    "Removing wall reveals block",
+    "Targets beyond 24 blocks hidden",
+    "Base camera FOV",
+    "Submerged camera FOV",
+    "Submerged camera sees nearby wall",
+    "Underwater wall occludes ore",
+    "Lava occludes underwater targets",
+    "Water surface blocks dry camera",
+    "Sprint smoothly widens FOV"
+  ],
+  "totals": {
+    "scheduled": 24,
+    "survived": 13,
+    "deaths": 11,
+    "errors": 0,
+    "survivalRate": 0.541667,
+    "survivalWilson95": [
+      0.350749,
+      0.721087
+    ],
+    "gameCompletion": {
+      "attempts": 0,
+      "wins": 0,
+      "rate": null
+    },
+    "simulatedTicks": 508540,
+    "simulatedSeconds": 25427.0,
+    "loopSeconds": 1805.064,
+    "loopTps": 281.73,
+    "loopSpeedup": 14.086,
+    "batchSpeedup": 18.241,
+    "milestones": {
+      "log": {
+        "successes": 23,
+        "rate": 0.958333,
+        "wilson95": [
+          0.797582,
+          0.992607
+        ],
+        "medianTick": 156,
+        "fastestTick": 74
+      },
+      "three_logs": {
+        "successes": 23,
+        "rate": 0.958333,
+        "wilson95": [
+          0.797582,
+          0.992607
+        ],
+        "medianTick": 335,
+        "fastestTick": 232
+      },
+      "planks": {
+        "successes": 21,
+        "rate": 0.875,
+        "wilson95": [
+          0.689961,
+          0.956557
+        ],
+        "medianTick": 986,
+        "fastestTick": 762
+      },
+      "crafting_table": {
+        "successes": 21,
+        "rate": 0.875,
+        "wilson95": [
+          0.689961,
+          0.956557
+        ],
+        "medianTick": 1033,
+        "fastestTick": 809
+      },
+      "wooden_pickaxe": {
+        "successes": 21,
+        "rate": 0.875,
+        "wilson95": [
+          0.689961,
+          0.956557
+        ],
+        "medianTick": 1065,
+        "fastestTick": 835
+      },
+      "cobblestone": {
+        "successes": 21,
+        "rate": 0.875,
+        "wilson95": [
+          0.689961,
+          0.956557
+        ],
+        "medianTick": 2293,
+        "fastestTick": 1880
+      },
+      "stone_pickaxe": {
+        "successes": 21,
+        "rate": 0.875,
+        "wilson95": [
+          0.689961,
+          0.956557
+        ],
+        "medianTick": 2527,
+        "fastestTick": 2108
+      },
+      "raw_iron": {
+        "successes": 14,
+        "rate": 0.583333,
+        "wilson95": [
+          0.388347,
+          0.755324
+        ],
+        "medianTick": 8309.0,
+        "fastestTick": 4125
+      },
+      "furnace": {
+        "successes": 12,
+        "rate": 0.5,
+        "wilson95": [
+          0.314274,
+          0.685726
+        ],
+        "medianTick": 9128.5,
+        "fastestTick": 4496
+      },
+      "iron_ingot": {
+        "successes": 12,
+        "rate": 0.5,
+        "wilson95": [
+          0.314274,
+          0.685726
+        ],
+        "medianTick": 9366.0,
+        "fastestTick": 4737
+      },
+      "iron_pickaxe": {
+        "successes": 12,
+        "rate": 0.5,
+        "wilson95": [
+          0.314274,
+          0.685726
+        ],
+        "medianTick": 10696.0,
+        "fastestTick": 5980
+      },
+      "bucket": {
+        "successes": 12,
+        "rate": 0.5,
+        "wilson95": [
+          0.314274,
+          0.685726
+        ],
+        "medianTick": 10708.0,
+        "fastestTick": 5995
+      },
+      "diamond": {
+        "successes": 5,
+        "rate": 0.208333,
+        "wilson95": [
+          0.092448,
+          0.404705
+        ],
+        "medianTick": 19368,
+        "fastestTick": 16477
+      },
+      "diamond_pickaxe": {
+        "successes": 4,
+        "rate": 0.166667,
+        "wilson95": [
+          0.066787,
+          0.358531
+        ],
+        "medianTick": 21873.0,
+        "fastestTick": 16880
+      }
+    }
+  },
+  "baseline": {
+    "id": "20270101-005354-66692129",
+    "revision": "fa587ad7c6cd76876eb652725afb1273d36f2fa4",
+    "startedAt": "2026-12-31T16:53:54.495237600Z",
+    "snapshot": null,
+    "objective": "diamond_pickaxe",
+    "settings": {
+      "ticks": 30000,
+      "mode": "sprint",
+      "fov": 70,
+      "width": 1920,
+      "height": 1080
+    },
+    "workers": 2,
+    "wallSeconds": 1393.9294386,
+    "episodes": [
+      {
+        "number": 1,
+        "policy": "SurvivalPolicy",
+        "status": "died",
+        "finalHealth": 0,
+        "ticks": 10937,
+        "loopSeconds": 43.7947477,
+        "wallSeconds": 77.3108572,
+        "tps": 249.733,
+        "horizontalDistance": 208.499,
+        "firstTick": {
+          "log": 213,
+          "three_logs": 428,
+          "planks": 1321,
+          "crafting_table": 1368,
+          "wooden_pickaxe": 1415,
+          "cobblestone": 2263,
+          "stone_pickaxe": 2449,
+          "raw_iron": 6153,
+          "furnace": 6786,
+          "iron_ingot": 7022,
+          "iron_pickaxe": 8465,
+          "bucket": 8474
+        },
+        "meanVisibleFaces": 29.0,
+        "ticksWithVisibleEntities": 3372,
+        "minimumHealth": 0
+      },
+      {
+        "number": 2,
+        "policy": "SurvivalPolicy",
+        "status": "tick_limit",
+        "finalHealth": 13.166668,
+        "ticks": 30000,
+        "loopSeconds": 93.0880896,
+        "wallSeconds": 122.2799034,
+        "tps": 322.275,
+        "horizontalDistance": 403.734,
+        "firstTick": {
+          "log": 150,
+          "three_logs": 445,
+          "planks": 986,
+          "crafting_table": 1033,
+          "wooden_pickaxe": 1065,
+          "cobblestone": 2026,
+          "stone_pickaxe": 2211
+        },
+        "meanVisibleFaces": 13.89,
+        "ticksWithVisibleEntities": 515,
+        "minimumHealth": 11.166668
+      },
+      {
+        "number": 3,
+        "policy": "SurvivalPolicy",
+        "status": "tick_limit",
+        "finalHealth": 20.0,
+        "ticks": 30000,
+        "loopSeconds": 122.4605499,
+        "wallSeconds": 147.8721278,
+        "tps": 244.977,
+        "horizontalDistance": 433.495,
+        "firstTick": {
+          "log": 166,
+          "three_logs": 1752,
+          "planks": 4115,
+          "crafting_table": 4161,
+          "wooden_pickaxe": 4306,
+          "cobblestone": 6419,
+          "stone_pickaxe": 6635,
+          "raw_iron": 9232,
+          "furnace": 13615,
+          "iron_ingot": 13899,
+          "iron_pickaxe": 15142,
+          "bucket": 15151
+        },
+        "meanVisibleFaces": 26.46,
+        "ticksWithVisibleEntities": 8458,
+        "minimumHealth": 20.0
+      },
+      {
+        "number": 4,
+        "policy": "SurvivalPolicy",
+        "status": "tick_limit",
+        "finalHealth": 20.0,
+        "ticks": 30000,
+        "loopSeconds": 116.8585717,
+        "wallSeconds": 141.0530242,
+        "tps": 256.721,
+        "horizontalDistance": 421.347,
+        "firstTick": {
+          "log": 156,
+          "three_logs": 329,
+          "planks": 807,
+          "crafting_table": 854,
+          "wooden_pickaxe": 887,
+          "cobblestone": 2293,
+          "stone_pickaxe": 2527,
+          "raw_iron": 4221,
+          "furnace": 6472,
+          "iron_ingot": 6707,
+          "iron_pickaxe": 8150,
+          "bucket": 8159,
+          "diamond": 21606
+        },
+        "meanVisibleFaces": 19.89,
+        "ticksWithVisibleEntities": 11495,
+        "minimumHealth": 20.0
+      },
+      {
+        "number": 5,
+        "policy": "SurvivalPolicy",
+        "status": "died",
+        "finalHealth": 0,
+        "ticks": 9949,
+        "loopSeconds": 49.841379,
+        "wallSeconds": 86.6864492,
+        "tps": 199.613,
+        "horizontalDistance": 215.265,
+        "firstTick": {
+          "log": 100,
+          "three_logs": 283,
+          "planks": 809,
+          "crafting_table": 856,
+          "wooden_pickaxe": 887,
+          "cobblestone": 1983,
+          "stone_pickaxe": 2175
+        },
+        "meanVisibleFaces": 26.67,
+        "ticksWithVisibleEntities": 2035,
+        "minimumHealth": 0
+      },
+      {
+        "number": 6,
+        "policy": "SurvivalPolicy",
+        "status": "died",
+        "finalHealth": 0,
+        "ticks": 19526,
+        "loopSeconds": 79.3358638,
+        "wallSeconds": 114.4755092,
+        "tps": 246.118,
+        "horizontalDistance": 1734.287,
+        "firstTick": {
+          "log": 684,
+          "three_logs": 842
+        },
+        "meanVisibleFaces": 92.17,
+        "ticksWithVisibleEntities": 225,
+        "minimumHealth": 0
+      },
+      {
+        "number": 7,
+        "policy": "SurvivalPolicy",
+        "status": "tick_limit",
+        "finalHealth": 20.0,
+        "ticks": 30000,
+        "loopSeconds": 127.7964058,
+        "wallSeconds": 153.0503192,
+        "tps": 234.748,
+        "horizontalDistance": 299.489,
+        "firstTick": {
+          "log": 74,
+          "three_logs": 232,
+          "planks": 905,
+          "crafting_table": 952,
+          "wooden_pickaxe": 977,
+          "cobblestone": 1929,
+          "stone_pickaxe": 2108,
+          "raw_iron": 7895,
+          "furnace": 8215,
+          "iron_ingot": 8450,
+          "iron_pickaxe": 9693,
+          "bucket": 9702,
+          "diamond": 19368,
+          "diamond_pickaxe": 22773
+        },
+        "meanVisibleFaces": 12.89,
+        "ticksWithVisibleEntities": 6227,
+        "minimumHealth": 20.0
+      },
+      {
+        "number": 8,
+        "policy": "SurvivalPolicy",
+        "status": "tick_limit",
+        "finalHealth": 20.0,
+        "ticks": 30000,
+        "loopSeconds": 123.3143919,
+        "wallSeconds": 148.8829109,
+        "tps": 243.281,
+        "horizontalDistance": 264.905,
+        "firstTick": {
+          "log": 224,
+          "three_logs": 597,
+          "planks": 1448,
+          "crafting_table": 1496,
+          "wooden_pickaxe": 1761,
+          "cobblestone": 2813,
+          "stone_pickaxe": 3002,
+          "raw_iron": 4796,
+          "furnace": 5429,
+          "iron_ingot": 5713,
+          "iron_pickaxe": 6958,
+          "bucket": 6973,
+          "diamond": 16477,
+          "diamond_pickaxe": 20973
+        },
+        "meanVisibleFaces": 16.4,
+        "ticksWithVisibleEntities": 8244,
+        "minimumHealth": 20.0
+      },
+      {
+        "number": 9,
+        "policy": "SurvivalPolicy",
+        "status": "died",
+        "finalHealth": 0,
+        "ticks": 8186,
+        "loopSeconds": 43.5064658,
+        "wallSeconds": 71.5709673,
+        "tps": 188.156,
+        "horizontalDistance": 484.59,
+        "firstTick": {
+          "log": 157,
+          "three_logs": 348,
+          "planks": 2728,
+          "crafting_table": 2770,
+          "wooden_pickaxe": 2789,
+          "cobblestone": 3900,
+          "stone_pickaxe": 4119,
+          "raw_iron": 5206
+        },
+        "meanVisibleFaces": 44.79,
+        "ticksWithVisibleEntities": 3050,
+        "minimumHealth": 0
+      },
+      {
+        "number": 10,
+        "policy": "SurvivalPolicy",
+        "status": "died",
+        "finalHealth": 0,
+        "ticks": 19375,
+        "loopSeconds": 69.0359952,
+        "wallSeconds": 97.0620429,
+        "tps": 280.651,
+        "horizontalDistance": 319.232,
+        "firstTick": {
+          "log": 109,
+          "three_logs": 276,
+          "planks": 1001,
+          "crafting_table": 1048,
+          "wooden_pickaxe": 1073,
+          "cobblestone": 2152,
+          "stone_pickaxe": 2340,
+          "raw_iron": 10161,
+          "furnace": 17287,
+          "iron_ingot": 17521,
+          "iron_pickaxe": 18736,
+          "bucket": 18745
+        },
+        "meanVisibleFaces": 17.79,
+        "ticksWithVisibleEntities": 5866,
+        "minimumHealth": 0
+      },
+      {
+        "number": 11,
+        "policy": "SurvivalPolicy",
+        "status": "died",
+        "finalHealth": 0,
+        "ticks": 8473,
+        "loopSeconds": 46.9838031,
+        "wallSeconds": 68.5132599,
+        "tps": 180.339,
+        "horizontalDistance": 1181.519,
+        "firstTick": {},
+        "meanVisibleFaces": 123.6,
+        "ticksWithVisibleEntities": 1411,
+        "minimumHealth": 0
+      },
+      {
+        "number": 12,
+        "policy": "SurvivalPolicy",
+        "status": "tick_limit",
+        "finalHealth": 20.0,
+        "ticks": 30000,
+        "loopSeconds": 107.9863988,
+        "wallSeconds": 130.1372147,
+        "tps": 277.813,
+        "horizontalDistance": 1097.449,
+        "firstTick": {
+          "log": 163,
+          "three_logs": 322,
+          "planks": 7736,
+          "crafting_table": 7783,
+          "wooden_pickaxe": 7828,
+          "cobblestone": 8936,
+          "stone_pickaxe": 9120,
+          "raw_iron": 11958,
+          "furnace": 18019,
+          "iron_ingot": 18232,
+          "iron_pickaxe": 19674,
+          "bucket": 19689,
+          "diamond": 24191,
+          "diamond_pickaxe": 24307
+        },
+        "meanVisibleFaces": 33.08,
+        "ticksWithVisibleEntities": 5638,
+        "minimumHealth": 19.0
+      },
+      {
+        "number": 13,
+        "policy": "SurvivalPolicy",
+        "status": "tick_limit",
+        "finalHealth": 20.0,
+        "ticks": 30000,
+        "loopSeconds": 89.769928,
+        "wallSeconds": 110.979808,
+        "tps": 334.188,
+        "horizontalDistance": 502.041,
+        "firstTick": {
+          "log": 98,
+          "three_logs": 257,
+          "planks": 782,
+          "crafting_table": 828,
+          "wooden_pickaxe": 854,
+          "cobblestone": 2080,
+          "stone_pickaxe": 2338,
+          "raw_iron": 22017
+        },
+        "meanVisibleFaces": 15.21,
+        "ticksWithVisibleEntities": 5565,
+        "minimumHealth": 20.0
+      },
+      {
+        "number": 14,
+        "policy": "SurvivalPolicy",
+        "status": "tick_limit",
+        "finalHealth": 20.0,
+        "ticks": 30000,
+        "loopSeconds": 82.0688085,
+        "wallSeconds": 103.9740242,
+        "tps": 365.547,
+        "horizontalDistance": 227.47,
+        "firstTick": {
+          "log": 127,
+          "three_logs": 301,
+          "planks": 1963,
+          "crafting_table": 2009,
+          "wooden_pickaxe": 2041,
+          "cobblestone": 4463,
+          "stone_pickaxe": 4650,
+          "raw_iron": 8650,
+          "furnace": 8936,
+          "iron_ingot": 9173,
+          "iron_pickaxe": 10388,
+          "bucket": 10403,
+          "diamond": 16758,
+          "diamond_pickaxe": 16880
+        },
+        "meanVisibleFaces": 19.61,
+        "ticksWithVisibleEntities": 4585,
+        "minimumHealth": 20.0
+      },
+      {
+        "number": 15,
+        "policy": "SurvivalPolicy",
+        "status": "tick_limit",
+        "finalHealth": 20.0,
+        "ticks": 30000,
+        "loopSeconds": 69.8131604,
+        "wallSeconds": 92.9318123,
+        "tps": 429.718,
+        "horizontalDistance": 214.763,
+        "firstTick": {
+          "log": 776,
+          "three_logs": 927
+        },
+        "meanVisibleFaces": 11.53,
+        "ticksWithVisibleEntities": 252,
+        "minimumHealth": 20.0
+      },
+      {
+        "number": 16,
+        "policy": "SurvivalPolicy",
+        "status": "died",
+        "finalHealth": 0,
+        "ticks": 13212,
+        "loopSeconds": 46.47535,
+        "wallSeconds": 70.6336706,
+        "tps": 284.28,
+        "horizontalDistance": 186.435,
+        "firstTick": {
+          "log": 222,
+          "three_logs": 389,
+          "planks": 986,
+          "crafting_table": 1033,
+          "wooden_pickaxe": 1064,
+          "cobblestone": 2881,
+          "stone_pickaxe": 3144,
+          "raw_iron": 7968,
+          "furnace": 9321,
+          "iron_ingot": 9559,
+          "iron_pickaxe": 11004,
+          "bucket": 11013
+        },
+        "meanVisibleFaces": 27.95,
+        "ticksWithVisibleEntities": 4150,
+        "minimumHealth": 0
+      },
+      {
+        "number": 17,
+        "policy": "SurvivalPolicy",
+        "status": "tick_limit",
+        "finalHealth": 20.0,
+        "ticks": 30000,
+        "loopSeconds": 87.0644112,
+        "wallSeconds": 107.3561167,
+        "tps": 344.572,
+        "horizontalDistance": 276.88,
+        "firstTick": {
+          "log": 142,
+          "three_logs": 294,
+          "planks": 927,
+          "crafting_table": 974,
+          "wooden_pickaxe": 999,
+          "cobblestone": 2512,
+          "stone_pickaxe": 2669
+        },
+        "meanVisibleFaces": 20.26,
+        "ticksWithVisibleEntities": 3371,
+        "minimumHealth": 20.0
+      },
+      {
+        "number": 18,
+        "policy": "SurvivalPolicy",
+        "status": "tick_limit",
+        "finalHealth": 20.0,
+        "ticks": 30000,
+        "loopSeconds": 95.0851422,
+        "wallSeconds": 115.878443,
+        "tps": 315.507,
+        "horizontalDistance": 601.273,
+        "firstTick": {
+          "log": 121,
+          "three_logs": 270,
+          "planks": 762,
+          "crafting_table": 809,
+          "wooden_pickaxe": 835,
+          "cobblestone": 2305,
+          "stone_pickaxe": 2489
+        },
+        "meanVisibleFaces": 13.7,
+        "ticksWithVisibleEntities": 3164,
+        "minimumHealth": 17.0
+      },
+      {
+        "number": 19,
+        "policy": "SurvivalPolicy",
+        "status": "died",
+        "finalHealth": 0,
+        "ticks": 4042,
+        "loopSeconds": 27.2042197,
+        "wallSeconds": 55.3459585,
+        "tps": 148.58,
+        "horizontalDistance": 154.173,
+        "firstTick": {
+          "log": 93,
+          "three_logs": 757,
+          "planks": 1476,
+          "crafting_table": 1523,
+          "wooden_pickaxe": 1548,
+          "cobblestone": 2655,
+          "stone_pickaxe": 2874
+        },
+        "meanVisibleFaces": 49.74,
+        "ticksWithVisibleEntities": 1010,
+        "minimumHealth": 0
+      },
+      {
+        "number": 20,
+        "policy": "SurvivalPolicy",
+        "status": "tick_limit",
+        "finalHealth": 20.0,
+        "ticks": 30000,
+        "loopSeconds": 101.4978792,
+        "wallSeconds": 130.8246387,
+        "tps": 295.573,
+        "horizontalDistance": 1021.753,
+        "firstTick": {
+          "log": 85,
+          "three_logs": 244,
+          "planks": 911,
+          "crafting_table": 957,
+          "wooden_pickaxe": 985,
+          "cobblestone": 1880,
+          "stone_pickaxe": 11428,
+          "raw_iron": 11866,
+          "furnace": 15782,
+          "iron_ingot": 15999,
+          "iron_pickaxe": 17442,
+          "bucket": 17451
+        },
+        "meanVisibleFaces": 36.82,
+        "ticksWithVisibleEntities": 6851,
+        "minimumHealth": 18.0
+      },
+      {
+        "number": 21,
+        "policy": "SurvivalPolicy",
+        "status": "tick_limit",
+        "finalHealth": 20.0,
+        "ticks": 30000,
+        "loopSeconds": 76.6419442,
+        "wallSeconds": 100.1838801,
+        "tps": 391.431,
+        "horizontalDistance": 475.257,
+        "firstTick": {
+          "log": 199,
+          "three_logs": 403,
+          "planks": 1049,
+          "crafting_table": 1096,
+          "wooden_pickaxe": 1142,
+          "cobblestone": 2104,
+          "stone_pickaxe": 2288,
+          "raw_iron": 4125,
+          "furnace": 4496,
+          "iron_ingot": 4737,
+          "iron_pickaxe": 5980,
+          "bucket": 5995
+        },
+        "meanVisibleFaces": 15.7,
+        "ticksWithVisibleEntities": 9607,
+        "minimumHealth": 20.0
+      },
+      {
+        "number": 22,
+        "policy": "SurvivalPolicy",
+        "status": "died",
+        "finalHealth": 0,
+        "ticks": 5077,
+        "loopSeconds": 24.6123425,
+        "wallSeconds": 48.9962704,
+        "tps": 206.279,
+        "horizontalDistance": 171.988,
+        "firstTick": {
+          "log": 110,
+          "three_logs": 271,
+          "planks": 982,
+          "crafting_table": 1029,
+          "wooden_pickaxe": 1054,
+          "cobblestone": 2655,
+          "stone_pickaxe": 3072
+        },
+        "meanVisibleFaces": 47.67,
+        "ticksWithVisibleEntities": 707,
+        "minimumHealth": 0
+      },
+      {
+        "number": 23,
+        "policy": "SurvivalPolicy",
+        "status": "died",
+        "finalHealth": 0,
+        "ticks": 4352,
+        "loopSeconds": 22.87332,
+        "wallSeconds": 44.8291651,
+        "tps": 190.265,
+        "horizontalDistance": 198.777,
+        "firstTick": {
+          "log": 175,
+          "three_logs": 335,
+          "planks": 1089,
+          "crafting_table": 1136,
+          "wooden_pickaxe": 1162,
+          "cobblestone": 2134,
+          "stone_pickaxe": 2318
+        },
+        "meanVisibleFaces": 46.61,
+        "ticksWithVisibleEntities": 1269,
+        "minimumHealth": 0
+      },
+      {
+        "number": 24,
+        "policy": "SurvivalPolicy",
+        "status": "died",
+        "finalHealth": 0,
+        "ticks": 15411,
+        "loopSeconds": 57.9552806,
+        "wallSeconds": 78.147777,
+        "tps": 265.912,
+        "horizontalDistance": 285.73,
+        "firstTick": {
+          "log": 172,
+          "three_logs": 355,
+          "planks": 928,
+          "crafting_table": 974,
+          "wooden_pickaxe": 1000,
+          "cobblestone": 2164,
+          "stone_pickaxe": 2340,
+          "raw_iron": 9972,
+          "furnace": 12684,
+          "iron_ingot": 12898,
+          "iron_pickaxe": 14141,
+          "bucket": 14156
+        },
+        "meanVisibleFaces": 24.94,
+        "ticksWithVisibleEntities": 4534,
+        "minimumHealth": 0
+      }
+    ]
+  },
+  "timingPairs": [],
+  "parallel": null
+}
