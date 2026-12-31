@@ -5,6 +5,7 @@ import java.util.Map;
 
 final class OreMiner {
     private final Shaft shaft = new Shaft();
+    private final Navigator approach = new Navigator();
     private final Map<Pos, Integer> skip = new HashMap<>();
     private final Map<Pos, Integer> visited = new HashMap<>();
     private final Map<Pos, Integer> blocked = new HashMap<>();
@@ -89,6 +90,10 @@ final class OreMiner {
         if (target != null) {
             var aim = target.aim(player);
             var hit = player.view().crosshair();
+            double reach = Math.hypot(target.distance(player), target.y() + 0.5 - player.eyeY());
+            if (mined == 0 && !target.matches(hit) && reach > 4.2 && target.distance(player) > 2.6) {
+                return approach.toward(player, target.x() + 0.5, target.z() + 0.5, 2.5);
+            }
             if (target.matches(hit) && hit.block().endsWith(ore)) {
                 if (hit.y() < player.y() && Math.abs(hit.x() + 0.5 - player.x()) < 0.81
                         && Math.abs(hit.z() + 0.5 - player.z()) < 0.81) {
@@ -149,19 +154,20 @@ final class OreMiner {
         if (pick == null || pick.item().equals("minecraft:wooden_pickaxe")) {
             return;
         }
-        double nearest = 4.2;
+        double nearest = ore.equals("gravel") ? 4.2 : 18;
         skip.values().removeIf(tick -> tick <= player.tick());
         for (var face : player.view().blocks()) {
             if (!face.block().endsWith(ore)) {
                 continue;
             }
             var pos = Pos.of(face);
-            double distance = Math.hypot(pos.distance(player), pos.y() + 0.5 - player.eyeY());
-            if (distance < nearest && !skip.containsKey(pos)) {
+            double height = Math.abs(pos.y() + 0.5 - player.eyeY());
+            double distance = Math.hypot(pos.distance(player), height);
+            if (distance < nearest && (distance <= 4.2 || height < 3.5) && !skip.containsKey(pos)) {
                 nearest = distance;
                 target = pos;
                 mined = 0;
-                deadline = player.tick() + 175;
+                deadline = player.tick() + 175 + (int) (Math.max(0, distance - 4.2) * 22);
             }
         }
     }

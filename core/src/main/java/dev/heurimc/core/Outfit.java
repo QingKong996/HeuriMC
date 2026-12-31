@@ -74,7 +74,7 @@ final class Outfit {
             return shop.craft(player, Recipe.BUCKET);
         }
         int needed = (ironTool || obsidian ? 0 : 3) + (bucket || obsidian ? 0 : 3) + (lighter ? 0 : 1);
-        boolean shield = !obsidian && !diamondTool && !player.equipped("minecraft:shield")
+        boolean shield = !obsidian && !player.equipped("minecraft:shield")
                 && player.count("minecraft:shield") == 0 && player.count(Crafting::planks) >= 12;
         if (shield && ironTool && bucket && ingots > needed) {
             return shop.craft(player, Recipe.SHIELD);
