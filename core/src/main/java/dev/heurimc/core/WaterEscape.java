@@ -14,6 +14,7 @@ final class WaterEscape {
     private int shoreUntil;
     private int searchAfter;
     private int survey;
+    private float swimYaw;
 
     Controls step(Observation player) {
         if (player.freezing()) {
@@ -49,7 +50,7 @@ final class WaterEscape {
         if (wet == 0) {
             return null;
         }
-        if (wet > 45 && player.y() > 55 && player.air() >= 275) {
+        if (wet > 45 && player.y() > 55 && player.air() >= 275 && player.tick() >= until) {
             var swim = swimToShore(player);
             if (swim != null) {
                 return swim;
@@ -142,11 +143,12 @@ final class WaterEscape {
 
     private Controls swimToShore(Observation player) {
         if (player.tick() < searchAfter) {
-            return null;
+            return player.horizontalCollision() ? null : Controls.look(swimYaw, 15).move(true, true);
         }
         if (shore != null && (player.tick() > shoreUntil || shore.distance(player) < 0.4
                 || Math.abs(shore.y() - player.y()) > 2.2)) {
             shore = null;
+            swimYaw = player.yaw();
             searchAfter = player.tick() + 50;
             return null;
         }
@@ -166,6 +168,9 @@ final class WaterEscape {
                 }
             }
             if (shore == null) {
+                if (survey == 0) {
+                    swimYaw = player.yaw();
+                }
                 if (++survey >= 6) {
                     survey = 0;
                     searchAfter = player.tick() + 82;

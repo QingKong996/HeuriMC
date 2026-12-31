@@ -112,6 +112,9 @@ final class Pillar {
             return down;
         }
         var hit = player.view().crosshair();
+        if (base.matches(hit) && Mining.vegetation(hit.block())) {
+            return player.still().mine();
+        }
         if (base.offset(0, -1, 0).matches(hit) && hit.face().equals("up") && !Mining.liquid(hit.block())) {
             if (player.y() >= base.y() + 1.01) {
                 placed = player.tick();

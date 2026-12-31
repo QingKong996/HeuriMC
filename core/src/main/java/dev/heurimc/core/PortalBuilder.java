@@ -195,14 +195,6 @@ final class PortalBuilder {
         return player.still();
     }
 
-    private static boolean removable(String block) {
-        return block.equals("minecraft:short_grass") || block.equals("minecraft:tall_grass")
-                || block.equals("minecraft:fern") || block.equals("minecraft:large_fern")
-                || block.equals("minecraft:snow") || block.equals("minecraft:vine")
-                || block.equals("minecraft:dead_bush") || block.endsWith("_leaves")
-                || block.equals("minecraft:poppy") || block.equals("minecraft:dandelion");
-    }
-
     private Controls inspect(Observation player) {
         for (var face : player.view().blocks()) {
             String block = face.block();
@@ -212,7 +204,7 @@ final class PortalBuilder {
                     && Math.abs(pos.y() - player.y()) < 3) {
                 return abandon(player);
             }
-            if (space.contains(pos) && !removable(block)) {
+            if (space.contains(pos) && !Mining.vegetation(block)) {
                 return abandon(player);
             }
         }
@@ -236,7 +228,7 @@ final class PortalBuilder {
         }
         var hit = player.view().crosshair();
         if (hit != null && space.contains(Pos.of(hit))) {
-            return removable(hit.block()) ? Mining.breakBlock(player) : abandon(player);
+            return Mining.vegetation(hit.block()) ? Mining.breakBlock(player) : abandon(player);
         }
         probe++;
         return probe < space.size() ? space.get(probe).aim(player) : player.still();
@@ -281,7 +273,7 @@ final class PortalBuilder {
             lastCount = player.count(OBSIDIAN);
             return player.still().interact();
         }
-        if (hit != null && space.contains(Pos.of(hit)) && removable(hit.block())) {
+        if (hit != null && space.contains(Pos.of(hit)) && Mining.vegetation(hit.block())) {
             return Mining.breakBlock(player);
         }
         if (player.tick() > deadline) {

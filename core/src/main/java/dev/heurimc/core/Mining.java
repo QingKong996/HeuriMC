@@ -16,6 +16,15 @@ final class Mining {
         return block.equals("minecraft:gravel") || block.equals("minecraft:sand") || block.equals("minecraft:red_sand");
     }
 
+    static boolean vegetation(String block) {
+        return block.equals("minecraft:leaf_litter") || block.equals("minecraft:wildflowers")
+                || block.equals("minecraft:short_grass") || block.equals("minecraft:tall_grass")
+                || block.equals("minecraft:fern") || block.equals("minecraft:large_fern")
+                || block.equals("minecraft:snow") || block.equals("minecraft:vine")
+                || block.equals("minecraft:dead_bush") || block.endsWith("_leaves")
+                || block.equals("minecraft:poppy") || block.equals("minecraft:dandelion");
+    }
+
     static boolean filler(String item) {
         return switch (item) {
             case "minecraft:dirt", "minecraft:andesite", "minecraft:granite", "minecraft:diorite",
