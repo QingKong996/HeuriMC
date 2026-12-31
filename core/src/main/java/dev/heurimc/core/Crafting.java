@@ -8,7 +8,8 @@ final class Crafting {
         PLANKS("planks", "L"),
         TABLE("crafting_table", "PP", "PP"),
         STICKS("stick", "P", "P"),
-        WOOD_PICK("wooden_pickaxe", "PPP", " S ", " S ");
+        WOOD_PICK("wooden_pickaxe", "PPP", " S ", " S "),
+        STONE_PICK("stone_pickaxe", "CCC", " S ", " S ");
 
         private final String output;
         private final String[] pattern;
@@ -42,11 +43,17 @@ final class Crafting {
         return item.endsWith("_planks");
     }
 
+    static boolean cobble(String item) {
+        return item.equals("minecraft:cobblestone") || item.equals("minecraft:cobbled_deepslate")
+                || item.equals("minecraft:blackstone");
+    }
+
     static boolean accepts(char ingredient, String item) {
         return switch (ingredient) {
             case 'L' -> GatherWood.log(item);
             case 'P' -> planks(item);
             case 'S' -> item.equals("minecraft:stick");
+            case 'C' -> cobble(item);
             default -> false;
         };
     }

@@ -7,6 +7,28 @@ record Pos(int x, int y, int z) {
         return new Pos(face.x(), face.y(), face.z());
     }
 
+    static Pos feet(Observation player) {
+        return new Pos((int) Math.floor(player.x()), (int) Math.floor(player.y() + 0.001),
+                (int) Math.floor(player.z()));
+    }
+
+    Pos offset(int dx, int dy, int dz) {
+        return new Pos(x + dx, y + dy, z + dz);
+    }
+
+    static Pos adjacent(BlockFace face) {
+        var hit = of(face);
+        return switch (face.face()) {
+            case "up" -> hit.offset(0, 1, 0);
+            case "down" -> hit.offset(0, -1, 0);
+            case "east" -> hit.offset(1, 0, 0);
+            case "west" -> hit.offset(-1, 0, 0);
+            case "south" -> hit.offset(0, 0, 1);
+            case "north" -> hit.offset(0, 0, -1);
+            default -> throw new IllegalArgumentException(face.face());
+        };
+    }
+
     double distance(Observation player) {
         return Math.hypot(x + 0.5 - player.x(), z + 0.5 - player.z());
     }
