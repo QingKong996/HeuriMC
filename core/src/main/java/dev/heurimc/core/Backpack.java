@@ -22,32 +22,35 @@ final class Backpack {
     }
 
     Controls tidy(Observation player) {
-        if (player.inventory().size() < 30 || player.tick() < nextDrop
+        if (player.inventory().size() < 32 || player.tick() < nextDrop
                 || !player.onGround() || player.menu().cursor() != null) {
             return null;
         }
         Stack best = null;
         int rock = player.count(Crafting::cobble);
+        int occupied = 0;
         for (var stack : player.inventory()) {
-            if (stack.slot() >= 36 || player.count(stack.item()) - stack.count()
-                    < protectedItems.getOrDefault(stack.item(), 0)) {
+            if (stack.slot() >= 36) {
+                continue;
+            }
+            occupied++;
+            if (player.count(stack.item()) - stack.count() < protectedItems.getOrDefault(stack.item(), 0)) {
                 continue;
             }
             if (stack.item().equals("minecraft:gravel") && player.count("minecraft:flint_and_steel") == 0) {
                 continue;
             }
-            if (SPOIL.contains(stack.item()) || stack.item().endsWith("_sapling")) {
-                best = stack;
-                break;
-            }
-            if (Crafting.cobble(stack.item()) && rock - stack.count() >= 192) {
+            boolean expendable = SPOIL.contains(stack.item()) || stack.item().endsWith("_sapling")
+                    || Crafting.cobble(stack.item()) && rock - stack.count() >= 192;
+            if (expendable && (best == null || stack.count() > best.count())) {
                 best = stack;
             }
         }
-        if (best == null) {
+        if (occupied < 32 || best == null || occupied < 35 && best.count() < 20) {
             return null;
         }
-        nextDrop = player.tick() + 12;
-        return player.still().click(player.menu().inventorySlot(best.slot()), 1, Controls.Input.THROW);
+        nextDrop = player.tick() + (occupied < 35 ? 100 : 24);
+        return Controls.look(player.yaw() + 180, 0)
+                .click(player.menu().inventorySlot(best.slot()), 1, Controls.Input.THROW);
     }
 }

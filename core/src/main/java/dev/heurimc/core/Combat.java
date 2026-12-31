@@ -51,8 +51,16 @@ final class Combat {
             return null;
         }
         SeenEntity threat = null;
-        double nearest = player.tick() < alert ? 14 : 4.5;
+        double nearest = 14;
         for (var entity : player.view().entities()) {
+            boolean ranged = switch (entity.type()) {
+                case "minecraft:skeleton", "minecraft:stray", "minecraft:blaze", "minecraft:pillager",
+                        "minecraft:bogged", "minecraft:witch" -> true;
+                default -> false;
+            };
+            if (entity.distance(player) > 4.5 && (!ranged || player.tick() >= alert)) {
+                continue;
+            }
             boolean retaliate = player.tick() < alert && (entity.type().equals("minecraft:polar_bear")
                     || entity.type().equals("minecraft:piglin") || entity.type().equals("minecraft:enderman"));
             if ((HOSTILES.contains(entity.type()) || retaliate) && entity.distance(player) < nearest) {

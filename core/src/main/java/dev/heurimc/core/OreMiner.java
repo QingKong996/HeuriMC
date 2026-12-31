@@ -208,6 +208,15 @@ final class OreMiner {
         if (!Mining.aligned(player, ahead)) {
             return ahead;
         }
+        if (hit == null && player.view().targeted() != null && player.view().targeted().item() != null) {
+            Pos floor = front.offset(0, -1, 0);
+            for (var face : player.view().blocks()) {
+                if (floor.matches(face) && face.face().equals("up") && !Mining.liquid(face.block())
+                        && player.tick() >= fallingUntil) {
+                    return ahead.move(true, false);
+                }
+            }
+        }
         if (hit != null && Mining.liquid(hit.block())) {
             return turn(player, feet);
         }
