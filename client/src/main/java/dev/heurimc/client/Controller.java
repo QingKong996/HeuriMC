@@ -1,6 +1,7 @@
 package dev.heurimc.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.heurimc.client.mixin.KeyAccess;
 import dev.heurimc.core.Controls;
 import dev.heurimc.core.SurvivalPolicy;
 import dev.heurimc.game.Perception;
@@ -61,9 +62,9 @@ public final class Controller {
             apply(client.options, controls);
             if (controls.click() != null) {
                 click(client, controls.click());
-            } else if (inventory != null && observation.menu().contents().isEmpty()
+            } else if (inventory != null && client.gui.screen() == inventory && observation.menu().contents().isEmpty()
                     && observation.menu().cursor() == null) {
-                client.gui.setScreen(null);
+                owner.closeContainer();
                 inventory = null;
             }
         } catch (RuntimeException failure) {
@@ -104,15 +105,25 @@ public final class Controller {
     }
 
     private static void press(KeyMapping key, boolean down) {
-        if (down && !key.isDown()) {
-            KeyMapping.click(InputConstants.getKey(key.saveString()));
+        var access = (KeyAccess) key;
+        if (down != key.isDown()) {
+            access.heurimc$clicks(down ? 1 : 0);
         }
-        key.setDown(down);
+        access.heurimc$held(down);
     }
 
     private void stop(Minecraft client) {
         apply(client.options, Controls.look(0, 0));
         if (client.player == owner) {
+            if (client.gameMode != null && client.gameMode.isDestroying()) {
+                client.gameMode.stopDestroyBlock();
+            }
+            if (client.gameMode != null && owner.isUsingItem()) {
+                client.gameMode.releaseUsingItem(owner);
+            }
+            if (inventory != null && client.gui.screen() == inventory || client.gui.screen() instanceof CraftingScreen) {
+                owner.closeContainer();
+            }
             owner.sendOverlayMessage(Component.literal("HeuriMC OFF"));
         }
         LOG.info("Survival policy disabled at tick {}", ticks);
