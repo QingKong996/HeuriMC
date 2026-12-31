@@ -148,20 +148,6 @@ final class DragonFight {
                 return action;
             }
         }
-        if (player.y() < 56 && player.onGround() && !player.inWater()) {
-            Pos feet = Pos.feet(player);
-            boolean ceiling = false;
-            for (var face : player.view().blocks()) {
-                if (END_STONE.equals(face.block()) && face.y() >= feet.y() + 2 && face.y() <= feet.y() + 6
-                        && Math.abs(face.x() - feet.x()) <= 1 && Math.abs(face.z() - feet.z()) <= 1) {
-                    ceiling = true;
-                    break;
-                }
-            }
-            if (ceiling) {
-                return climbOut.climb(player);
-            }
-        }
         if (!player.onGround() && !player.inWater() && Math.hypot(player.x(), player.z()) > 24
                 && (now - lastGroundTick > 10 || player.y() < 54)) {
             target = null;
@@ -255,6 +241,20 @@ final class DragonFight {
             if (meal != null) {
                 target = null;
                 return meal;
+            }
+        }
+        if (player.y() < 55 && player.onGround() && !player.inWater()) {
+            Pos feet = Pos.feet(player);
+            boolean ceiling = false;
+            for (var face : player.view().blocks()) {
+                if (END_STONE.equals(face.block()) && face.y() >= feet.y() + 2 && face.y() <= feet.y() + 8
+                        && face.x() == feet.x() && face.z() == feet.z()) {
+                    ceiling = true;
+                    break;
+                }
+            }
+            if (ceiling) {
+                return climbOut.climb(player);
             }
         }
 
