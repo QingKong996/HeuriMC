@@ -11,7 +11,9 @@ import net.minecraft.world.item.ItemStack;
 import java.util.ArrayList;
 
 public final class Perception {
-    public static Observation observe(Player player, int tick, double verticalFov, double aspectRatio) {
+    private boolean close;
+
+    public Observation observe(Player player, int tick, double verticalFov, double aspectRatio) {
         var inventory = player.getInventory();
         var items = new ArrayList<Observation.Stack>();
         for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
@@ -20,12 +22,13 @@ public final class Perception {
                 items.add(stack(slot, stack));
             }
         }
+        var view = Vision.capture(player, verticalFov, aspectRatio, tick > 0 && close && tick % 10 != 0);
+        close = view.crosshair() != null && view.blocks().size() < 28 && view.entities().isEmpty();
         return new Observation(tick, player.level().dimension().identifier().toString(),
                 player.getX(), player.getY(), player.getZ(), player.getEyeY(), player.getYRot(), player.getXRot(),
                 player.onGround(), player.isInWater(), player.horizontalCollision, player.getTicksFrozen() > 0,
                 player.getHealth(), player.getFoodData().getFoodLevel(), player.getAirSupply(),
-                player.getAttackStrengthScale(0.5F) >= 0.98F, inventory.getSelectedSlot(), items, menu(player),
-                Vision.capture(player, verticalFov, aspectRatio));
+                player.getAttackStrengthScale(0.5F) >= 0.98F, inventory.getSelectedSlot(), items, menu(player), view);
     }
 
     private static Observation.Menu menu(Player player) {

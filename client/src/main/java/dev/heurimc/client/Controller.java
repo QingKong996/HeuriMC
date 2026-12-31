@@ -8,6 +8,7 @@ import dev.heurimc.game.Perception;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
+import net.minecraft.client.gui.screens.LevelLoadingScreen;
 import net.minecraft.client.gui.screens.inventory.CraftingScreen;
 import net.minecraft.client.gui.screens.inventory.FurnaceScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
@@ -20,6 +21,7 @@ import org.slf4j.LoggerFactory;
 
 public final class Controller {
     private static final Logger LOG = LoggerFactory.getLogger("HeuriMC");
+    private final Perception perception = new Perception();
     private SurvivalPolicy policy;
     private LocalPlayer owner;
     private InventoryScreen inventory;
@@ -31,6 +33,17 @@ public final class Controller {
         boolean pressed = down && !toggle;
         toggle = down;
         var player = client.player;
+        if (policy != null && !pressed && client.gui.screen() instanceof LevelLoadingScreen
+                && owner.connection.isAcceptingMessages()) {
+            apply(client.options, Controls.look(0, 0));
+            inventory = null;
+            return;
+        }
+        if (policy != null && player != null && player != owner && player.connection == owner.connection
+                && player.getUUID().equals(owner.getUUID()) && player.level().dimension() != owner.level().dimension()) {
+            owner = player;
+            inventory = null;
+        }
         if (policy != null && (pressed || player != owner || !available(client))) {
             stop(client);
             return;
@@ -53,7 +66,7 @@ public final class Controller {
                 stop(client);
                 return;
             }
-            var observation = Perception.observe(player, ticks++, fov, aspect);
+            var observation = perception.observe(player, ticks++, fov, aspect);
             var controls = policy.decide(observation);
             player.setYRot(controls.yaw());
             player.setXRot(controls.pitch());

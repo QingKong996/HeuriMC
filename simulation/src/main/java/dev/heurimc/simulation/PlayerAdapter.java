@@ -18,6 +18,7 @@ final class PlayerAdapter {
     private final EntityPlayerMPFake player;
     private final EntityPlayerActionPack actions;
     private final Simulation.Settings settings;
+    private final Perception perception = new Perception();
     private float fovScale = 1;
     private boolean attacking;
     private boolean using;
@@ -30,7 +31,7 @@ final class PlayerAdapter {
     }
 
     Observation observe(int tick) {
-        return Perception.observe(player, tick, verticalFov(), settings.aspectRatio());
+        return perception.observe(player, tick, verticalFov(), settings.aspectRatio());
     }
 
     private float verticalFov() {
