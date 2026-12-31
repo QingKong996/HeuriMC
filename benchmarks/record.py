@@ -21,7 +21,8 @@ LOG = logging.getLogger("heurimc")
 STAGES = (
     "log", "three_logs", "planks", "crafting_table", "wooden_pickaxe", "cobblestone", "stone_pickaxe",
     "raw_iron", "furnace", "iron_ingot", "iron_pickaxe",
-    "bucket", "diamond", "diamond_pickaxe",
+    "bucket", "diamond", "diamond_pickaxe", "flint_and_steel", "water_bucket",
+    "obsidian", "ten_obsidian", "nether",
 )
 
 
@@ -56,8 +57,15 @@ def load_batch(folder, vision):
         summary = read(episode / "summary.json")
         timing = read(episode / "timing.json")
         ticks = summary["ticks"]
+        transitions = summary.get("transitions", [])
+        previous_tick = 0
+        for change in transitions:
+            if not previous_tick < change["tick"] <= ticks or change["playerTicks"] not in (1, 2):
+                raise ValueError(f"Invalid dimension timing in {episode}")
+            previous_tick = change["tick"]
+        player_ticks = ticks + sum(change["playerTicks"] - 1 for change in transitions)
         if (summary["version"] != batch["version"] or summary["minecraft"] != vision["minecraft"]
-                or summary["settings"] != settings or ticks != summary["playerTicks"]
+                or summary["settings"] != settings or player_ticks != summary["playerTicks"]
                 or not 0 < ticks <= settings["ticks"] or summary["status"] not in ("tick_limit", "died", "won")
                 or (summary["status"] == "won" and (objective != "game_completion" or not summary.get("credits")
                     or not 0 < summary.get("dragonKillTick", 0) < ticks))
@@ -69,6 +77,7 @@ def load_batch(folder, vision):
             "status": summary["status"],
             "finalHealth": 0 if summary["status"] == "died" else summary["last"]["health"],
             "ticks": ticks,
+            **({"transitions": transitions, "playerTicks": player_ticks} if transitions else {}),
             "loopSeconds": summary["seconds"],
             "wallSeconds": timing["wallSeconds"],
             "tps": round(summary["tps"], 3),
@@ -101,8 +110,13 @@ def interval(successes, scheduled):
 
 def milestones(state, reached):
     logs = 0
+    obsidian = 0
+    if state["dimension"] == "minecraft:the_nether":
+        reached.setdefault("nether", state["tick"])
     for stack in state["inventory"]:
         item = stack["item"].removeprefix("minecraft:")
+        if item == "obsidian":
+            obsidian += stack["count"]
         if item.endswith("_log"):
             logs += stack["count"]
         if item.endswith("_planks"):
@@ -111,6 +125,8 @@ def milestones(state, reached):
             reached.setdefault("cobblestone", state["tick"])
         if item in STAGES:
             reached.setdefault(item, state["tick"])
+    if obsidian >= 10:
+        reached.setdefault("ten_obsidian", state["tick"])
     if logs:
         reached.setdefault("log", state["tick"])
     if logs >= 3:
@@ -176,11 +192,20 @@ def record_tracks(folder, batch, destination):
             entity_ticks = 0
             minimum_health = trial["finalHealth"]
             reached = {}
+            previous = None
+            expected = {change["tick"]: change for change in trial.get("transitions", [])}
             for frame in frames(episode):
                 state = frame["observation"]
                 milestones(state, reached)
-                if count == 0:
+                if previous is None:
                     start_x, start_z = state["x"], state["z"]
+                elif previous["dimension"] != state["dimension"]:
+                    change = expected.pop(count, None)
+                    if not change or change["from"] != previous["dimension"] or change["to"] != state["dimension"]:
+                        raise ValueError(f"Unverified dimension change at tick {count} in {episode}")
+                    start_x += state["x"] - previous["x"]
+                    start_z += state["z"] - previous["z"]
+                previous = state
                 if count % 10 == 0 or count == trial["ticks"] - 1:
                     writer.writerow((trial["number"], count, round(state["x"] - start_x, 3),
                                      round(state["z"] - start_z, 3)))
@@ -188,7 +213,12 @@ def record_tracks(folder, batch, destination):
                 entity_ticks += bool(state["view"]["entities"])
                 minimum_health = min(minimum_health, state["health"])
                 count += 1
-            if count != trial["ticks"]:
+            if count in expected:
+                last = read(episode / "summary.json")["last"]
+                change = expected.pop(count)
+                if not last or change["from"] != previous["dimension"] or change["to"] != last["dimension"]:
+                    raise ValueError(f"Unverified final dimension change in {episode}")
+            if expected or count != trial["ticks"]:
                 raise ValueError(f"Incomplete trace in {episode}")
             if batch["objective"] != "survival":
                 last = read(episode / "summary.json")["last"]

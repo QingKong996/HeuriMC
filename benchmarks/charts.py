@@ -38,6 +38,11 @@ STAGE_LABELS = {
     "bucket": "Bucket",
     "diamond": "First diamond",
     "diamond_pickaxe": "Diamond pickaxe",
+    "flint_and_steel": "Flint and steel",
+    "water_bucket": "Water bucket",
+    "obsidian": "First obsidian",
+    "ten_obsidian": "10 obsidian",
+    "nether": "Enter the Nether",
 }
 
 
