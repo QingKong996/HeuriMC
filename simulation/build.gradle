@@ -144,6 +144,8 @@ abstract class Simulate extends DefaultTask {
     @Input abstract Property<Integer> getWidth()
     @Input abstract Property<Integer> getHeight()
     @Input abstract Property<String> getReleaseVersion()
+    @Input abstract Property<String> getObjective()
+    @Input abstract Property<String> getRevision()
 
     @TaskAction
     void simulate() {
@@ -166,6 +168,7 @@ abstract class Simulate extends DefaultTask {
         def settings = [ticks: ticks.get(), mode: mode.get(), fov: fov.get(),
                         width: width.get(), height: height.get()]
         def metadata = [version: releaseVersion.get(), startedAt: Instant.now().toString(),
+                        objective: objective.get(), revision: revision.get() ?: null,
                         episodes: episodes.get(), workers: workers.get(),
                         snapshot: source ? source.parentFile.name + '/' + source.name : null]
         File batch = new File(runsDirectory.get().asFile,
@@ -215,6 +218,8 @@ tasks.register('simulate', Simulate) {
     runtime.from(sourceSets.main.runtimeClasspath)
     runsDirectory.set(rootProject.layout.projectDirectory.dir('runs'))
     releaseVersion.set(project.version.toString())
+    objective.set(providers.gradleProperty('objective'))
+    revision.set(providers.gradleProperty('revision').orElse(''))
     if (providers.gradleProperty('snapshot').isPresent()) {
         snapshot.set(rootProject.file(providers.gradleProperty('snapshot').get()))
     }
