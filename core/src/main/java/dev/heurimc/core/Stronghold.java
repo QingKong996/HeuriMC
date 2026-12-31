@@ -100,8 +100,16 @@ final class Stronghold {
 
     private Controls launch(Observation player) {
         if (player.count(EYE) <= 12) {
-            return Double.isFinite(uncertainty) ? route(player, fixX, fixZ, true)
-                    : Controls.look(player.yaw() + 60, 36);
+            if (Double.isFinite(uncertainty)) {
+                return route(player, fixX, fixZ, true);
+            }
+            if (player.count(EYE) <= 10) {
+                if (!bearings.isEmpty()) {
+                    var last = bearings.getLast();
+                    return route(player, player.x() + last.dx() * 140, player.z() + last.dz() * 140, false);
+                }
+                return navigator.wander(player);
+            }
         }
         if (player.tick() < roamUntil) {
             return navigator.wander(player);
