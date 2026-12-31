@@ -311,7 +311,8 @@ final class Fortress {
                 }
                 Pos ground = landing(player, column);
                 Pos candidate = ground != null ? ground : column;
-                int score = (ground != null ? 18 : 0) - recent.getOrDefault(candidate, 0);
+                int until = recent.getOrDefault(candidate, 0);
+                int score = (ground != null ? 18 : 0) - (until > now ? 28 + (until - now) / 10 : 0);
                 if (score > bestScore) {
                     bestScore = score;
                     direction = i;
@@ -433,7 +434,7 @@ final class Fortress {
             if (unsafe(feet) || nearHazard(base)) {
                 return false;
             }
-            if (i > 0 && supported(player, feet)) {
+            if (i > 0 && (supported(player, feet) || blocked(feet, player.tick()) && !unsafe(feet))) {
                 return true;
             }
             for (Pos danger : hazards.keySet()) {
