@@ -105,7 +105,7 @@ final class CrystalCage {
 
     Controls step(Observation player) {
         if (chosen == null && player.health() >= 13 && player.onGround() && Mining.pick(player) != null
-                && player.count("minecraft:arrow") > 0 && player.count("minecraft:bow") > 0) {
+                && player.count(DragonFight::arrow) > 0 && player.count("minecraft:bow") > 0) {
             choose(player);
         }
         if (chosen == null) {
