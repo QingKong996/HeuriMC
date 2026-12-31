@@ -107,7 +107,7 @@ final class OreMiner {
             } else if (hit.y() >= feet.y() && !hit.block().equals("minecraft:bedrock")) {
                 return Mining.breakBlock(player);
             } else {
-                return aim.move(true, false);
+                return aim.move(true, false).sneaking();
             }
         }
         if (scan > 0) {

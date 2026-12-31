@@ -38,10 +38,10 @@ final class Shaft {
         double centerX = alongZ ? row + 0.5 : border;
         double centerZ = alongZ ? border : row + 0.5;
         if (Math.abs(player.x() - centerX) > 0.2 || Math.abs(player.z() - centerZ) > 0.2) {
-            if (++adjusting > 15) {
+            if (++adjusting > 22) {
                 return reposition(player);
             }
-            return Pos.aim(player, centerX, player.y() - 1, centerZ).move(true, false);
+            return Pos.aim(player, centerX, player.y() - 1, centerZ).move(true, false).sneaking();
         }
         adjusting = 0;
         int level = Pos.feet(player).y() - 1;
@@ -71,6 +71,16 @@ final class Shaft {
         if (!target.matches(hit) && (hit.y() < floor || hit.x() != target.x() || hit.z() != target.z())) {
             return reposition(player);
         }
+        if (!checked && target.matches(hit)) {
+            Pos other = alongZ ? target.offset(0, 0, 1) : target.offset(1, 0, 0);
+            for (var face : player.view().blocks()) {
+                if (other.matches(face) && face.face().equals("up") && !Mining.liquid(face.block())
+                        && !face.block().equals("minecraft:powder_snow")) {
+                    return Mining.breakBlock(player);
+                }
+            }
+            return reposition(player);
+        }
         return Mining.breakBlock(player);
     }
 
@@ -84,6 +94,6 @@ final class Shaft {
             row = (int) Math.floor(alongZ ? player.x() : player.z());
             aligned = true;
         }
-        return player.still();
+        return player.still().sneaking();
     }
 }

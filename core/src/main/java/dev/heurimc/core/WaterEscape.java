@@ -7,6 +7,7 @@ final class WaterEscape {
     private float heading;
     private int until;
     private Pos ledge;
+    private Pos digging;
 
     Controls step(Observation player) {
         if (player.freezing()) {
@@ -19,6 +20,7 @@ final class WaterEscape {
             wet = 0;
             blocked = 0;
             ledge = null;
+            digging = null;
             until = 0;
             return null;
         }
@@ -42,9 +44,10 @@ final class WaterEscape {
         }
         if (player.tick() >= until) {
             heading = (float) (Math.rint(player.yaw() / 90) * 90 + 90);
-            until = player.tick() + 160;
+            until = player.tick() + 220;
             blocked = 0;
             ledge = null;
+            digging = null;
         }
         if (ledge == null) {
             var ahead = Controls.look(heading, 12);
@@ -65,16 +68,25 @@ final class WaterEscape {
         }
         if (ledge.distance(player) < 0.45 || ledge.distance(player) > 2.25) {
             ledge = null;
+            digging = null;
             return Controls.look(heading, 0).move(true, true);
         }
         var hit = player.view().crosshair();
         var upper = ledge.offset(0, 1, 0);
-        if ((ledge.matches(hit) || upper.matches(hit)) && !Mining.liquid(hit.block())) {
-            return Mining.breakBlock(player).move(false, true);
+        if (digging != null) {
+            if (digging.matches(hit) && !Mining.liquid(hit.block())) {
+                return Mining.breakBlock(player);
+            }
+            var aim = digging.aim(player);
+            if (!Mining.aligned(player, aim)) {
+                return aim;
+            }
+            digging = null;
         }
         for (var face : player.view().blocks()) {
             if ((upper.matches(face) || ledge.matches(face)) && !Mining.liquid(face.block())) {
-                return Pos.of(face).aim(player).move(false, true);
+                digging = Pos.of(face);
+                return digging.aim(player);
             }
         }
         return ledge.aim(player).move(true, true);
