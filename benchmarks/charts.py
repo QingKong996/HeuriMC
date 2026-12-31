@@ -43,22 +43,33 @@ STAGE_LABELS = {
     "obsidian": "First obsidian",
     "ten_obsidian": "10 obsidian",
     "nether": "Enter the Nether",
+    "golden_boots": "Gold boots",
+    "blaze_rod": "Blaze rod",
+    "ender_pearl": "Ender pearl",
+    "ender_eye": "Eye of Ender",
+    "return_overworld": "Return to Overworld",
+    "end": "Enter the End",
+    "dragon_kill": "Defeat the dragon",
+    "game_completion": "Game completion",
 }
 
 
 def heading(fig, report, title, dark=False):
     ink, accent = ("#f6faf0", "#7be4bd") if dark else (INK, TEAL)
-    fig.text(0.055, 0.933, "HEURIMC    /    SURVIVAL SIMULATION", fontfamily=MONO,
+    height = fig.get_figheight()
+    top = 1 - 0.68 / height if dark else 0.933
+    title_y = 1 - 1.46 / height if dark else 0.848
+    fig.text(0.055, top, "HEURIMC    /    SURVIVAL SIMULATION", fontfamily=MONO,
              color=accent, fontsize=11, weight="bold")
-    fig.text(0.945, 0.933, f"v{report['version']}    ·    Minecraft {report['minecraft']}",
+    fig.text(0.945, top, f"v{report['version']}    ·    Minecraft {report['minecraft']}",
              color=ink, ha="right", fontfamily=MONO, fontsize=10)
-    fig.text(0.055, 0.848, title, color=ink, fontsize=26, weight="bold")
+    fig.text(0.055, title_y, title, color=ink, fontsize=26, weight="bold")
 
 
 def metrics(fig, values):
     for x, (label, value, color) in zip((0.055, 0.302, 0.54, 0.765), values, strict=True):
         fig.text(x, 0.755, label, color=MUTED, fontsize=10.5)
-        fig.text(x, 0.685, value, color=color, fontsize=21, weight="bold")
+        fig.text(x, 0.685, value, color=color, fontsize=18 if len(value) > 16 else 21, weight="bold")
 
 
 def axes(fig, bounds, grid="y"):
@@ -81,7 +92,11 @@ def save(fig, path):
 def world_axis(ax, episodes):
     numbers = [trial["number"] for trial in episodes]
     ax.set_xlim(0.35, len(numbers) + 0.65)
-    ax.set_xticks(numbers[::math.ceil(len(numbers) / 24)])
+    step = math.ceil(len(numbers) / 24)
+    if step > 1:
+        step = 5 * math.ceil(step / 5)
+        numbers = [1, *range(step, len(numbers) + 1, step)]
+    ax.set_xticks(numbers)
 
 
 def progress(history, path):
@@ -132,7 +147,8 @@ def progress(history, path):
         low, end = trial["minimumHealth"], trial["finalHealth"]
         ax.bar(x, low, width=0.59, color="#94cec1")
         ax.vlines(x, low, end, colors=ORANGE, linewidth=2.4)
-        ax.plot(x, end, marker="D" if end else "x", color=TEAL if end else RED, markersize=5, clip_on=False)
+        ax.plot(x, end, marker="D" if end else "x", color=TEAL if end else RED,
+                markersize=3 if len(trials) > 100 else 5, clip_on=False)
     fig.text(0.055, 0.13 / height, "Bar · lowest HP     Diamond · final HP     Orange · recovery", color=MUTED, fontsize=9)
     fig.text(0.945, 0.13 / height, "×   Death      ■   Run error", ha="right", color=MUTED, fontsize=9)
     save(fig, path)
@@ -171,8 +187,10 @@ def performance(report, path):
     ax.yaxis.set_major_formatter("{x:g}×")
     fig.text(0.055, 0.085, "●   Tick loop", color=TEAL, fontsize=10)
     fig.text(0.197, 0.085, "■   With startup and save", color=BLUE, fontsize=10)
-    worker_label = "worker" if baseline["workers"] == 1 else "workers"
-    fig.text(0.055, 0.041, f"{len(trials)} worlds    ·    {baseline['workers']} {worker_label}    ·    1× = 20 TPS",
+    workers = sorted({source["workers"] for source in baseline.get("sources", [baseline])})
+    worker_label = "worker" if workers == [1] else "workers"
+    counts = " / ".join(map(str, workers))
+    fig.text(0.055, 0.041, f"{len(trials)} worlds    ·    {counts} {worker_label}    ·    1× = 20 TPS",
              color=MUTED, fontsize=9)
     if pairs:
         fig.text(0.55, 0.58, "Paired snapshot replays", color=INK, weight="bold", fontsize=13)
@@ -212,15 +230,15 @@ def paths(report, source, path):
         for row in csv.DictReader(stream):
             tracks[int(row["episode"])].append((float(row["dx"]), float(row["dz"])))
     trials = report["baseline"]["episodes"]
-    columns = min(6, len(trials))
+    columns = min(len(trials), max(6, min(12, math.ceil(math.sqrt(len(trials))))))
     rows = math.ceil(len(trials) / columns)
-    height = 3.1 + 1.94 * rows
-    fig = Figure(figsize=(13.4, height), facecolor="#10282d")
-    heading(fig, report, "Movement across random worlds", dark=True)
+    height = 3.1 + 1.86 * rows
+    fig = Figure(figsize=(max(13.4, 1.85 * columns), height), facecolor="#10282d")
+    heading(fig, report, f"Movement across {len(trials)} random worlds", dark=True)
     palette = LinearSegmentedColormap.from_list("travel", ["#438c9d", "#75ecd0", "#edfc86"])
     extent = max((np.ptp(track, axis=0).max() for track in tracks.values()), default=0)
     span = max(10, math.ceil((extent + 3) / 10) * 10)
-    grid = fig.add_gridspec(rows, columns, left=0.055, right=0.945, bottom=0.085, top=0.766,
+    grid = fig.add_gridspec(rows, columns, left=0.055, right=0.945, bottom=0.87 / height, top=1 - 2.22 / height,
                             wspace=0.19, hspace=0.38)
     for cell, trial in zip(grid, trials):
         ax = fig.add_subplot(cell, facecolor="#18383e")
@@ -239,14 +257,16 @@ def paths(report, source, path):
         ax.set_xlim(cx - span / 2, cx + span / 2)
         ax.set_ylim(cz + span / 2, cz - span / 2)
         ax.set_aspect("equal")
-        segments = np.stack([points[:-1], points[1:]], axis=1)
-        ax.add_collection(LineCollection(segments, cmap=palette, array=np.linspace(0, 1, len(segments)),
+        moving = np.flatnonzero((np.diff(points, axis=0) != 0).any(axis=1))
+        segments = np.stack([points[moving], points[moving + 1]], axis=1)
+        ax.add_collection(LineCollection(segments, cmap=palette, array=moving / max(1, len(points) - 1),
+                                         norm="linear", clim=(0, 1),
                                          linewidth=1.65, capstyle="round"))
         ax.scatter(*points[0], s=24, facecolors="none", edgecolors="#ffffff", zorder=4)
         died = trial["status"] == "died"
         ax.scatter(*points[-1], s=24, marker="x" if died else "s", color="#ff967d" if died else "#edfc86", zorder=5)
-    fig.text(0.055, 0.033, "○  Spawn      ■  Last observation      ×  Death", color="#d9ede8", fontsize=10)
-    fig.text(0.945, 0.033, f"Path length in blocks    ·    Each panel spans {span} blocks    ·    North up",
+    fig.text(0.055, 0.38 / height, "○  Spawn      ■  Last observation      ×  Death", color="#d9ede8", fontsize=10)
+    fig.text(0.945, 0.38 / height, f"Path length in blocks    ·    Each panel spans {span} blocks    ·    North up",
              ha="right", color="#d9ede8", fontsize=10)
     save(fig, path)
 
@@ -313,6 +333,56 @@ def milestones(history, path):
     save(fig, path)
 
 
+def comparison(history, path):
+    stages = [key for key in STAGE_LABELS if any(
+        key in report["totals"].get("milestones", {}) for report in history
+    )]
+    if not stages:
+        return
+    rows = ["survival", *stages]
+    labels = ["Survival", *(STAGE_LABELS[key] for key in stages)]
+    width = max(11, 3.6 + 1.05 * len(history))
+    height = 3.3 + 0.39 * len(rows)
+    fig = Figure(figsize=(width, height), facecolor=PAPER)
+    heading(fig, history[-1], "Milestone success across releases")
+    palette = LinearSegmentedColormap.from_list("success", ("#e7f1eb", "#9bd1c1", "#197f75", "#0b4645"))
+    rates = np.full((len(rows), len(history)), np.nan)
+    for col, report in enumerate(history):
+        totals = report["totals"]
+        rates[0, col] = totals["survivalRate"]
+        for row, key in enumerate(stages, 1):
+            value = totals.get("milestones", {}).get(key)
+            if value:
+                rates[row, col] = value["rate"]
+    ax = fig.add_axes([2.42 / width, 0.74 / height, 1 - 3.02 / width, 0.775 - 1.25 / height])
+    ax.imshow(rates, cmap=palette, vmin=0, vmax=1, aspect="auto", interpolation="nearest")
+    ax.spines[:].set_visible(False)
+    ax.xaxis.tick_top()
+    releases = []
+    for report in history:
+        settings = report["baseline"]["settings"]
+        count = report["totals"]["scheduled"]
+        releases.append(f'v{report["version"]}\n{count} worlds\n{settings["ticks"] / 20:g} s')
+    ax.set_xticks(range(len(history)), labels=releases, color=INK, fontsize=9)
+    ax.set_yticks(range(len(rows)), labels=labels, color=INK, fontsize=10)
+    ax.set_xticks(np.arange(len(history) + 1) - 0.5, minor=True)
+    ax.set_yticks(np.arange(len(rows) + 1) - 0.5, minor=True)
+    ax.tick_params(which="both", length=0, pad=9)
+    ax.grid(which="minor", color=PAPER, linewidth=2)
+    for row, col in np.ndindex(rates.shape):
+        rate = rates[row, col]
+        if np.isnan(rate):
+            ax.text(col, row, "—", color="#91a29c", ha="center", va="center")
+            continue
+        label = f"{rate:.0%}" if rate in (0, 1) else f"{rate:.1%}"
+        ax.text(col, row, label, ha="center", va="center", fontfamily=MONO, fontsize=9.5,
+                color=PAPER if rate >= 0.6 else INK, weight="bold" if col == len(history) - 1 else "normal")
+    fig.text(0.055, 0.28 / height, "Share of all scheduled worlds   ·   Time limits at 20 TPS",
+             color=MUTED, fontsize=9)
+    fig.text(0.945, 0.28 / height, "—   Unmeasured", ha="right", color=MUTED, fontsize=9)
+    save(fig, path)
+
+
 def render(directory):
     releases = directory / "releases"
     reports = [json.loads(file.read_text(encoding="utf-8")) for file in releases.glob("*/summary.json")]
@@ -322,6 +392,7 @@ def render(directory):
     latest = reports[-1]
     progress(reports, directory / "progress.png")
     milestones(reports, directory / "milestones.png")
+    comparison(reports, directory / "comparison.png")
     performance(latest, directory / "performance.png")
     paths(latest, releases / latest["version"] / "tracks.csv", directory / "paths.png")
 
