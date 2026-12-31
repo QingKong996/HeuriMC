@@ -116,7 +116,7 @@ final class Fortress {
     private void remember(BlockFace face, int now) {
         String block = face.block();
         Pos at = Pos.of(face);
-        if (Mining.liquid(block) || Mining.falling(block)
+        if (Mining.liquid(block)
                 || block.equals("minecraft:magma_block")
                 || block.equals("minecraft:fire") || block.equals("minecraft:soul_fire")) {
             hazards.put(at, now + 40);
@@ -303,7 +303,26 @@ final class Fortress {
         }
 
         if (choice == null) {
-            return survey(player);
+            for (int i = 0; i < STEPS.length; i++) {
+                Pos column = offset(here, i, 1);
+                if (hazards.containsKey(column) || hazards.containsKey(column.offset(0, -1, 0))
+                        || hazards.containsKey(column.offset(0, 1, 0))) {
+                    continue;
+                }
+                Pos ground = landing(player, column);
+                Pos candidate = ground != null ? ground : column;
+                int score = (ground != null ? 18 : 0) - recent.getOrDefault(candidate, 0);
+                if (score > bestScore) {
+                    bestScore = score;
+                    direction = i;
+                    choice = candidate;
+                    walking = ground != null;
+                }
+            }
+        }
+        if (choice == null) {
+            var escape = adjust(player, here.y() < SEARCH_Y ? 1 : -1, RESERVE);
+            return escape != null ? escape : survey(player);
         }
         if (!walking && Math.abs(here.y() - SEARCH_Y) > 6) {
             var action = adjust(player, SEARCH_Y - here.y(), RESERVE);

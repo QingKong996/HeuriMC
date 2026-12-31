@@ -52,6 +52,32 @@ final class FireEscape {
             }
         }
         if (!player.inLava()) {
+            if (player.onGround() && !player.dimension().equals("minecraft:overworld")) {
+                Pos feet = Pos.feet(player);
+                boolean inFire = false;
+                Pos escape = null;
+                double best = 4.5;
+                for (var face : player.view().blocks()) {
+                    String b = face.block();
+                    if ((b.equals("minecraft:fire") || b.equals("minecraft:soul_fire"))
+                            && Math.abs(face.y() - feet.y()) <= 1
+                            && Math.hypot(face.x() + 0.5 - player.x(), face.z() + 0.5 - player.z()) < 1.35) {
+                        inFire = true;
+                    } else if (face.face().equals("up") && Navigator.dryGround(b)
+                            && !b.equals("minecraft:magma_block")
+                            && Math.abs(face.y() + 1 - feet.y()) <= 1) {
+                        Pos pos = Pos.of(face);
+                        double d = pos.distance(player);
+                        if (d > 1.2 && d < best) {
+                            best = d;
+                            escape = pos;
+                        }
+                    }
+                }
+                if (inFire && escape != null) {
+                    return escape.aim(player).move(true, escape.y() + 1 > feet.y());
+                }
+            }
             return null;
         }
         if (bank == null || player.tick() >= until || bank.distance(player) < 0.35) {

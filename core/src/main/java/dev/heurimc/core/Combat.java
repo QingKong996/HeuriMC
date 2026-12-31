@@ -35,7 +35,9 @@ final class Combat {
 
     Controls defend(Observation player) {
         if (player.health() < health) {
-            scan = 6;
+            if (!player.burning()) {
+                scan = 6;
+            }
             alert = player.tick() + 80;
             ignoreUntil = 0;
         }
