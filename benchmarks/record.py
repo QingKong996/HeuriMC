@@ -17,7 +17,10 @@ from charts import render
 ROOT = Path(__file__).resolve().parents[1]
 SETTINGS = ("ticks", "mode", "fov", "width", "height")
 LOG = logging.getLogger("heurimc")
-STAGES = ("log", "three_logs", "planks", "crafting_table", "wooden_pickaxe", "cobblestone", "stone_pickaxe")
+STAGES = (
+    "log", "three_logs", "planks", "crafting_table", "wooden_pickaxe", "cobblestone", "stone_pickaxe",
+    "raw_iron", "furnace", "iron_ingot", "iron_pickaxe",
+)
 
 
 def read(path):

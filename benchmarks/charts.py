@@ -31,6 +31,10 @@ STAGE_LABELS = {
     "wooden_pickaxe": "Wooden pickaxe",
     "cobblestone": "Stone material",
     "stone_pickaxe": "Stone pickaxe",
+    "raw_iron": "Raw iron",
+    "furnace": "Furnace",
+    "iron_ingot": "Iron ingot",
+    "iron_pickaxe": "Iron pickaxe",
 }
 
 
