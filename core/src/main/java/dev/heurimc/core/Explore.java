@@ -8,7 +8,7 @@ final class Explore {
     private int walkTicks;
 
     Controls step(Observation player) {
-        if (walkTicks == 0) {
+        if (walkTicks == 0 && scan == 0) {
             heading = player.yaw();
         }
         if (walkTicks >= nextScan && scan == 0) {
@@ -21,12 +21,12 @@ final class Explore {
             return Controls.look((float) (heading + scan), 8);
         }
         walkTicks++;
-        if (player.horizontalCollision() && !player.inWater()) {
+        if (player.horizontalCollision()) {
             stuck++;
         } else {
             stuck = 0;
         }
-        if (stuck > 10 || unsafe(player, heading)) {
+        if (stuck > 14 || unsafe(player, heading)) {
             heading = (heading + 109) % 360;
             stuck = 0;
             return Controls.look(heading, 25).move(false, player.inWater());

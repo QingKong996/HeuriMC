@@ -14,7 +14,7 @@ final class GatherWood {
     private int initialLogs;
 
     static boolean log(String item) {
-        return item.endsWith("_log") || item.equals("minecraft:mangrove_wood");
+        return item.endsWith("_log");
     }
 
     static int logs(Observation player) {
