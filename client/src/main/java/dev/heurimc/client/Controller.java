@@ -7,8 +7,11 @@ import dev.heurimc.game.Perception;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
+import net.minecraft.client.gui.screens.inventory.CraftingScreen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.level.GameType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -17,6 +20,7 @@ public final class Controller {
     private static final Logger LOG = LoggerFactory.getLogger("HeuriMC");
     private SurvivalPolicy policy;
     private LocalPlayer owner;
+    private InventoryScreen inventory;
     private boolean toggle;
     private int ticks;
 
@@ -51,28 +55,59 @@ public final class Controller {
             var controls = policy.decide(observation);
             player.setYRot(controls.yaw());
             player.setXRot(controls.pitch());
+            if (controls.hotbar() >= 0) {
+                player.getInventory().setSelectedSlot(controls.hotbar());
+            }
             apply(client.options, controls);
+            if (controls.click() != null) {
+                click(client, controls.click());
+            } else if (inventory != null && observation.menu().contents().isEmpty()
+                    && observation.menu().cursor() == null) {
+                client.gui.setScreen(null);
+                inventory = null;
+            }
         } catch (RuntimeException failure) {
             stop(client);
             LOG.error("Stopped after a control failure", failure);
         }
     }
 
-    private static boolean available(Minecraft client) {
+    private boolean available(Minecraft client) {
         var player = client.player;
+        var screen = client.gui.screen();
+        boolean menu = screen == null || policy != null && (screen == inventory || screen instanceof CraftingScreen);
         return player != null && player.isAlive() && player.gameMode() == GameType.SURVIVAL
                 && client.level != null && client.gameMode != null && client.getCameraEntity() == player
                 && client.options.getCameraType().isFirstPerson() && !client.isPaused()
-                && client.isWindowActive() && client.gui.screen() == null && client.gui.overlay() == null;
+                && client.isWindowActive() && menu && client.gui.overlay() == null;
+    }
+
+    private void click(Minecraft client, Controls.Click click) {
+        if (click.input() == Controls.Input.CLOSE) {
+            owner.closeContainer();
+            inventory = null;
+            return;
+        }
+        if (owner.containerMenu == owner.inventoryMenu && client.gui.screen() == null) {
+            inventory = new InventoryScreen(owner);
+            client.gui.setScreen(inventory);
+        }
+        var input = ContainerInput.valueOf(click.input().name());
+        client.gameMode.handleContainerInput(owner.containerMenu.containerId, click.slot(), click.button(), input, owner);
     }
 
     private static void apply(Options options, Controls controls) {
         options.keyUp.setDown(controls.forward());
         options.keyJump.setDown(controls.jump());
-        if (controls.attack() && !options.keyAttack.isDown()) {
-            KeyMapping.click(InputConstants.getKey(options.keyAttack.saveString()));
+        press(options.keyAttack, controls.attack());
+        press(options.keyUse, controls.use());
+    }
+
+    private static void press(KeyMapping key, boolean down) {
+        if (down && !key.isDown()) {
+            KeyMapping.click(InputConstants.getKey(key.saveString()));
         }
-        options.keyAttack.setDown(controls.attack());
+        key.setDown(down);
     }
 
     private void stop(Minecraft client) {
@@ -83,5 +118,6 @@ public final class Controller {
         LOG.info("Survival policy disabled at tick {}", ticks);
         policy = null;
         owner = null;
+        inventory = null;
     }
 }

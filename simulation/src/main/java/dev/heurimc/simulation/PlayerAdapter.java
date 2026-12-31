@@ -10,6 +10,7 @@ import dev.heurimc.core.Observation;
 import dev.heurimc.game.Perception;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.material.FogType;
 
@@ -19,6 +20,8 @@ final class PlayerAdapter {
     private final Simulation.Settings settings;
     private float fovScale = 1;
     private boolean attacking;
+    private boolean using;
+    private boolean jumping;
 
     PlayerAdapter(EntityPlayerMPFake player, Simulation.Settings settings) {
         this.player = player;
@@ -54,13 +57,30 @@ final class PlayerAdapter {
 
     void apply(Controls controls) {
         actions.look(controls.yaw(), controls.pitch());
+        if (controls.hotbar() >= 0 && player.getInventory().getSelectedSlot() != controls.hotbar()) {
+            actions.setSlot(controls.hotbar() + 1);
+        }
         actions.setForward(controls.forward() ? 1.0F : 0.0F);
         if (attacking != controls.attack()) {
             attacking = controls.attack();
             actions.start(ActionType.ATTACK, attacking ? Action.continuous() : null);
         }
-        if (controls.jump()) {
-            actions.start(ActionType.JUMP, Action.once());
+        if (using != controls.use()) {
+            using = controls.use();
+            actions.start(ActionType.USE, using ? Action.continuous() : null);
+        }
+        var click = controls.click();
+        if (click != null) {
+            if (click.input() == Controls.Input.CLOSE) {
+                player.closeContainer();
+            } else {
+                var input = ContainerInput.valueOf(click.input().name());
+                player.containerMenu.clicked(click.slot(), click.button(), input, player);
+            }
+        }
+        if (jumping != controls.jump()) {
+            jumping = controls.jump();
+            actions.start(ActionType.JUMP, jumping ? Action.continuous() : null);
         }
     }
 }
