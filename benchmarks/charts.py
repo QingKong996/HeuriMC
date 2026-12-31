@@ -23,6 +23,7 @@ ORANGE = "#c45c24"
 RED = "#a23246"
 MONO = "DejaVu Sans Mono"
 LOG = logging.getLogger("heurimc")
+STAGE_LABELS = {"log": "First log", "three_logs": "Hold 3 logs"}
 
 
 def heading(fig, report, title, dark=False):
@@ -230,6 +231,68 @@ def paths(report, source, path):
     save(fig, path)
 
 
+def milestones(history, path):
+    latest = history[-1]
+    measured = [report for report in history if report["baseline"]["objective"] in STAGE_LABELS]
+    if not measured:
+        return
+    current = measured[-1]
+    batch = current["baseline"]
+    totals = current["totals"]
+    goal = totals["milestones"][batch["objective"]]
+    height = 7.7 + 0.46 * (len(measured) - 1)
+    fig = Figure(figsize=(12.8, height), facecolor=PAPER)
+    heading(fig, latest, "Survival milestones by release")
+    median = "—" if goal["medianTick"] is None else f'{goal["medianTick"] / 20:.1f} s'
+    metrics(fig, [
+        ("Objective", STAGE_LABELS[batch["objective"]], INK),
+        ("Success rate", f'{goal["rate"]:.1%}', TEAL),
+        ("Worlds reached", f'{goal["successes"]} / {totals["scheduled"]}', INK),
+        ("Median time on success", median, BLUE),
+    ])
+    fig.text(0.055, 0.592, "Objective by version", color=INK, fontsize=13, weight="bold")
+    fig.text(0.945, 0.592, "95% Wilson intervals   ·   All scheduled worlds", color=MUTED, ha="right")
+    bottom = 3.57 / height
+    ax = axes(fig, [0.405, bottom, 0.374, 0.55 - bottom], "x")
+    ax.set_xlim(0, 1)
+    ax.set_ylim(-0.55, len(measured) - 0.45)
+    ax.xaxis.set_major_formatter(PercentFormatter(xmax=1, decimals=0))
+    ax.set_yticks([])
+    for row, report in enumerate(measured):
+        stage = report["baseline"]["objective"]
+        limit = report["baseline"]["settings"]["ticks"]
+        values = report["totals"]["milestones"][stage]
+        lower, upper = values["wilson95"]
+        ax.text(-0.936, row, f'v{report["version"]}', va="center", color=INK, family=MONO, weight="bold")
+        ax.text(-0.704, row, STAGE_LABELS[stage], va="center", color=INK)
+        ax.text(-0.064, row, f"{limit / 20:g} s", ha="right", va="center", color=MUTED)
+        ax.hlines(row, lower, upper, linewidth=3, color=TEAL)
+        ax.plot(values["rate"], row, "o", color=TEAL, markersize=9, clip_on=False)
+        label = f'{values["rate"]:.1%}   {values["successes"]}/{report["totals"]["scheduled"]}'
+        ax.text(1.06, row, label, va="center", color=INK, family=MONO)
+    fig.text(0.055, 2.83 / height, "Share of worlds reaching each milestone",
+             color=INK, weight="bold", fontsize=13)
+    fig.text(0.945, 2.83 / height, f'v{current["version"]}   ·   Simulated time at 20 TPS',
+             ha="right", color=MUTED)
+    ax = axes(fig, [0.093, 0.53 / height, 0.585, 1.98 / height])
+    limit = batch["settings"]["ticks"] / 20
+    ax.set_xlim(0, limit)
+    ax.set_ylim(0, 1.02)
+    ax.xaxis.set_major_formatter("{x:g} s")
+    ax.yaxis.set_major_formatter(PercentFormatter(xmax=1, decimals=0))
+    colors = (TEAL, BLUE, ORANGE, RED, "#745193", "#686d28")
+    stages = list(totals["milestones"])
+    for stage, color in zip(stages[-len(colors):], colors):
+        times = sorted(trial["firstTick"][stage] / 20 for trial in batch["episodes"]
+                       if stage in trial.get("firstTick", {}))
+        count = len(times)
+        levels = np.append(np.arange(count + 1), count) / totals["scheduled"]
+        label = f"{STAGE_LABELS[stage]}   {count}/{totals['scheduled']}"
+        ax.step([0, *times, limit], levels, where="post", color=color, linewidth=2.4, label=label)
+    ax.legend(frameon=False, loc="center left", bbox_to_anchor=(1.05, 0.5), labelcolor=INK, labelspacing=1)
+    save(fig, path)
+
+
 def render(directory):
     releases = directory / "releases"
     reports = [json.loads(file.read_text(encoding="utf-8")) for file in releases.glob("*/summary.json")]
@@ -238,6 +301,7 @@ def render(directory):
     reports.sort(key=lambda report: tuple(map(int, report["version"].split("."))))
     latest = reports[-1]
     progress(reports, directory / "progress.png")
+    milestones(reports, directory / "milestones.png")
     performance(latest, directory / "performance.png")
     paths(latest, releases / latest["version"] / "tracks.csv", directory / "paths.png")
 

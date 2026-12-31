@@ -1,6 +1,7 @@
 import argparse
 import logging
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -27,12 +28,20 @@ def simulate(**settings):
     return folder
 
 
-def evaluate(episodes, output):
+def evaluate(episodes, ticks, workers, output, replay):
     subprocess.run([GRADLE, "build", "--console=plain"], cwd=ROOT, check=True)
     vision = read(ROOT / "simulation/build/reports/vision.json")
     if output and (output / "releases" / vision["version"]).exists():
         raise FileExistsError("This version is already archived. Omit --output for a local evaluation.")
-    fresh = simulate(episodes=episodes, workers=1, ticks=1200, mode="sprint")
+    source = ""
+    if shutil.which("git") and (ROOT / ".git").exists():
+        changes = subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT)
+        if not changes:
+            source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    fresh = simulate(episodes=episodes, workers=workers, ticks=ticks, mode="sprint", revision=source)
+    if not replay:
+        record(fresh, output or fresh / "report")
+        return
     baseline = load_batch(fresh, vision)
     survivors = [(fresh / str(trial["number"])).relative_to(ROOT).as_posix()
                  for trial in baseline["episodes"] if trial["status"] == "tick_limit"]
@@ -51,8 +60,11 @@ if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     parser = argparse.ArgumentParser(description="Run the HeuriMC survival, replay and concurrency benchmarks.")
     parser.add_argument("--episodes", type=int, default=24, help="Number of fresh worlds (default 24)")
+    parser.add_argument("--ticks", type=int, default=1200)
+    parser.add_argument("--workers", type=int, default=1)
+    parser.add_argument("--skip-replay", action="store_true")
     parser.add_argument("--output", type=Path, help="Release archive directory (default runs/<batch>/report)")
     args = parser.parse_args()
-    if args.episodes < 1:
-        parser.error("--episodes must be positive")
-    evaluate(args.episodes, args.output)
+    if min(args.episodes, args.workers, args.ticks) < 1:
+        parser.error("--episodes, --workers and --ticks must be positive")
+    evaluate(args.episodes, args.ticks, args.workers, args.output, not args.skip_replay)

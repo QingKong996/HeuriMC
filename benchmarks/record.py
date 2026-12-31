@@ -1,11 +1,13 @@
 import argparse
 import csv
+import hashlib
 import json
 import logging
 import math
 import re
 import statistics
 import tempfile
+import zipfile
 from collections import Counter
 from pathlib import Path
 
@@ -15,6 +17,7 @@ from charts import render
 ROOT = Path(__file__).resolve().parents[1]
 SETTINGS = ("ticks", "mode", "fov", "width", "height")
 LOG = logging.getLogger("heurimc")
+STAGES = ("log", "three_logs")
 
 
 def read(path):
@@ -63,8 +66,11 @@ def load_batch(folder, vision):
             "tps": round(summary["tps"], 3),
             "horizontalDistance": round(summary["horizontalDistance"], 3),
         })
+    if objective not in (*STAGES, "survival", "game_completion"):
+        raise ValueError(f"Unknown benchmark objective {objective}")
     return {
         "id": folder.name,
+        **({"revision": batch["revision"]} if batch.get("revision") else {}),
         "startedAt": batch["startedAt"],
         "snapshot": batch["snapshot"],
         "objective": objective,
@@ -73,6 +79,38 @@ def load_batch(folder, vision):
         "wallSeconds": result["wallSeconds"],
         "episodes": trials,
     }
+
+
+def interval(successes, scheduled):
+    rate = successes / scheduled
+    z = statistics.NormalDist().inv_cdf(0.975)
+    scale = z ** 2 / scheduled
+    radius = math.sqrt(scale * (rate * (1 - rate) + scale / 4))
+    center = rate + scale / 2
+    return [round((center + delta) / (1 + scale), 6) for delta in (-radius, radius)]
+
+
+def milestones(state, reached):
+    logs = sum(stack["count"] for stack in state["inventory"] if stack["item"].endswith("_log"))
+    if logs:
+        reached.setdefault("log", state["tick"])
+    if logs >= 3:
+        reached.setdefault("three_logs", state["tick"])
+
+
+def stage_totals(batch):
+    trials = batch["episodes"]
+    result = {}
+    for stage in STAGES:
+        times = [trial["firstTick"][stage] for trial in trials if stage in trial.get("firstTick", {})]
+        result[stage] = {
+            "successes": len(times),
+            "rate": round(len(times) / len(trials), 6),
+            "wilson95": interval(len(times), len(trials)),
+            "medianTick": statistics.median(times) if times else None,
+            "fastestTick": min(times, default=None),
+        }
+    return result
 
 
 def totals(batch):
@@ -84,17 +122,13 @@ def totals(batch):
     ticks = sum(trial["ticks"] for trial in completed)
     seconds = sum(trial["loopSeconds"] for trial in completed)
     rate = survivors / len(trials)
-    z = statistics.NormalDist().inv_cdf(0.975)
-    scale = z ** 2 / len(trials)
-    radius = math.sqrt(scale * (rate * (1 - rate) + scale / 4))
-    center = rate + scale / 2
     return {
         "scheduled": len(trials),
         "survived": survivors,
         "deaths": len(completed) - survivors,
         "errors": len(trials) - len(completed),
         "survivalRate": round(rate, 6),
-        "survivalWilson95": [round((center + delta) / (1 + scale), 6) for delta in (-radius, radius)],
+        "survivalWilson95": interval(survivors, len(trials)),
         "gameCompletion": {
             "attempts": len(full_games),
             "wins": wins,
@@ -121,8 +155,10 @@ def record_tracks(folder, batch, destination):
             visible_faces = 0
             entity_ticks = 0
             minimum_health = trial["finalHealth"]
+            reached = {}
             for frame in frames(episode):
                 state = frame["observation"]
+                milestones(state, reached)
                 if count == 0:
                     start_x, start_z = state["x"], state["z"]
                 if count % 10 == 0 or count == trial["ticks"] - 1:
@@ -134,6 +170,11 @@ def record_tracks(folder, batch, destination):
                 count += 1
             if count != trial["ticks"]:
                 raise ValueError(f"Incomplete trace in {episode}")
+            if batch["objective"] != "survival":
+                last = read(episode / "summary.json")["last"]
+                if last:
+                    milestones(last, reached)
+                trial["firstTick"] = reached
             trial["meanVisibleFaces"] = round(visible_faces / count, 2)
             trial["ticksWithVisibleEntities"] = entity_ticks
             trial["minimumHealth"] = minimum_health
@@ -221,8 +262,20 @@ def record(batch_path, output, pair_paths=(), parallel_path=None):
     policies = {trial["policy"] for batch in batches for trial in batch["episodes"] if "policy" in trial}
     if len(policies) > 1:
         raise ValueError("A release evaluation must use a single policy")
+    client = {}
+    if baseline["objective"] != "survival":
+        artifact = ROOT / "client" / "build" / "libs" / f"heurimc-{version}.jar"
+        with zipfile.ZipFile(artifact) as jar:
+            mod = json.loads(jar.read("fabric.mod.json"))
+            if (mod["version"] != version or mod["environment"] != "client"
+                    or mod["depends"]["minecraft"] != vision["minecraft"]
+                    or "dev/heurimc/core/SurvivalPolicy.class" not in jar.namelist()
+                    or any("simulation/" in name or "carpet/" in name for name in jar.namelist())):
+                raise ValueError(f"Invalid standalone client artifact {artifact}")
+        client = {"client": {"file": artifact.name, "sha256": hashlib.sha256(artifact.read_bytes()).hexdigest()}}
     report = {
         "version": version,
+        **client,
         "minecraft": vision["minecraft"],
         "policy": next(iter(policies), None),
         "visionChecks": vision["checks"],
@@ -237,6 +290,8 @@ def record(batch_path, output, pair_paths=(), parallel_path=None):
     with tempfile.TemporaryDirectory(dir=output) as temp:
         stage = Path(temp)
         record_tracks(batch_path, baseline, stage / "tracks.csv")
+        if baseline["objective"] != "survival":
+            report["totals"]["milestones"] = stage_totals(baseline)
         summary = json.dumps(report, indent=2, allow_nan=False) + "\n"
         (stage / "summary.json").write_text(summary, encoding="utf-8", newline="\n")
         if destination.exists():
