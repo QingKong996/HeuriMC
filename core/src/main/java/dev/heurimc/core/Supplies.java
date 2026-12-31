@@ -12,7 +12,7 @@ final class Supplies {
             "minecraft:flint", "minecraft:flint_and_steel", "minecraft:ender_pearl", "minecraft:ender_eye",
             "minecraft:bucket", "minecraft:water_bucket", "minecraft:wheat", HAY,
             "minecraft:coal", "minecraft:charcoal", "minecraft:stick", "minecraft:furnace",
-            "minecraft:arrow", "minecraft:string", "minecraft:feather");
+            "minecraft:arrow", "minecraft:spectral_arrow", "minecraft:string", "minecraft:feather");
     private final Workshop shop;
     private final Navigator navigator = new Navigator();
     private final Map<Pos, Integer> skip = new HashMap<>();
@@ -84,22 +84,25 @@ final class Supplies {
     }
 
     static int arrowBatches(Observation player) {
-        return Math.max(0, Math.ceilDiv(48 - player.count("minecraft:arrow"), 4));
+        return Math.max(0, Math.ceilDiv(48 - player.count(DragonFight::arrow), 4));
     }
 
     private static boolean wanted(Observation player, String item) {
         return switch (item) {
-            case "minecraft:arrow" -> arrowBatches(player) > 0;
+            case "minecraft:bow" -> player.count(item) == 0;
+            case "minecraft:arrow", "minecraft:spectral_arrow" -> arrowBatches(player) > 0;
             case "minecraft:string" -> player.count("minecraft:bow") == 0 && player.count(item) < 3;
             case "minecraft:feather", "minecraft:flint" -> player.count(item) < arrowBatches(player);
+            case "minecraft:gravel" -> player.count(item) == 0 && player.count("minecraft:flint") < arrowBatches(player);
             case "minecraft:coal", "minecraft:charcoal" -> player.count(item) < 8;
+            case HAY, "minecraft:wheat" -> Food.ready(player) < Food.TRIP_POINTS;
             default -> Food.edible(item) && Food.ready(player) < Food.TRIP_POINTS;
         };
     }
 
     Controls pickup(Observation player) {
         int now = player.tick();
-        if (player.inWater() || now >= pickupUntil && now < pickupUntil + 100) {
+        if (player.inWater() || now >= collecting && now >= pickupUntil && now < pickupUntil + 100) {
             return null;
         }
         Observation.SeenEntity best = null;
@@ -129,35 +132,36 @@ final class Supplies {
     }
 
     Controls forage(Observation player) {
-        if (player.tick() - opened < 6) {
+        int now = player.tick();
+        if (now - opened < 6) {
             return player.still();
         }
         if (Backpack.occupied(player) >= 35) {
             return null;
         }
-        if (player.count(HAY) > 0) {
-            return shop.craft(player, Crafting.Recipe.WHEAT);
-        }
-        if (player.count("minecraft:wheat") >= 3 && shop.hasTable(player)) {
-            return shop.craft(player, Crafting.Recipe.BREAD);
-        }
-        if (player.tick() < collecting) {
-            for (var entity : player.view().entities()) {
-                if (HAY.equals(entity.item()) && entity.distance(player) < 4) {
-                    return entity.aim(player).move(true, Explore.jump(player)).sneaking();
-                }
+        boolean hungry = Food.ready(player) < Food.TRIP_POINTS;
+        int wheat = player.count("minecraft:wheat");
+        if (hungry && wheat >= 3) {
+            if (shop.hasTable(player)) {
+                return shop.craft(player, Crafting.Recipe.BREAD);
+            }
+            if (player.count(Crafting::planks) >= 4) {
+                return shop.craft(player, Crafting.Recipe.TABLE);
             }
         }
-        if (target != null && (player.tick() >= until || target.distance(player) > 14)) {
-            skip.put(target, player.tick() + 240);
+        if (hungry && wheat < 3 && player.count(HAY) > 0) {
+            return shop.craft(player, Crafting.Recipe.WHEAT);
+        }
+        if (target != null && (now >= until || target.distance(player) > 14)) {
+            skip.put(target, now + 240);
             target = null;
         }
         if (target == null) {
             double best = 11;
-            boolean hungry = Food.ready(player) < Food.TRIP_POINTS;
-            skip.values().removeIf(end -> end <= player.tick());
+            skip.values().removeIf(end -> end <= now);
             for (var face : player.view().blocks()) {
-                if (!CHEST.equals(face.block()) && !(hungry && HAY.equals(face.block()))) {
+                boolean food = HAY.equals(face.block()) || face.block().equals("minecraft:melon");
+                if (!CHEST.equals(face.block()) && !(hungry && food)) {
                     continue;
                 }
                 Pos pos = Pos.of(face);
@@ -165,23 +169,23 @@ final class Supplies {
                 if (distance < best && !skip.containsKey(pos)) {
                     best = distance;
                     target = pos;
-                    until = player.tick() + 230;
+                    until = now + 230;
                 }
             }
         }
         if (target == null) {
-            return null;
+            return materials(player);
         }
         var hit = player.view().crosshair();
         if (target.matches(hit)) {
             if (CHEST.equals(hit.block())) {
-                skip.put(target, player.tick() + 36000);
+                skip.put(target, now + 36000);
                 target = null;
-                opened = player.tick();
+                opened = now;
                 return player.still().interact();
             }
-            if (HAY.equals(hit.block())) {
-                collecting = player.tick() + 30;
+            if (HAY.equals(hit.block()) || hit.block().equals("minecraft:melon")) {
+                collecting = now + 30;
                 return Mining.breakBlock(player);
             }
         }
@@ -190,9 +194,49 @@ final class Supplies {
         }
         var aim = target.aim(player);
         if (Mining.aligned(player, aim)) {
-            skip.put(target, player.tick() + 160);
+            skip.put(target, now + 160);
             target = null;
         }
         return aim;
+    }
+
+    private Controls materials(Observation player) {
+        int ready = Food.ready(player);
+        if (ready < 15 || player.inWater() || !player.onGround() || Backpack.occupied(player) >= 34) {
+            return null;
+        }
+        var sword = wanted(player, "minecraft:string")
+                ? player.find(item -> item.endsWith("_sword")) : null;
+        boolean gravel = player.count("minecraft:feather") > 0 && wanted(player, "minecraft:gravel");
+        if (sword == null && !gravel) {
+            return null;
+        }
+        for (var face : player.view().blocks()) {
+            String block = face.block();
+            boolean web = block.equals("minecraft:cobweb") && sword != null;
+            if (!web && !(gravel && block.equals("minecraft:gravel"))) {
+                continue;
+            }
+            Pos pos = Pos.of(face);
+            if (skip.containsKey(pos) || pos.y() < Math.floor(player.y())
+                    || Math.hypot(pos.distance(player), pos.y() + 0.5 - player.eyeY()) > 3.5) {
+                continue;
+            }
+            var hit = player.view().crosshair();
+            if (pos.matches(hit) && block.equals(hit.block())) {
+                collecting = player.tick() + 30;
+                if (web) {
+                    var equip = Mining.equip(player, sword);
+                    return equip != null ? equip : player.still().mine();
+                }
+                return Mining.breakBlock(player);
+            }
+            var aim = pos.aim(player);
+            if (!Mining.aligned(player, aim)) {
+                return aim;
+            }
+            skip.put(pos, player.tick() + 160);
+        }
+        return null;
     }
 }

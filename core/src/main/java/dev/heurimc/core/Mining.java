@@ -83,7 +83,8 @@ final class Mining {
                 var shovel = player.find(item -> item.endsWith("_shovel"));
                 yield shovel != null ? shovel : player.find(Mining::nonWeapon);
             }
-            case "minecraft:crafting_table", "minecraft:hay_block" -> player.find(Mining::nonWeapon);
+            case "minecraft:crafting_table", "minecraft:hay_block",
+                 "minecraft:melon" -> player.find(Mining::nonWeapon);
             default -> pick(player, !hit.block().endsWith("diamond_ore") && !hit.block().endsWith("gold_ore")
                     && !hit.block().endsWith("redstone_ore") && !hit.block().endsWith("emerald_ore"));
         };

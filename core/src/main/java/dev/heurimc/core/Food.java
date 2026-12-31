@@ -11,12 +11,14 @@ final class Food {
     private static final Set<String> GAME = Set.of("minecraft:cow", "minecraft:pig", "minecraft:sheep",
             "minecraft:chicken", "minecraft:mooshroom");
     private static final Set<String> RAW = Set.of("minecraft:beef", "minecraft:porkchop", "minecraft:mutton",
-            "minecraft:chicken", "minecraft:rabbit", "minecraft:salmon", "minecraft:cod");
+            "minecraft:chicken", "minecraft:rabbit", "minecraft:salmon", "minecraft:cod",
+            "minecraft:potato");
     private static final Set<String> READY = Set.of("minecraft:cooked_beef", "minecraft:cooked_porkchop",
             "minecraft:cooked_mutton", "minecraft:cooked_chicken", "minecraft:cooked_rabbit",
             "minecraft:cooked_salmon", "minecraft:cooked_cod", "minecraft:bread", "minecraft:apple",
             "minecraft:baked_potato", "minecraft:golden_carrot", "minecraft:carrot", "minecraft:melon_slice",
-            "minecraft:golden_apple");
+            "minecraft:golden_apple", "minecraft:sweet_berries", "minecraft:glow_berries",
+            "minecraft:beetroot", "minecraft:pumpkin_pie");
     private final Combat combat;
     private int eating;
     private int initialFood;
@@ -63,7 +65,9 @@ final class Food {
                  "minecraft:cooked_salmon", "minecraft:golden_carrot" -> 6;
             case "minecraft:apple", "minecraft:golden_apple" -> 4;
             case "minecraft:carrot" -> 3;
-            case "minecraft:melon_slice" -> 2;
+            case "minecraft:melon_slice", "minecraft:sweet_berries", "minecraft:glow_berries" -> 2;
+            case "minecraft:beetroot" -> 1;
+            case "minecraft:pumpkin_pie" -> 8;
             default -> 5;
         };
     }
@@ -112,29 +116,51 @@ final class Food {
         if (player.inWater() || player.tick() < avoidUntil) {
             return null;
         }
+        boolean feathers = Food.ready(player) >= 20
+                && player.count("minecraft:feather") < Supplies.arrowBatches(player);
         SeenEntity prey = null;
-        double nearest = range;
+        double best = Double.POSITIVE_INFINITY;
         for (var entity : player.view().entities()) {
-            if (GAME.contains(entity.type()) && entity.distance(player) < nearest
-                    && (!chickensOnly || entity.type().equals("minecraft:chicken"))
-                    && !Explore.unsafe(player, entity.aim(player).yaw())) {
+            String type = entity.type();
+            boolean chicken = type.equals("minecraft:chicken");
+            double distance = entity.distance(player);
+            if (distance >= range || chickensOnly && !chicken) {
+                continue;
+            }
+            boolean fish = type.equals("minecraft:cod") || type.equals("minecraft:salmon");
+            if (fish) {
+                if (distance >= 2.8 || !entity.equals(player.view().targeted())) {
+                    continue;
+                }
+            } else if (!GAME.contains(type)) {
+                continue;
+            }
+            if (distance >= 2.45 && Explore.unsafe(player, entity.aim(player).yaw())) {
+                continue;
+            }
+            double score = distance * switch (type) {
+                case "minecraft:cow", "minecraft:mooshroom", "minecraft:pig" -> 0.75;
+                case "minecraft:chicken" -> feathers ? 0.65 : 1.15;
+                default -> 1.0;
+            };
+            if (score < best) {
+                best = score;
                 prey = entity;
-                nearest = prey.distance(player);
             }
         }
         if (prey != null) {
             if (++pursuit > 175) {
                 return abandon(player);
             }
-            if (nearest < 3) {
+            if (prey.distance(player) < 3) {
                 collectUntil = player.tick() + 24;
             }
             return combat.strike(player, prey);
         }
-        if (player.tick() < collectUntil) {
-            return Controls.look(player.yaw() + 20, 40).move(!Explore.unsafe(player, player.yaw()), false);
-        }
         pursuit = 0;
+        if (player.tick() < collectUntil) {
+            return Controls.look(player.yaw() + 20, 35);
+        }
         return null;
     }
 

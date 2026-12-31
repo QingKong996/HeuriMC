@@ -17,12 +17,12 @@ final class Outfit {
     private OreMiner shelter;
     private int shelterUntil;
     private int earlyUntil;
-    private int retryHunt;
     private int campUntil;
     private int nextCamp;
     private int feathersUntil;
     private int flintUntil;
     private boolean underground;
+    private int huntingStart;
     private int huntingUntil;
     private int provisionsUntil;
     private int departBy;
@@ -36,72 +36,48 @@ final class Outfit {
         var pick = Mining.pick(player);
         boolean obsidian = player.count("minecraft:obsidian") >= 10;
         boolean diamondTool = player.count("minecraft:diamond_pickaxe") > 0;
+        boolean ironTool = diamondTool || player.count("minecraft:iron_pickaxe") > 0;
         boolean lighter = player.count("minecraft:flint_and_steel") > 0;
-        if (provisionsUntil > 0 && obsidian && lighter) {
-            return null;
+        boolean bucket = player.count(item -> item.equals("minecraft:bucket")
+                || item.equals("minecraft:water_bucket")) > 0;
+        boolean needShield = !has(player, "shield");
+        boolean needChest = !has(player, "_chestplate");
+        boolean needSword = !has(player, "iron_sword") && !has(player, "diamond_sword");
+        boolean geared = !needShield && !needChest && !needSword
+                && lighter && (obsidian || diamondTool && bucket);
+        if (geared && obsidian) {
+            return provisionsUntil == 0 ? shop.pack(player) : null;
         }
-        boolean bucket = player.count(item -> item.equals("minecraft:bucket") || item.equals("minecraft:water_bucket")) > 0;
+        if (Food.ready(player) < 25 && (huntingStart == 0 || player.tick() - huntingStart < 6400)) {
+            underground = false;
+        }
         if (diamondTool && player.count(item -> item.endsWith("_shovel")) == 0
                 && player.count("minecraft:stick") >= 2 && player.count(Crafting::cobble) > 0
                 && shop.hasTable(player) && player.onGround() && Backpack.occupied(player) < 34) {
             return shop.craft(player, Recipe.STONE_SHOVEL);
         }
         if (!bucket && player.count("minecraft:lava_bucket") > 0 && shop.hasFurnace(player)) {
-            var input = player.find(item -> item.equals("minecraft:raw_iron") || item.equals("minecraft:cobblestone")
+            var input = player.find(item -> item.equals("minecraft:raw_iron")
+                    || item.equals("minecraft:cobblestone")
                     || item.equals("minecraft:cobbled_deepslate"));
             if (input != null) {
                 return shop.smelt(player, input.item(), 1);
             }
         }
         int ingots = player.count(IRON);
-        boolean geared = lighter && (obsidian || diamondTool && bucket);
         if (!lighter && ingots > 0 && player.count("minecraft:flint") > 0
                 && (bucket || obsidian || diamondTool)) {
             return shop.craft(player, Recipe.FLINT_STEEL);
         }
-        int portions = Food.portions(player);
-        if (underground && pick != null && !obsidian && player.tick() >= retryHunt && portions < 4
-                && (player.food() <= 12 || player.y() >= 58 && player.food() <= 15)) {
-            underground = false;
-            huntingUntil = player.tick() + 4800;
+        if (geared && underground) {
+            var meal = travel(player);
+            if (meal != null) {
+                return meal;
+            }
+            var armor = gear(player, ingots);
+            return armor != null ? armor : shop.pack(player);
         }
-        if (!underground && pick != null) {
-            if (huntingUntil == 0) {
-                huntingUntil = Math.min(7600, player.tick() + 3400);
-            }
-            if (player.tick() < huntingUntil && portions < Food.MINE_POINTS / 5 && !obsidian
-                    && (player.food() <= 12 || !diamondTool && !bucket)) {
-                var pack = shop.pack(player);
-                if (pack != null) {
-                    return pack;
-                }
-                if (player.y() < 58) {
-                    var up = restock.surface(player);
-                    if (up != null) {
-                        return up;
-                    }
-                }
-                var hunt = food.hunt(player);
-                return hunt != null ? hunt : forage.step(player);
-            }
-            underground = true;
-            retryHunt = player.tick() + 6000;
-            if (!obsidian && !diamondTool && player.onGround() && player.y() > 58 && !player.inWater()) {
-                shelter = new OreMiner(Pos.feet(player).y() - 4);
-                shelterUntil = player.tick() + 600;
-            }
-        }
-        if (geared) {
-            if (!obsidian) {
-                var meal = travel(player);
-                if (meal != null) {
-                    return meal;
-                }
-            }
-            var gear = gear(player, ingots);
-            return gear != null ? gear : shop.pack(player);
-        }
-        if (!underground) {
+        if (!underground && pick == null) {
             return start(player);
         }
         if (!shop.hasTable(player)) {
@@ -113,8 +89,6 @@ final class Outfit {
         if (!diamondTool && player.count("minecraft:diamond") >= 3) {
             return shop.craft(player, Recipe.DIAMOND_PICK);
         }
-        boolean ironTool = diamondTool || player.count("minecraft:iron_pickaxe") > 0;
-        boolean needShield = !obsidian && !diamondTool && !has(player, "shield");
         if (needShield && ingots > 0 && player.onGround() && !player.inWater()) {
             return supply(player, Recipe.SHIELD, 6);
         }
@@ -124,20 +98,11 @@ final class Outfit {
         if (!obsidian && !bucket && ingots >= 3) {
             return shop.craft(player, Recipe.BUCKET);
         }
-        int tools = (ironTool || obsidian ? 0 : 3) + (bucket || obsidian ? 0 : 3) + (lighter ? 0 : 1);
-        int needed = tools;
-        if (!obsidian && !diamondTool) {
-            if (needShield) {
-                needed++;
-            }
-            if (!has(player, "_chestplate")) {
-                needed += 8;
-            }
-            if (!has(player, "iron_sword") && !has(player, "diamond_sword")) {
-                needed += 2;
-            }
-        }
-        if (ironTool && bucket && ingots >= needed) {
+        int tools = (ironTool || obsidian ? 0 : 3)
+                + (bucket || obsidian ? 0 : 3) + (lighter ? 0 : 1);
+        int needed = tools + (needShield ? 1 : 0)
+                + (needChest ? 8 : 0) + (needSword ? 2 : 0);
+        if (ingots >= needed || needSword && ingots >= tools + 2) {
             var armor = gear(player, ingots - tools);
             if (armor != null) {
                 return armor;
@@ -150,8 +115,9 @@ final class Outfit {
                 stoneDurability = Math.max(stoneDurability, stack.durability());
             }
         }
-        if (stoneDurability < 16 && (!ironTool || pick.durability() <= 36)) {
-            if (rock >= 3 && (pick == null || pick.durability() < 6 || rock >= 5 || has(player, "_sword"))) {
+        if (stoneDurability < 16 && (!ironTool || pick == null || pick.durability() <= 36)) {
+            if (rock >= 3 && (pick == null || pick.durability() < 6
+                    || rock >= 5 || has(player, "_sword"))) {
                 return shop.craft(player, Recipe.STONE_PICK);
             }
             if (pick == null) {
@@ -161,22 +127,36 @@ final class Outfit {
         if (rock >= 2 && !has(player, "_sword") && player.count(STONE_PICK) > 0) {
             return shop.craft(player, Recipe.STONE_SWORD);
         }
+        if (!underground) {
+            if (huntingStart == 0) {
+                huntingStart = player.tick();
+                huntingUntil = player.tick() + 3400;
+            }
+            int elapsed = player.tick() - huntingStart;
+            int goal = player.tick() < huntingUntil ? Food.MINE_POINTS : elapsed < 6400 ? 36 : 0;
+            if (Food.ready(player) < goal) {
+                var action = stockFood(player, goal);
+                return action != null ? action : player.still();
+            }
+            if (needed > ingots && Smelting.capacity(player) < needed - ingots) {
+                return moreWood(player);
+            }
+            huntingUntil = 0;
+            shelter = null;
+            underground = true;
+            return player.still();
+        }
         if (shop.hasFurnace(player) || rock >= 8) {
             int due = Math.max(0, needed - ingots);
-            int budget = Smelting.capacity(player);
-            if (Food.ready(player) < Food.MINE_POINTS && player.count(Food::raw) > 0) {
-                if (budget == 0 && GatherWood.logs(player) > 0) {
-                    return moreWood(player);
-                }
-                int limit = Math.max(budget - due, Food.ready(player) < 15 ? Math.min(2, budget) : 0);
-                var meal = cook(player, Food.MINE_POINTS, limit);
-                if (meal != null) {
-                    return meal;
-                }
+            int next = needShield ? 1
+                    : !obsidian && (!ironTool || !bucket) ? 3
+                    : needSword ? tools + 2 : needed;
+            int batch = Math.min(due, player.count("minecraft:raw_iron"));
+            if (needShield) {
+                batch = Math.min(batch, 4);
             }
-            int batch = needShield ? Math.min(4, due) : due;
-            if (batch > 0 && player.count("minecraft:raw_iron") >= batch) {
-                return budget < batch ? moreWood(player)
+            if (batch > 0 && ingots + batch >= next) {
+                return Smelting.capacity(player) < batch ? moreWood(player)
                         : shop.smelt(player, "minecraft:raw_iron", batch);
             }
         }
@@ -184,11 +164,6 @@ final class Outfit {
         if (pack != null) {
             return pack;
         }
-        if (shelter != null && player.tick() < shelterUntil && pick != null
-                && !player.inWater() && rock < (shop.hasFurnace(player) ? 4 : 12)) {
-            return shelter.step(player);
-        }
-        shelter = null;
         if (ingots < needed) {
             return iron.step(player);
         }
@@ -208,6 +183,50 @@ final class Outfit {
             }
         }
         return diamond.step(player);
+    }
+
+    private Controls stockFood(Observation player, int goal) {
+        if (player.inWater()) {
+            return forage.step(player);
+        }
+        int raw = player.count(Food::raw);
+        boolean furnace = shop.hasFurnace(player) || player.count(Crafting::cobble) >= 8;
+        if (raw > 0 && furnace && (Food.ready(player) < 20 || Food.portions(player) * 5 >= goal)) {
+            if (!player.onGround()) {
+                return player.still();
+            }
+            if (!shop.hasFurnace(player) && !shop.hasTable(player)) {
+                return supply(player, Recipe.TABLE, 4);
+            }
+            int budget = Smelting.capacity(player);
+            return budget > 0 ? cook(player, goal, budget) : moreWood(player);
+        }
+        var pack = shop.pack(player);
+        if (pack != null) {
+            return pack;
+        }
+        if (!furnace && (raw > 0 || player.food() > 14)) {
+            if (Mining.pick(player) == null) {
+                return start(player);
+            }
+            if ((shelter == null || player.tick() >= shelterUntil + 200)
+                    && player.onGround() && player.y() >= 58) {
+                shelter = new OreMiner(Pos.feet(player).y() - 4);
+                shelterUntil = player.tick() + 600;
+            }
+            if (shelter != null && player.tick() < shelterUntil) {
+                var dig = shelter.step(player);
+                if (dig != null) {
+                    return dig;
+                }
+            }
+        }
+        var up = restock.surface(player);
+        if (up != null) {
+            return up;
+        }
+        var hunt = food.hunt(player);
+        return hunt != null ? hunt : forage.step(player);
     }
 
     private static boolean has(Observation player, String suffix) {
@@ -244,31 +263,44 @@ final class Outfit {
         return null;
     }
 
+    Controls craftRanged(Observation player) {
+        if (player.inWater() || !player.onGround() || !shop.hasTable(player) && player.count(Crafting::planks) < 4) {
+            return null;
+        }
+        boolean bow = player.count("minecraft:bow") > 0;
+        boolean makeBow = !bow && player.count("minecraft:string") >= 3;
+        int batches = Supplies.arrowBatches(player);
+        boolean arrows = bow && batches > 0 && player.count("minecraft:feather") > 0 && player.count("minecraft:flint") > 0;
+        if (!makeBow && !arrows) {
+            return null;
+        }
+        if (!shop.hasTable(player)) {
+            return supply(player, Recipe.TABLE, 4);
+        }
+        int needSticks = makeBow ? 3 : 1;
+        if (player.count("minecraft:stick") < needSticks) {
+            return player.count(Crafting::planks) >= 2 ? shop.craft(player, Recipe.STICKS) : null;
+        }
+        return shop.craft(player, makeBow ? Recipe.BOW : Recipe.ARROWS);
+    }
+
     Controls provisions(Observation player) {
+        int now = player.tick();
         if (provisionsUntil == 0) {
-            provisionsUntil = player.tick() + 6400;
-            departBy = provisionsUntil + 6200;
+            provisionsUntil = now + 5400;
         }
-        if (player.tick() >= departBy) {
+        int hardFoodLimit = provisionsUntil + 3200;
+        int goal = now < provisionsUntil ? Food.TRIP_POINTS : now < hardFoodLimit ? 64 : 0;
+        if (Food.ready(player) < goal) {
+            var action = stockFood(player, goal);
+            return action != null ? action : player.still();
+        }
+        if (departBy == 0) {
+            departBy = now + 5400;
+            feathersUntil = now + 1600;
+        }
+        if (now >= departBy) {
             return shop.pack(player);
-        }
-        int raw = player.count(Food::raw);
-        boolean furnace = shop.hasFurnace(player) || player.count(Crafting::cobble) >= 8;
-        boolean hungry = Food.ready(player) < 15 || player.health() < 15 || player.food() < 13;
-        boolean enough = Food.portions(player) >= Food.TRIP_POINTS / 5;
-        boolean ranged = player.count("minecraft:bow") > 0 || player.count("minecraft:string") >= 3;
-        boolean feathers = player.count("minecraft:feather") < Supplies.arrowBatches(player);
-        if (enough && feathersUntil == 0) {
-            feathersUntil = player.tick() + 480;
-        }
-        if (player.tick() < provisionsUntil && !(hungry && raw > 0 && furnace)
-                && (!enough || ranged && feathers && player.tick() < feathersUntil)) {
-            var pack = shop.pack(player);
-            if (pack != null) {
-                return pack;
-            }
-            var prey = enough ? food.hunt(player, 12, true) : food.hunt(player);
-            return prey != null ? prey : forage.step(player);
         }
         if (player.inWater()) {
             return forage.step(player);
@@ -276,12 +308,45 @@ final class Outfit {
         if (!shop.hasTable(player)) {
             return supply(player, Recipe.TABLE, 4);
         }
-        int time = Math.max(0, (departBy - player.tick() - 1000) / 200);
-        if (furnace && time > 0) {
-            int budget = Math.min(time, Smelting.capacity(player));
-            if (raw > 0 && Food.ready(player) < Food.TRIP_POINTS && budget == 0) {
-                return moreWood(player);
+        boolean bow = player.count("minecraft:bow") > 0;
+        boolean makeBow = !bow && player.count("minecraft:string") >= 3;
+        int batches = Supplies.arrowBatches(player);
+        int feathers = player.count("minecraft:feather");
+        boolean arrows = bow && feathers > 0 && batches > 0;
+        if ((makeBow || arrows) && player.count("minecraft:stick") < (makeBow ? 3 : 1)) {
+            return supply(player, Recipe.STICKS, 2);
+        }
+        if (makeBow) {
+            return shop.craft(player, Recipe.BOW);
+        }
+        if (arrows && player.count("minecraft:flint") > 0) {
+            return shop.craft(player, Recipe.ARROWS);
+        }
+        if (bow && feathers < batches && now < feathersUntil) {
+            var pack = shop.pack(player);
+            if (pack != null) {
+                return pack;
             }
+            var prey = food.hunt(player, 16, true);
+            return prey != null ? prey : forage.step(player);
+        }
+        if (arrows) {
+            if (flintUntil == 0) {
+                flintUntil = Math.min(departBy - 100, now + 1200);
+            }
+            if (now < flintUntil) {
+                var gather = flint.step(player);
+                if (gather == null && player.count("minecraft:gravel") == 0) {
+                    gather = gravel.step(player, true);
+                }
+                if (gather != null) {
+                    return gather;
+                }
+            }
+        }
+        int time = Math.max(0, (departBy - now - 600) / 200);
+        if (time > 0 && (shop.hasFurnace(player) || player.count(Crafting::cobble) >= 8)) {
+            int budget = Math.min(time, Smelting.capacity(player));
             var meal = cook(player, Food.TRIP_POINTS, budget);
             if (meal != null) {
                 return meal;
@@ -298,36 +363,7 @@ final class Outfit {
             }
         }
         var armor = gear(player, player.count(IRON));
-        if (armor != null) {
-            return armor;
-        }
-        boolean bow = player.count("minecraft:bow") > 0;
-        boolean makeBow = !bow && player.count("minecraft:string") >= 3;
-        boolean arrows = bow && player.count("minecraft:feather") > 0 && Supplies.arrowBatches(player) > 0;
-        if ((arrows || makeBow) && player.count("minecraft:stick") < (makeBow ? 3 : 1)) {
-            return supply(player, Recipe.STICKS, 2);
-        }
-        if (makeBow) {
-            return shop.craft(player, Recipe.BOW);
-        }
-        if (arrows) {
-            if (player.count("minecraft:flint") > 0) {
-                return shop.craft(player, Recipe.ARROWS);
-            }
-            if (flintUntil == 0) {
-                flintUntil = Math.min(departBy - 100, player.tick() + 900);
-            }
-            if (player.tick() < flintUntil) {
-                var gather = flint.step(player);
-                if (gather == null && player.count("minecraft:gravel") == 0) {
-                    gather = gravel.step(player, true);
-                }
-                if (gather != null) {
-                    return gather;
-                }
-            }
-        }
-        return shop.pack(player);
+        return armor != null ? armor : shop.pack(player);
     }
 
     Controls travel(Observation player) {
@@ -382,11 +418,11 @@ final class Outfit {
     private Controls start(Observation player) {
         boolean needTable = !shop.hasTable(player);
         boolean needSticks = player.count("minecraft:stick") < 2;
-        int planks = (player.tick() < 7200 ? 39 : 27) + (needTable ? 4 : 0) + (needSticks ? 2 : 0);
+        int planks = 26 + (needTable ? 4 : 0) + (needSticks ? 2 : 0);
         int supply = player.count(Crafting::planks);
         int stock = supply + GatherWood.logs(player) * 4;
         if (earlyUntil == 0 && stock >= 12 && stock < planks) {
-            earlyUntil = Math.min(4200, player.tick() + 900);
+            earlyUntil = player.tick() + 900;
         }
         var hit = player.view().crosshair();
         if (player.tick() < earlyUntil && stock < planks && Food.portions(player) < 6

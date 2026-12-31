@@ -40,7 +40,7 @@ final class Workshop {
             }
         }
         if (player.count("minecraft:stone_pickaxe") > 0 && player.count(item -> item.endsWith("_shovel")) == 0
-                && player.count(Crafting::cobble) > 0
+                && player.count(Crafting::cobble) >= (hasFurnace(player) ? 1 : 9)
                 && player.count(Crafting::planks) >= 10) {
             return crafting.start(player, player.count("minecraft:stick") >= 2 ? Recipe.STONE_SHOVEL : Recipe.STICKS);
         }
@@ -60,7 +60,7 @@ final class Workshop {
             return crafting.start(player, recipe);
         }
         requested = recipe;
-        return recipe == Recipe.WOOD_PICK && Mining.pick(player) == null ? bench.open(player) : bench.underground(player);
+        return Mining.pick(player) == null ? bench.open(player) : bench.underground(player);
     }
 
     Controls smelt(Observation player, String item, int amount) {

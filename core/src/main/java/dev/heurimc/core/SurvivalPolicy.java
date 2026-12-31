@@ -130,6 +130,9 @@ public final class SurvivalPolicy implements Policy {
                 leave = outfit.step(player);
             }
             if (leave == null && stronghold.travelling()) {
+                leave = outfit.craftRanged(player);
+            }
+            if (leave == null && stronghold.travelling()) {
                 leave = outfit.travel(player);
             }
             var action = leave != null ? leave : stronghold.step(player);
