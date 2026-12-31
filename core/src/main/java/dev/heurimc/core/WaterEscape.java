@@ -9,6 +9,7 @@ final class WaterEscape {
     private Pos ledge;
     private Pos digging;
     private int clearAbove;
+    private int checkAbove;
 
     Controls step(Observation player) {
         if (player.freezing()) {
@@ -41,8 +42,9 @@ final class WaterEscape {
         if (player.horizontalCollision()) {
             blocked++;
         }
-        if (wet > 80 && blocked >= 20 && player.tick() >= clearAbove) {
+        if (wet > 80 && blocked >= 20 && digging == null && player.tick() >= checkAbove) {
             clearAbove = player.tick() + 110;
+            checkAbove = clearAbove + 45;
         }
         if (player.tick() < clearAbove && player.inWater()) {
             var up = Controls.look(player.yaw(), -90);
@@ -60,7 +62,7 @@ final class WaterEscape {
             return null;
         }
         if (player.tick() >= until) {
-            heading = (float) (Math.rint(player.yaw() / 90) * 90 + 90);
+            heading = until == 0 ? (float) (Math.rint(player.yaw() / 90) * 90 + 90) : (heading + 90) % 360;
             until = player.tick() + 220;
             blocked = 0;
             ledge = null;

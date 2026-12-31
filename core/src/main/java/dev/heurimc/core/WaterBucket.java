@@ -86,9 +86,12 @@ final class WaterBucket {
     }
 
     Controls seek(Observation player) {
-        if (player.y() < 56) {
-            destination = null;
-            return pillar.climb(player);
+        if (!player.inWater()) {
+            var ascend = pillar.surface(player);
+            if (ascend != null) {
+                destination = null;
+                return ascend;
+            }
         }
         if (destination != null && (player.tick() > until || destination.distance(player) < 1.7)) {
             sources.remove(region(destination));
@@ -114,7 +117,6 @@ final class WaterBucket {
             }
             return navigator.toward(player, destination.x() + 0.5, destination.z() + 0.5, 2);
         }
-        var ascend = pillar.surface(player);
-        return ascend == null ? navigator.wander(player) : ascend;
+        return navigator.wander(player);
     }
 }
