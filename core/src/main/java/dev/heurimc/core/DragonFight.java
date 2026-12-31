@@ -38,6 +38,7 @@ final class DragonFight {
     private int dodgeUntil;
     private float escapeYaw;
     private int dodgeAfter;
+    private int wallTurnAfter;
     private int endermanAlertUntil;
     private int endermanScan;
     private SeenEntity nearEnderman;
@@ -183,8 +184,11 @@ final class DragonFight {
         if (now < dodgeUntil) {
             target = null;
             if (player.horizontalCollision()) {
-                escapeYaw = safestHeading(player, escapeYaw + 90, true);
-            } else if (now % 4 == 0) {
+                if (now >= wallTurnAfter) {
+                    escapeYaw = (escapeYaw + 105) % 360;
+                    wallTurnAfter = now + 10;
+                }
+            } else if (now % 4 == 0 && now >= wallTurnAfter) {
                 escapeYaw = safestHeading(player, escapeYaw, false);
             }
             double radius = Math.hypot(player.x(), player.z());
