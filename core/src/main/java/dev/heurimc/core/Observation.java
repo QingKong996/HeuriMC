@@ -42,6 +42,15 @@ public record Observation(
         return null;
     }
 
+    public boolean equipped(String item) {
+        for (var stack : inventory) {
+            if (stack.slot() >= 36 && item.equals(stack.item())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public Controls still() {
         return Controls.look(yaw, pitch);
     }

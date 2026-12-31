@@ -7,10 +7,16 @@ final class Smelting {
     private int source;
     private int lastAction;
     private int lastProduct;
+    private float health;
 
     Controls step(Observation player) {
         var menu = player.menu();
         var still = player.still();
+        boolean hurt = player.health() < health;
+        health = player.health();
+        if (hurt) {
+            return Crafting.close(player);
+        }
         Stack cursor = menu.cursor();
         if (cursor != null) {
             if ((cursor.item().equals("minecraft:raw_iron") || Food.raw(cursor.item())) && menu.at(0) == null) {

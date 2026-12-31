@@ -7,6 +7,7 @@ final class OreMiner {
     private final Shaft shaft = new Shaft();
     private final Map<Pos, Integer> skip = new HashMap<>();
     private final Map<Pos, Integer> visited = new HashMap<>();
+    private final Map<Pos, Integer> blocked = new HashMap<>();
     private final int depth;
     private final String ore;
     private final String drop;
@@ -25,6 +26,11 @@ final class OreMiner {
     private int before;
     private int wetUntil;
     private int scanLevel = Integer.MAX_VALUE;
+    private int fallingUntil;
+
+    OreMiner(int depth) {
+        this(depth, null, null);
+    }
 
     OreMiner(int depth, String ore, String drop) {
         this.depth = depth;
@@ -55,7 +61,7 @@ final class OreMiner {
             mined = 0;
             scan = 6;
         }
-        if (player.tick() >= ignoreDrops) {
+        if (drop != null && player.tick() >= ignoreDrops) {
             for (var entity : player.view().entities()) {
                 if (!drop.equals(entity.item())) {
                     continue;
@@ -77,13 +83,17 @@ final class OreMiner {
             skip.put(target, player.tick() + 240);
             target = null;
         }
-        if (target == null) {
+        if (target == null && ore != null) {
             find(player);
         }
         if (target != null) {
             var aim = target.aim(player);
             var hit = player.view().crosshair();
             if (target.matches(hit) && hit.block().endsWith(ore)) {
+                if (hit.y() < player.y() && Math.abs(hit.x() + 0.5 - player.x()) < 0.81
+                        && Math.abs(hit.z() + 0.5 - player.z()) < 0.81) {
+                    return aim.retreat().sneaking();
+                }
                 if (mined == 0) {
                     before = player.count(drop);
                 }
@@ -166,8 +176,8 @@ final class OreMiner {
             }
             previous = feet;
             stalled = 0;
-            if (visited.containsKey(feet)) {
-                heading = (heading + 90) % 360;
+            if (visited.containsKey(feet) && visited.containsKey(ahead(feet, heading))) {
+                heading = choose(feet, player.tick());
             }
             if (feet.y() <= depth + 3) {
                 scan = 5;
@@ -175,19 +185,17 @@ final class OreMiner {
             }
         }
         if (stalled > 140 || Explore.unsafe(player, heading)) {
-            heading = (heading + 90) % 360;
-            stalled = 0;
-            return Controls.look(heading, 0);
+            return turn(player, feet);
         }
-        int dx = (int) Math.round(-Math.sin(Math.toRadians(heading)));
-        int dz = (int) Math.round(Math.cos(Math.toRadians(heading)));
-        Pos front = feet.offset(dx, 0, dz);
+        Pos front = ahead(feet, heading);
         Pos upper = front.offset(0, 1, 0);
         var hit = player.view().crosshair();
         if (front.matches(hit) || upper.matches(hit)) {
             if (Mining.liquid(hit.block()) || hit.block().equals("minecraft:bedrock")) {
-                heading = (heading + 90) % 360;
-                return Controls.look(heading, 0);
+                return turn(player, feet);
+            }
+            if (hit.block().endsWith("sand") || hit.block().equals("minecraft:gravel")) {
+                fallingUntil = player.tick() + 15;
             }
             return Mining.breakBlock(player);
         }
@@ -200,8 +208,14 @@ final class OreMiner {
         if (!Mining.aligned(player, ahead)) {
             return ahead;
         }
+        if (hit != null && Mining.liquid(hit.block())) {
+            return turn(player, feet);
+        }
         if (hit != null && hit.x() == front.x() && hit.z() == front.z() && hit.y() < feet.y()
                 && hit.y() >= feet.y() - 2 && hit.face().equals("up") && !Mining.liquid(hit.block())) {
+            if (player.tick() < fallingUntil) {
+                return ahead;
+            }
             return ahead.move(true, false);
         }
         if (hit != null && hit.y() >= feet.y() && !Mining.liquid(hit.block())
@@ -212,5 +226,41 @@ final class OreMiner {
             return Controls.look(heading, 0);
         }
         return ahead;
+    }
+
+    private static Pos ahead(Pos feet, int yaw) {
+        return switch (yaw) {
+            case 0 -> feet.offset(0, 0, 1);
+            case 90 -> feet.offset(-1, 0, 0);
+            case 180 -> feet.offset(0, 0, -1);
+            case 270 -> feet.offset(1, 0, 0);
+            default -> throw new IllegalArgumentException("Expected a cardinal direction");
+        };
+    }
+
+    private Controls turn(Observation player, Pos feet) {
+        blocked.put(ahead(feet, heading), player.tick() + 1200);
+        heading = choose(feet, player.tick());
+        stalled = 0;
+        return Controls.look(heading, 0);
+    }
+
+    private int choose(Pos feet, int tick) {
+        blocked.values().removeIf(until -> until <= tick);
+        int best = Integer.MAX_VALUE;
+        int direction = heading;
+        for (int turn = 0; turn < 360; turn += 90) {
+            int yaw = (heading + turn) % 360;
+            Pos front = ahead(feet, yaw);
+            int cost = Math.max(0, visited.getOrDefault(front, 0) - tick);
+            if (blocked.containsKey(front)) {
+                cost += 3000 + blocked.get(front) - tick;
+            }
+            if (cost < best) {
+                best = cost;
+                direction = yaw;
+            }
+        }
+        return direction;
     }
 }

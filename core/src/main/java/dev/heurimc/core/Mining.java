@@ -12,6 +12,19 @@ final class Mining {
         return block.equals("minecraft:water") || block.equals("minecraft:lava");
     }
 
+    static boolean filler(String item) {
+        return switch (item) {
+            case "minecraft:dirt", "minecraft:andesite", "minecraft:granite", "minecraft:diorite",
+                    "minecraft:netherrack", "minecraft:tuff", "minecraft:basalt", "minecraft:calcite",
+                    "minecraft:end_stone" -> true;
+            default -> Crafting.cobble(item);
+        };
+    }
+
+    static Controls equip(Observation player, Stack stack) {
+        return stack.slot() == player.selectedSlot() ? null : Crafting.equip(player, stack.slot());
+    }
+
     static Stack pick(Observation player) {
         return pick(player, false);
     }
@@ -30,8 +43,11 @@ final class Mining {
             if (preserveIron && value == 3 && stack.durability() <= 24) {
                 value = 1;
             }
-            if (stack.slot() < 36 && (value > rank || value == rank && best != null
-                    && stack.durability() > best.durability())) {
+            if (stack.slot() >= 36 || value == 0 || value < rank) {
+                continue;
+            }
+            if (value > rank || best == null || (value == 2
+                    ? stack.durability() < best.durability() : stack.durability() > best.durability())) {
                 best = stack;
                 rank = value;
             }
@@ -47,8 +63,11 @@ final class Mining {
         var tool = switch (hit.block()) {
             case "minecraft:grass_block", "minecraft:dirt", "minecraft:gravel", "minecraft:sand",
                  "minecraft:clay", "minecraft:coarse_dirt", "minecraft:podzol", "minecraft:rooted_dirt",
-                 "minecraft:snow_block", "minecraft:crafting_table" ->
-                    player.find(item -> !item.endsWith("_pickaxe") && !item.endsWith("_sword"));
+                 "minecraft:snow_block", "minecraft:red_sand", "minecraft:soul_sand", "minecraft:soul_soil" -> {
+                var shovel = player.find(item -> item.endsWith("_shovel"));
+                yield shovel != null ? shovel : player.find(Mining::nonWeapon);
+            }
+            case "minecraft:crafting_table", "minecraft:hay_block" -> player.find(Mining::nonWeapon);
             default -> pick(player, !hit.block().endsWith("diamond_ore") && !hit.block().endsWith("gold_ore")
                     && !hit.block().endsWith("redstone_ore") && !hit.block().endsWith("emerald_ore"));
         };
@@ -56,5 +75,9 @@ final class Mining {
             return Crafting.equip(player, tool.slot());
         }
         return player.still().mine();
+    }
+
+    private static boolean nonWeapon(String item) {
+        return !item.endsWith("_pickaxe") && !item.endsWith("_sword") && !item.endsWith("_shovel");
     }
 }
