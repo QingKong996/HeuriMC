@@ -118,7 +118,7 @@ final class CrystalCage {
             return null;
         }
         if (player.tick() > deadline || player.inWater() || elevated() && base.distance(player) > 1.5) {
-            finish(player, 550);
+            finish(player, 180);
             return null;
         }
         return switch (phase) {
@@ -238,7 +238,7 @@ final class CrystalCage {
             return Mining.breakBlock(player).sneaking();
         }
         if (hit != null && Pos.of(hit).distance(player) < bar.distance(player)) {
-            finish(player, 260);
+            finish(player, 120);
             return look;
         }
         chosen.opened++;

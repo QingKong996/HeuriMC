@@ -13,6 +13,7 @@ final class DragonFight {
     private static final String PORTAL = "minecraft:end_portal";
     private static final String BEDROCK = "minecraft:bedrock";
     private final Navigator navigator = new Navigator();
+    private final Pillar climbOut = new Pillar();
     private final List<Crystal> crystals = new ArrayList<>();
     private final CrystalCage cage = new CrystalCage();
     private final Map<Pos, Integer> breath = new HashMap<>();
@@ -36,6 +37,7 @@ final class DragonFight {
     private int lastCrystalSeen = -1000;
     private final Combat combat;
     private int dodgeUntil;
+    private int dodgeLockUntil;
     private float escapeYaw;
     private int dodgeAfter;
     private int wallTurnAfter;
@@ -146,6 +148,20 @@ final class DragonFight {
                 return action;
             }
         }
+        if (player.y() < 56 && player.onGround() && !player.inWater()) {
+            Pos feet = Pos.feet(player);
+            boolean ceiling = false;
+            for (var face : player.view().blocks()) {
+                if (END_STONE.equals(face.block()) && face.y() >= feet.y() + 2 && face.y() <= feet.y() + 6
+                        && Math.abs(face.x() - feet.x()) <= 1 && Math.abs(face.z() - feet.z()) <= 1) {
+                    ceiling = true;
+                    break;
+                }
+            }
+            if (ceiling) {
+                return climbOut.climb(player);
+            }
+        }
         if (!player.onGround() && !player.inWater() && Math.hypot(player.x(), player.z()) > 24
                 && (now - lastGroundTick > 10 || player.y() < 54)) {
             target = null;
@@ -187,17 +203,20 @@ final class DragonFight {
                 if (now >= wallTurnAfter) {
                     escapeYaw = (escapeYaw + 105) % 360;
                     wallTurnAfter = now + 10;
+                    dodgeLockUntil = Math.max(dodgeLockUntil, wallTurnAfter);
                 }
-            } else if (now % 4 == 0 && now >= wallTurnAfter) {
+            } else if (now >= dodgeLockUntil && now % 4 == 0 && now >= wallTurnAfter) {
                 escapeYaw = safestHeading(player, escapeYaw, false);
             }
             double radius = Math.hypot(player.x(), player.z());
             boolean safeEdge = radius < 36 || !Explore.unsafe(player, escapeYaw);
+            if (!safeEdge && now >= wallTurnAfter) {
+                escapeYaw = Pos.aim(player, 0.5, player.eyeY(), 0.5).yaw();
+                wallTurnAfter = now + 10;
+                dodgeLockUntil = wallTurnAfter;
+            }
             var escape = Controls.look(escapeYaw, 42).move(true,
                     swimming || player.horizontalCollision() && player.onGround());
-            if (!safeEdge) {
-                return escape.sneaking();
-            }
             return swimming ? escape : escape.run();
         }
 
@@ -246,7 +265,7 @@ final class DragonFight {
             }
         }
 
-        if (!healing && cage.firingAt() == null && dragon != null && now - dragonSeen <= 14 && player.health() >= 13
+        if (!healing && cage.firingAt() == null && dragon != null && now - dragonSeen <= 14
                 && (dragonPerched || dragon.distance(player) < 3.8)) {
             target = null;
             var equip = Combat.arm(player);
@@ -525,7 +544,7 @@ final class DragonFight {
                             nearCloudSeen = now;
                         }
                     }
-                    double danger = incoming ? 20 : 5.0;
+                    double danger = incoming ? 28 : 5.0;
                     if (range < danger && now >= dodgeAfter) {
                         dodge(player, entity.hitX(), entity.hitZ(), incoming || range < 3.8, false);
                     }
@@ -593,6 +612,9 @@ final class DragonFight {
 
     private void dodge(Observation player, double x, double z, boolean urgent, boolean outward) {
         int now = player.tick();
+        if (now < wallTurnAfter || now < dodgeLockUntil) {
+            return;
+        }
         if (!urgent && now < dodgeUntil) {
             return;
         }
@@ -612,6 +634,7 @@ final class DragonFight {
         }
         escapeYaw = safestHeading(player, away, urgent);
         dodgeUntil = now + (urgent ? 24 : 30);
+        dodgeLockUntil = now + 18;
         dodgeAfter = now + 8;
         navigator.reset();
     }
