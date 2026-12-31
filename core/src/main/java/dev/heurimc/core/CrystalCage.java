@@ -107,6 +107,12 @@ final class CrystalCage {
         if (chosen == null && player.health() >= 13 && player.onGround() && Mining.pick(player) != null
                 && player.count(DragonFight::arrow) > 0 && player.count("minecraft:bow") > 0) {
             choose(player);
+            if (chosen == null) {
+                var gather = quarry(player);
+                if (gather != null) {
+                    return gather;
+                }
+            }
         }
         if (chosen == null) {
             return null;
@@ -122,6 +128,47 @@ final class CrystalCage {
             case DESCEND -> descend(player);
             case AIM -> aim(player);
         };
+    }
+
+    private Controls quarry(Observation player) {
+        int needed = 0;
+        for (var cage : cages) {
+            if (cage.mapped() && player.tick() >= cage.retry && cage.seen > cage.checked && cage.opened < 2) {
+                needed = Math.max(needed, cage.lowY - (int) Math.floor(player.y()) + 4);
+            }
+        }
+        if (needed == 0 || player.count(Mining::filler) >= needed) {
+            return null;
+        }
+        for (var entity : player.view().entities()) {
+            if ("minecraft:end_stone".equals(entity.item()) && entity.distance(player) < 5.0) {
+                return entity.aim(player).move(true, false);
+            }
+        }
+        Pos feet = Pos.feet(player);
+        Pos best = null;
+        double closest = 3.8;
+        for (var face : player.view().blocks()) {
+            if (!"minecraft:end_stone".equals(face.block()) || face.y() != feet.y() - 1) {
+                continue;
+            }
+            Pos pos = Pos.of(face);
+            double d = pos.distance(player);
+            if (d > 1.25 && d < closest) {
+                closest = d;
+                best = pos;
+            }
+        }
+        if (best == null) {
+            return Controls.look(player.yaw() + 45, 45);
+        }
+        var aim = Pos.aim(player, best.x() + 0.5, best.y() + 0.9, best.z() + 0.5);
+        if (!Mining.aligned(player, aim)) {
+            return aim;
+        }
+        var hit = player.view().crosshair();
+        return best.matches(hit) && "minecraft:end_stone".equals(hit.block())
+                ? Mining.breakBlock(player) : aim;
     }
 
     private void choose(Observation player) {
