@@ -152,9 +152,9 @@ final class DragonFight {
             return Pos.aim(player, 0.5, player.eyeY(), 0.5).move(true, false);
         }
 
-        if (player.health() < 13.5f) {
+        if (player.health() < 13.5f && (player.food() >= 18 || Food.ready(player) > 0)) {
             healing = true;
-        } else if (player.health() >= 16.5f || player.food() < 17 && Food.ready(player) == 0) {
+        } else if (player.health() >= 16.5f || player.food() < 18 && Food.ready(player) == 0) {
             healing = false;
         }
 
@@ -298,10 +298,7 @@ final class DragonFight {
             return null;
         }
         double r = Math.hypot(player.x(), player.z());
-        boolean onIsland = stoneFloor || endStoneSteps >= 2
-                || player.view().blocks().stream().anyMatch(face -> "up".equals(face.face())
-                && END_STONE.equals(face.block()) && Pos.of(face).distance(player) < 3.5);
-        if (r < 78 && onIsland) {
+        if (r < 76 && stoneFloor && endStoneSteps >= 2) {
             return leaveBridge();
         }
         Pos feet = Pos.feet(player);
@@ -674,7 +671,7 @@ final class DragonFight {
             if (player.attackReady()) {
                 return player.still().mine();
             }
-            return flat > 2.3 && radius > 3.0 ? hit.aim(player).move(true, false) : hit.aim(player);
+            return radius > 4.2 ? hit.aim(player).move(true, false) : hit.aim(player);
         }
         if (radius > 16.5) {
             closestApproach = radius;
@@ -826,7 +823,7 @@ final class DragonFight {
         double dist = Math.hypot(Math.hypot(estX - player.x(), estZ - player.z()), estY - player.eyeY());
         double refY = fountain != null ? fountain.y() + 2.5 : player.eyeY();
         boolean perched = Math.hypot(estX, estZ) < 8.5 && Math.abs(estY - refY) < 6.0;
-        if (stale > 12 || perched || dist < 10 || dist > 56) {
+        if (stale > 12 || perched || dist < 10 || dist > 44) {
             if (dragonDrawn > 0) {
                 dragonDrawn = 0;
                 return player.still().select((player.selectedSlot() + 1) % 9);
