@@ -175,20 +175,43 @@ final class Pearls {
                 return guard(player, action);
             }
         }
-        if (camp != null && (now >= campUntil || camp.distance(player) > 9
-                || Math.abs(camp.y() - player.y()) > 1.2)) {
-            camp = null;
-        }
         boolean armed = player.find(item -> item.endsWith("_sword")) != null;
         boolean healthy = health >= 15 && player.food() >= 12;
-        if (camp != null && armed && healthy) {
-            if (camp.distance(player) > 0.3) {
-                return travel(player, camp.x() + 0.5, camp.z() + 0.5, 0.22);
+        if (camp != null) {
+            SeenEntity nearEnder = null;
+            double nearDist = 7.5;
+            for (var entity : player.view().entities()) {
+                if (ENDERMAN.equals(entity.type()) && entity.distance(player) < nearDist) {
+                    nearDist = entity.distance(player);
+                    nearEnder = entity;
+                }
             }
-            if (enderman != null && now >= huntAfter) {
-                return hunt(player, enderman);
+            if (nearEnder != null) {
+                campUntil = Math.max(campUntil, now + 140);
             }
-            return Controls.look(player.yaw() + 40, 12).sneaking();
+            if (now >= campUntil || camp.distance(player) > 9 || Math.abs(camp.y() - player.y()) > 1.2) {
+                camp = null;
+            } else if (armed) {
+                if (camp.distance(player) > 0.35) {
+                    return travel(player, camp.x() + 0.5, camp.z() + 0.5, 0.22);
+                }
+                if (nearEnder != null && nearDist < 4.2) {
+                    if (nearDist <= REACH && nearEnder.equals(player.view().targeted())) {
+                        var action = combat.strike(player, nearEnder).move(false, false);
+                        if (action.attack()) {
+                            lastStrike = now;
+                            campUntil = Math.max(campUntil, now + 260);
+                        }
+                        return action;
+                    }
+                    var equip = Combat.arm(player);
+                    return equip != null ? equip : nearEnder.aim(player).sneaking();
+                }
+                if (healthy && enderman != null && now >= huntAfter) {
+                    return hunt(player, enderman);
+                }
+                return Controls.look(player.yaw() + 40, 12).sneaking();
+            }
         }
         var equip = wearGold(player);
         if (equip != null) {
@@ -464,7 +487,7 @@ final class Pearls {
     private Controls hunt(Observation player, Contact contact) {
         var hit = contact.hit();
         double distance = hit.distance(player);
-        if (!pursue(contact.mark(), distance, 190)) {
+        if ((camp == null || distance > 5.0) && !pursue(contact.mark(), distance, 190)) {
             return sweep(player);
         }
         boolean visible = contact.seen() == now;
