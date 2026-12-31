@@ -117,6 +117,7 @@ public final class Controller {
         options.keyUp.setDown(controls.forward());
         options.keyDown.setDown(controls.backward());
         options.keyJump.setDown(controls.jump());
+        press(options.keySprint, controls.sprint());
         press(options.keyShift, controls.sneak());
         press(options.keyAttack, controls.attack());
         press(options.keyUse, controls.use());

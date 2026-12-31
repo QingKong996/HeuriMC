@@ -8,7 +8,11 @@ record Pos(int x, int y, int z) {
     }
 
     static Pos feet(Observation player) {
-        return new Pos((int) Math.floor(player.x()), (int) Math.floor(player.y() + 0.001),
+        int floor = (int) Math.floor(player.y() + 0.001);
+        if (player.onGround() && player.y() - floor >= 0.5) {
+            floor++;
+        }
+        return new Pos((int) Math.floor(player.x()), floor,
                 (int) Math.floor(player.z()));
     }
 

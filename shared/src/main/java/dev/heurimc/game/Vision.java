@@ -4,16 +4,24 @@ import dev.heurimc.core.Observation.BlockFace;
 import dev.heurimc.core.Observation.SeenEntity;
 import dev.heurimc.core.Observation.View;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.entity.AreaEffectCloud;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
+import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
+import net.minecraft.world.entity.boss.enderdragon.EnderDragonPart;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.EyeOfEnder;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.EndPortalFrameBlock;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.FogType;
@@ -47,8 +55,11 @@ public final class Vision {
     }
 
     static View capture(Player player, double verticalFov, double aspectRatio, boolean close) {
-        int columns = close ? 17 : 33;
-        int rows = close ? 11 : 19;
+        boolean inEnd = player.level().dimension() == Level.END;
+        boolean trackEye = player.getMainHandItem().is(Items.ENDER_EYE) && player.getXRot() < 12;
+        boolean detailed = trackEye || inEnd && player.getXRot() < 0;
+        int columns = detailed ? 57 : close ? 17 : 33;
+        int rows = detailed ? 33 : close ? 11 : 19;
         double halfHeight = Math.tan(Math.toRadians(verticalFov / 2));
         double halfWidth = halfHeight * aspectRatio;
         double horizontalFov = 2 * Math.toDegrees(Math.atan(halfWidth));
@@ -58,7 +69,8 @@ public final class Vision {
         var fluid = level.getFluidState(eyeBlock);
         boolean submerged = fluid.getType().getFogType() == FogType.WATER
                 && eye.y < eyeBlock.getY() + fluid.getHeightForCamera(level, eyeBlock);
-        double range = submerged ? 4 : RANGE;
+        boolean survey = level.dimension() == Level.NETHER && !close && Math.abs(player.getXRot()) < 20;
+        double range = submerged ? 4 : inEnd ? 64 : survey ? 48 : RANGE;
         Vec3 forward = Vec3.directionFromRotation(player.getXRot(), player.getYRot());
         Vec3 right = Vec3.directionFromRotation(0, player.getYRot() + 90);
         Vec3 up = right.cross(forward);
@@ -66,8 +78,9 @@ public final class Vision {
         var entities = new LinkedHashMap<Entity, SeenEntity>();
         BlockFace crosshair = null;
         SeenEntity targeted = null;
-        Predicate<Entity> visible = entity -> (entity instanceof LivingEntity || entity instanceof ItemEntity
-                || entity instanceof Projectile || entity instanceof EndCrystal)
+        Predicate<Entity> visible = entity -> (entity instanceof LivingEntity && !(entity instanceof EnderDragon)
+                || entity instanceof ItemEntity || entity instanceof EyeOfEnder || entity instanceof Projectile
+                || entity instanceof EndCrystal || entity instanceof EnderDragonPart || entity instanceof AreaEffectCloud)
                 && !entity.isSpectator() && !entity.isInvisibleTo(player);
 
         for (int row = -rows / 2; row <= rows / 2; row++) {
@@ -107,7 +120,9 @@ public final class Vision {
                     continue;
                 }
                 String id = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
-                var face = new BlockFace(pos.getX(), pos.getY(), pos.getZ(), id, block.getDirection().getName());
+                Boolean eyeInFrame = state.getBlock() instanceof EndPortalFrameBlock && block.getDirection() == Direction.UP
+                        ? state.getValue(EndPortalFrameBlock.HAS_EYE) : null;
+                var face = new BlockFace(pos.getX(), pos.getY(), pos.getZ(), id, block.getDirection().getName(), eyeInFrame);
                 blocks.add(face);
                 if (row == 0 && col == 0 && eye.distanceTo(limit) <= player.blockInteractionRange()) {
                     crosshair = face;

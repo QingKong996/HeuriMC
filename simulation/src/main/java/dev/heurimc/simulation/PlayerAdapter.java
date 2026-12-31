@@ -61,6 +61,8 @@ final class PlayerAdapter {
         if (controls.hotbar() >= 0 && player.getInventory().getSelectedSlot() != controls.hotbar()) {
             actions.setSlot(controls.hotbar() + 1);
         }
+        actions.setSprinting(controls.sprint() && state.food() > 6 && !state.horizontalCollision()
+                && !player.isUsingItem() && !state.inWater() && !state.inLava());
         actions.setSneaking(controls.sneak());
         actions.setForward(controls.forward() ? 1.0F : controls.backward() ? -1.0F : 0.0F);
         if (attacking != controls.attack()) {

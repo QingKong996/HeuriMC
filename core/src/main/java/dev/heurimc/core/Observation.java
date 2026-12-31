@@ -91,7 +91,7 @@ public record Observation(
         }
     }
 
-    public record BlockFace(int x, int y, int z, String block, String face) {}
+    public record BlockFace(int x, int y, int z, String block, String face, Boolean eye) {}
 
     public record SeenEntity(String type, double hitX, double hitY, double hitZ, String item) {
         public double distance(Observation player) {

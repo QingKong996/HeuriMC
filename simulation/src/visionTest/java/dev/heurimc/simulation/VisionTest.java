@@ -13,11 +13,14 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.entity.projectile.EyeOfEnder;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.EndPortalFrameBlock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -46,6 +49,7 @@ public final class VisionTest implements ModInitializer {
             player.snapTo(origin.getX() + 0.5, origin.getY() - 1, origin.getZ() + 0.5, 0, 0);
             projection();
             occlusion();
+            endTargets();
             camera();
             player.setSprinting(false);
             put(0, -2, 1, Blocks.STONE);
@@ -139,6 +143,68 @@ public final class VisionTest implements ModInitializer {
         put(0, 0, 6, Blocks.AIR);
         put(0, 0, 25, Blocks.GOLD_BLOCK);
         check("Targets beyond 24 blocks hidden", !sees(Vision.capture(player, 70, WIDE), 0, 0, 25));
+        put(0, 0, 25, Blocks.AIR);
+    }
+
+    private void endTargets() {
+        var framePos = origin.offset(0, -1, 2);
+        var emptyFrame = Blocks.END_PORTAL_FRAME.defaultBlockState().setValue(EndPortalFrameBlock.HAS_EYE, false);
+        var filledFrame = Blocks.END_PORTAL_FRAME.defaultBlockState().setValue(EndPortalFrameBlock.HAS_EYE, true);
+        player.level().setBlock(framePos, emptyFrame, Block.UPDATE_NONE);
+        player.setXRot(32);
+        var topEmpty = Vision.capture(player, 70, WIDE);
+        check("Portal frame top reports empty eye", topEmpty.blocks().stream().anyMatch(face ->
+                face.x() == framePos.getX() && face.y() == framePos.getY() && face.z() == framePos.getZ()
+                        && face.face().equals("up") && Boolean.FALSE.equals(face.eye())));
+        player.level().setBlock(framePos, filledFrame, Block.UPDATE_NONE);
+        var topFilled = Vision.capture(player, 70, WIDE);
+        check("Portal frame top reports filled eye", topFilled.blocks().stream().anyMatch(face ->
+                face.x() == framePos.getX() && face.y() == framePos.getY() && face.z() == framePos.getZ()
+                        && face.face().equals("up") && Boolean.TRUE.equals(face.eye())));
+        var sidePos = origin.offset(0, 0, 2);
+        player.level().setBlock(framePos, Blocks.AIR.defaultBlockState(), Block.UPDATE_NONE);
+        player.level().setBlock(sidePos, filledFrame, Block.UPDATE_NONE);
+        player.setXRot(0);
+        var sideFilled = Vision.capture(player, 70, WIDE);
+        check("Portal frame side hides eye state", sideFilled.blocks().stream().anyMatch(face ->
+                face.x() == sidePos.getX() && face.y() == sidePos.getY() && face.z() == sidePos.getZ()
+                        && !face.face().equals("up") && face.eye() == null));
+        player.level().setBlock(sidePos, Blocks.AIR.defaultBlockState(), Block.UPDATE_NONE);
+
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.ENDER_EYE));
+        var eye = new EyeOfEnder(player.level(), player.getX(), player.getEyeY(), player.getZ() + 6);
+        if (!player.level().addFreshEntity(eye)) {
+            throw new IllegalStateException("Could not create eye of ender");
+        }
+        check("Unobstructed thrown eye visible", seesEntity(Vision.capture(player, 70, WIDE), "minecraft:eye_of_ender"));
+        wall(Blocks.STONE);
+        check("Wall occludes thrown eye", !seesEntity(Vision.capture(player, 70, WIDE), "minecraft:eye_of_ender"));
+        wall(Blocks.AIR);
+        eye.discard();
+        player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+
+        var crystal = new EndCrystal(player.level(), player.getX(), player.getY(), player.getZ() + 6);
+        if (!player.level().addFreshEntity(crystal)) {
+            throw new IllegalStateException("Could not create end crystal");
+        }
+        check("Unobstructed end crystal visible", seesEntity(Vision.capture(player, 70, WIDE), "minecraft:end_crystal"));
+        wall(Blocks.STONE);
+        check("Wall occludes end crystal", !seesEntity(Vision.capture(player, 70, WIDE), "minecraft:end_crystal"));
+        wall(Blocks.AIR);
+        crystal.discard();
+
+        var dragon = EntityTypes.ENDER_DRAGON.create(player.level(), EntitySpawnReason.COMMAND);
+        dragon.setNoAi(true);
+        dragon.snapTo(player.getX(), player.getY() - 1, player.getZ() + 8, 180, 0);
+        if (!player.level().addFreshEntity(dragon)) {
+            throw new IllegalStateException("Could not create ender dragon");
+        }
+        dragon.head.snapTo(player.getX(), player.getEyeY(), player.getZ() + 6, 0, 0);
+        check("Unobstructed dragon part visible", seesEntity(Vision.capture(player, 70, WIDE), "minecraft:ender_dragon"));
+        wall(Blocks.STONE);
+        check("Wall occludes dragon part", !seesEntity(Vision.capture(player, 70, WIDE), "minecraft:ender_dragon"));
+        wall(Blocks.AIR);
+        dragon.discard();
     }
 
     private void camera() {
@@ -183,7 +249,11 @@ public final class VisionTest implements ModInitializer {
     }
 
     private static boolean seesStand(View view) {
-        return view.entities().stream().anyMatch(entity -> entity.type().equals("minecraft:armor_stand"));
+        return seesEntity(view, "minecraft:armor_stand");
+    }
+
+    private static boolean seesEntity(View view, String type) {
+        return view.entities().stream().anyMatch(entity -> entity.type().equals(type));
     }
 
     private void check(String name, boolean condition) {
