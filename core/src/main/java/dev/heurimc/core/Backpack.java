@@ -21,36 +21,82 @@ final class Backpack {
         }
     }
 
+    static int occupied(Observation player) {
+        int count = 0;
+        for (var stack : player.inventory()) {
+            if (stack.slot() < 36) {
+                count++;
+            }
+        }
+        return count;
+    }
+
     Controls tidy(Observation player) {
-        if (player.inventory().size() < 32 || player.tick() < nextDrop
-                || !player.onGround() || player.menu().cursor() != null) {
+        if (player.tick() < nextDrop || !player.onGround()
+                || player.menu().cursor() != null) {
             return null;
         }
-        Stack best = null;
+
+        int occupied = occupied(player);
+        if (occupied < 32) {
+            return null;
+        }
+
         int rock = player.count(Crafting::cobble);
-        int occupied = 0;
+        int blocks = player.count(Mining::filler);
+        int reserve = occupied >= 35 ? 128 : 192;
+        Stack best = null;
+
         for (var stack : player.inventory()) {
             if (stack.slot() >= 36) {
                 continue;
             }
-            occupied++;
-            if (player.count(stack.item()) - stack.count() < protectedItems.getOrDefault(stack.item(), 0)) {
+
+            String item = stack.item();
+            int remaining = player.count(item) - stack.count();
+            if (remaining < protectedItems.getOrDefault(item, 0)) {
                 continue;
             }
-            if (stack.item().equals("minecraft:gravel") && player.count("minecraft:flint_and_steel") == 0) {
+
+            if (item.equals("minecraft:gravel") && remaining == 0
+                    && (player.count("minecraft:flint_and_steel") == 0
+                    || player.count("minecraft:flint") < Supplies.arrowBatches(player))) {
                 continue;
             }
-            boolean expendable = SPOIL.contains(stack.item()) || stack.item().endsWith("_sapling")
-                    || Crafting.cobble(stack.item()) && rock - stack.count() >= 192;
-            if (expendable && (best == null || stack.count() > best.count())) {
+
+            if (Mining.filler(item) && blocks - stack.count() < (occupied >= 35 ? 64 : 128)) {
+                continue;
+            }
+
+            boolean expendable = SPOIL.contains(item)
+                    || item.endsWith("_sapling")
+                    || item.equals("minecraft:wheat_seeds")
+                    || item.equals("minecraft:egg")
+                    || Crafting.cobble(item) && rock - stack.count() >= reserve
+                    || obsolete(player, stack);
+
+            if (expendable && (best == null || stack.count() < best.count())) {
                 best = stack;
             }
         }
-        if (occupied < 32 || best == null || occupied < 35 && best.count() < 20) {
+
+        if (best == null) {
             return null;
         }
-        nextDrop = player.tick() + (occupied < 35 ? 100 : 24);
+
+        nextDrop = player.tick() + (occupied >= 35 ? 24 : 80);
         return Controls.look(player.yaw() + 180, 0)
                 .click(player.menu().inventorySlot(best.slot()), 1, Controls.Input.THROW);
+    }
+
+    private static boolean obsolete(Observation player, Stack stack) {
+        return switch (stack.item()) {
+            case "minecraft:wooden_pickaxe" -> player.inventory().stream()
+                    .anyMatch(s -> s.slot() < 36 && s.item().equals("minecraft:stone_pickaxe")
+                            && s.durability() >= 24);
+            case "minecraft:stone_sword" -> player.count("minecraft:iron_sword") > 0
+                    || player.count("minecraft:diamond_sword") > 0;
+            default -> false;
+        };
     }
 }

@@ -7,7 +7,8 @@ final class Pillar {
     private int started;
     private int placed = -10;
     private int height;
-    private int shifted;
+    private Passage detour;
+    private int heading;
     private int cleared = -1;
     private Pos checked;
     private int surfaceUntil;
@@ -48,37 +49,39 @@ final class Pillar {
     Controls climb(Observation player) {
         if (player.inWater()) {
             base = null;
+            detour = null;
+            checked = null;
             return Controls.look(player.yaw(), -82).move(false, true);
         }
         Pos feet = Pos.feet(player);
-        if (player.onGround() && feet.y() != height) {
+        if (player.onGround() && (started == 0 || feet.y() != height)) {
             height = feet.y();
             started = player.tick();
+            detour = null;
         }
-        if (player.tick() - started > 130 && player.onGround()) {
-            shifted = player.tick() + 50;
-            started = player.tick();
+        Stack stack = player.find(Mining::filler);
+        if (detour == null && player.onGround() && (stack == null || player.tick() - started > 130)) {
+            heading = (heading + 90) % 360;
+            double angle = Math.toRadians(heading);
+            detour = new Passage();
+            detour.start(player, player.x() - Math.sin(angle) * 3, player.z() + Math.cos(angle) * 3);
             base = null;
+            checked = null;
         }
-        if (player.tick() < shifted) {
-            float yaw = (player.tick() / 180 % 4) * 90;
-            if (player.horizontalCollision() && player.view().crosshair() != null) {
-                return Mining.breakBlock(player).sneaking();
+        if (detour != null) {
+            var action = detour.advance(player);
+            if (action != null) {
+                return action;
             }
-            return Controls.look(yaw, 12).move(true, false).sneaking();
+            detour = null;
+            started = player.tick();
+            return player.still().sneaking();
         }
         if (base == null && player.onGround()) {
             base = feet;
         }
-        Stack stack = player.find(Mining::filler);
         if (stack == null) {
-            base = null;
-            var hit = player.view().crosshair();
-            if (hit != null && hit.y() >= feet.y() && !Mining.liquid(hit.block())
-                    && !hit.block().equals("minecraft:bedrock")) {
-                return Mining.breakBlock(player);
-            }
-            return Controls.look(player.yaw() + 90, 12);
+            return player.still();
         }
         return rise(player, stack);
     }
@@ -104,16 +107,16 @@ final class Pillar {
             checked = base;
             cleared = player.tick() + 18;
         }
-        if (stack.slot() != player.selectedSlot()) {
-            return Crafting.equip(player, stack.slot());
-        }
         var down = Controls.look(player.yaw(), 90);
         if (!Mining.aligned(player, down)) {
             return down;
         }
         var hit = player.view().crosshair();
-        if (base.matches(hit) && Mining.vegetation(hit.block())) {
-            return player.still().mine();
+        if (base.matches(hit) && (Mining.vegetation(hit.block()) || Mining.falling(hit.block()))) {
+            return Mining.breakBlock(player);
+        }
+        if (stack.slot() != player.selectedSlot()) {
+            return Crafting.equip(player, stack.slot());
         }
         if (base.offset(0, -1, 0).matches(hit) && hit.face().equals("up") && !Mining.liquid(hit.block())) {
             if (player.y() >= base.y() + 1.01) {
@@ -134,14 +137,16 @@ final class Pillar {
             return up;
         }
         var hit = player.view().crosshair();
-        if (hit != null && Mining.falling(hit.block())) {
+        boolean overhead = hit != null && hit.x() == base.x() && hit.z() == base.z()
+                && hit.y() > base.y() && hit.y() <= base.y() + 3;
+        if (overhead && Mining.falling(hit.block())) {
             settleUntil = player.tick() + 16;
             return Mining.breakBlock(player);
         }
         if (player.tick() < settleUntil) {
             return up;
         }
-        if (hit != null && hit.y() <= player.y() + 3 && !Mining.liquid(hit.block())) {
+        if (overhead && !Mining.liquid(hit.block())) {
             return Mining.breakBlock(player);
         }
         return null;

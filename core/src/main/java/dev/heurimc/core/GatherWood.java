@@ -4,7 +4,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 final class GatherWood {
-    private final Explore explore = new Explore();
+    private final Explore explore = new Explore(true);
     private final Navigator navigator = new Navigator();
     private final Map<Pos, Integer> avoid = new HashMap<>();
     private Pos target;

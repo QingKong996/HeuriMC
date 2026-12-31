@@ -9,8 +9,7 @@ final class Flint {
     private int nextTry;
 
     Controls step(Observation player) {
-        if (player.count("minecraft:flint") > 0 || player.count("minecraft:flint_and_steel") > 0
-                || player.tick() < nextTry || player.inWater()) {
+        if (player.count("minecraft:flint") > 0 || player.tick() < nextTry || player.inWater()) {
             placed = null;
             return null;
         }

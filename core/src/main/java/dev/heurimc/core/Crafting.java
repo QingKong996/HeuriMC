@@ -13,6 +13,17 @@ final class Crafting {
         STONE_SWORD("stone_sword", "C", "C", "S"),
         STONE_SHOVEL("stone_shovel", "C", "S", "S"),
         SHIELD("shield", "PIP", "PPP", " P "),
+        IRON_SWORD("iron_sword", "I", "I", "S"),
+        IRON_CHEST("iron_chestplate", "I I", "III", "III"),
+        IRON_LEGS("iron_leggings", "III", "I I", "I I"),
+        IRON_HELMET("iron_helmet", "III", "I I"),
+        DIAMOND_SWORD("diamond_sword", "D", "D", "S"),
+        GOLD_INGOT("gold_ingot", "NNN", "NNN", "NNN"),
+        GOLD_BOOTS("golden_boots", "G G", "G G"),
+        BLAZE_POWDER("blaze_powder", "R"),
+        EYE("ender_eye", "EB"),
+        BOW("bow", " ST", "S T", " ST"),
+        ARROWS("arrow", "F", "S", "A"),
         WHEAT("wheat", "H"),
         BREAD("bread", "WWW"),
         FURNACE("furnace", "CCC", "C C", "CCC"),
@@ -71,6 +82,13 @@ final class Crafting {
             case 'I' -> item.equals("minecraft:iron_ingot");
             case 'F' -> item.equals("minecraft:flint");
             case 'D' -> item.equals("minecraft:diamond");
+            case 'N' -> item.equals("minecraft:gold_nugget");
+            case 'G' -> item.equals("minecraft:gold_ingot");
+            case 'R' -> item.equals("minecraft:blaze_rod");
+            case 'E' -> item.equals("minecraft:ender_pearl");
+            case 'B' -> item.equals("minecraft:blaze_powder");
+            case 'A' -> item.equals("minecraft:feather");
+            case 'T' -> item.equals("minecraft:string");
             case 'W' -> item.equals("minecraft:wheat");
             case 'H' -> item.equals("minecraft:hay_block");
             default -> false;

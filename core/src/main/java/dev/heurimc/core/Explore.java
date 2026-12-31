@@ -6,6 +6,7 @@ import java.util.Map;
 final class Explore {
     private final Map<Pos, Integer> visits = new HashMap<>();
     private final Navigator detour = new Navigator();
+    private final boolean trees;
     private int detourUntil;
     private float heading;
     private float candidate;
@@ -16,6 +17,10 @@ final class Explore {
     private int walkTicks;
     private double lastX;
     private double lastZ;
+
+    Explore(boolean trees) {
+        this.trees = trees;
+    }
 
     Controls step(Observation player) {
         if (player.tick() < detourUntil) {
@@ -84,7 +89,9 @@ final class Explore {
                 score -= 12;
             }
             if (foliage) {
-                score += 20;
+                score += trees ? 20 : -12;
+            } else if (!trees && face.block().equals("minecraft:grass_block")) {
+                score += 6;
             }
             if (score > best) {
                 best = score;

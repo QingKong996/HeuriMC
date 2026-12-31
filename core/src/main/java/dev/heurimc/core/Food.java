@@ -6,6 +6,8 @@ import dev.heurimc.core.Observation.Stack;
 import java.util.Set;
 
 final class Food {
+    static final int MINE_POINTS = 70;
+    static final int TRIP_POINTS = 120;
     private static final Set<String> GAME = Set.of("minecraft:cow", "minecraft:pig", "minecraft:sheep",
             "minecraft:chicken", "minecraft:mooshroom");
     private static final Set<String> RAW = Set.of("minecraft:beef", "minecraft:porkchop", "minecraft:mutton",
@@ -31,7 +33,39 @@ final class Food {
     }
 
     static int portions(Observation player) {
-        return player.count(Food::edible);
+        return points(player, true) / 5;
+    }
+
+    static int ready(Observation player) {
+        return points(player, false);
+    }
+
+    private static int points(Observation player, boolean includeRaw) {
+        int total = 0;
+        for (var stack : player.inventory()) {
+            if (stack.slot() >= 36) {
+                continue;
+            }
+            String item = stack.item();
+            if (READY.contains(item) || includeRaw && raw(item)) {
+                total += stack.count() * value(item);
+            }
+        }
+        return total;
+    }
+
+    static int value(String item) {
+        return switch (item) {
+            case "minecraft:beef", "minecraft:porkchop",
+                 "minecraft:cooked_beef", "minecraft:cooked_porkchop" -> 8;
+            case "minecraft:mutton", "minecraft:chicken", "minecraft:salmon",
+                 "minecraft:cooked_mutton", "minecraft:cooked_chicken",
+                 "minecraft:cooked_salmon", "minecraft:golden_carrot" -> 6;
+            case "minecraft:apple", "minecraft:golden_apple" -> 4;
+            case "minecraft:carrot" -> 3;
+            case "minecraft:melon_slice" -> 2;
+            default -> 5;
+        };
     }
 
     static boolean edible(String item) {
@@ -43,11 +77,14 @@ final class Food {
             eating = 0;
         }
         if (player.food() >= 20 || player.inWater() && player.air() < 270
-                || eating == 0 && player.food() > (player.health() < 18 ? 17 : 14)) {
+                || eating == 0 && player.food() > (player.health() < 18 ? 19 : 14)) {
             return null;
         }
-        Stack food = player.find(READY::contains);
-        if (food == null && (player.food() <= 10 || player.health() < 12)) {
+        Stack food = player.find(item -> READY.contains(item) && !item.equals("minecraft:golden_apple"));
+        if (food == null) {
+            food = player.find("minecraft:golden_apple"::equals);
+        }
+        if (food == null && (player.food() <= 12 || player.health() < 16)) {
             food = player.find(item -> raw(item) && !item.equals("minecraft:chicken"));
         }
         if (food == null && player.food() <= 6) {
@@ -68,28 +105,24 @@ final class Food {
     }
 
     Controls hunt(Observation player) {
+        return hunt(player, 18, false);
+    }
+
+    Controls hunt(Observation player, double range, boolean chickensOnly) {
         if (player.inWater() || player.tick() < avoidUntil) {
             return null;
         }
         SeenEntity prey = null;
-        double nearest = 18;
+        double nearest = range;
         for (var entity : player.view().entities()) {
-            if (entity.item() != null && raw(entity.item()) && entity.distance(player) < 6) {
-                if (++pursuit > 120) {
-                    return abandon(player);
-                }
-                var aim = entity.aim(player);
-                if (!Explore.unsafe(player, aim.yaw())) {
-                    double distance = Math.hypot(entity.hitX() - player.x(), entity.hitZ() - player.z());
-                    return aim.move(distance > 0.4, Explore.jump(player));
-                }
-            }
-            if (GAME.contains(entity.type()) && entity.distance(player) < nearest) {
+            if (GAME.contains(entity.type()) && entity.distance(player) < nearest
+                    && (!chickensOnly || entity.type().equals("minecraft:chicken"))
+                    && !Explore.unsafe(player, entity.aim(player).yaw())) {
                 prey = entity;
                 nearest = prey.distance(player);
             }
         }
-        if (prey != null && !Explore.unsafe(player, prey.aim(player).yaw())) {
+        if (prey != null) {
             if (++pursuit > 175) {
                 return abandon(player);
             }

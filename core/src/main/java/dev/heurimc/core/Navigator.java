@@ -14,15 +14,17 @@ final class Navigator {
             "fire", "soul_fire", "campfire", "soul_campfire", "cactus", "sweet_berry_bush",
             "wither_rose", "pointed_dripstone", "nether_portal", "end_portal");
     private static final Set<String> PLANTS = Set.of("short_grass", "tall_grass", "fern",
-            "large_fern", "vine", "snow", "seagrass", "tall_seagrass", "kelp", "kelp_plant");
+            "large_fern", "vine", "snow", "seagrass", "tall_seagrass", "kelp", "kelp_plant",
+            "leaf_litter", "crimson_roots", "warped_roots", "nether_sprouts", "warped_fungus", "crimson_fungus");
     private static final Set<String> SOIL = Set.of("dirt", "grass_block", "coarse_dirt",
             "rooted_dirt", "podzol", "clay", "mud", "moss_block", "snow_block", "mycelium");
     private static final Set<String> ROCK = Set.of("stone", "cobblestone", "deepslate",
             "cobbled_deepslate", "andesite", "diorite", "granite", "tuff", "calcite",
-            "netherrack", "blackstone", "sandstone", "red_sandstone", "basalt");
+            "netherrack", "blackstone", "sandstone", "red_sandstone", "basalt", "end_stone",
+            "crimson_nylium", "warped_nylium", "nether_quartz_ore", "soul_soil", "soul_sand", "cinnabar");
     private static final Set<String> GROUND = Set.of("water", "sand", "red_sand", "gravel",
             "ice", "packed_ice", "blue_ice", "obsidian", "bedrock", "soul_sand", "soul_soil",
-            "farmland", "dirt_path", "terracotta", "end_stone", "dripstone_block", "smooth_basalt");
+            "farmland", "dirt_path", "terracotta", "glowstone", "shroomlight", "dripstone_block", "smooth_basalt");
 
     private record Seen(String name, int tick) {}
     private record Path(Pos at, Pos first, double cost) {}
@@ -35,6 +37,9 @@ final class Navigator {
     private Pos previous;
     private Pos next;
     private Work work;
+    private Passage passage;
+    private int digUntil;
+    private int digAfter;
     private int now;
     private int cleanup;
     private int scan;
@@ -47,6 +52,10 @@ final class Navigator {
     private double goalZ;
     private double best = Double.POSITIVE_INFINITY;
 
+    Pos gap() {
+        return passage == null ? null : passage.gap();
+    }
+
     void reset() {
         terrain.clear();
         trail.clear();
@@ -54,6 +63,8 @@ final class Navigator {
         dimension = null;
         previous = next = null;
         work = null;
+        passage = null;
+        digAfter = digUntil = 0;
         now = cleanup = scan = stepUntil = progress = roamUntil = pause = retry = 0;
         goalX = goalZ = 0;
         best = Double.POSITIVE_INFINITY;
@@ -89,6 +100,8 @@ final class Navigator {
     private void changeGoal() {
         next = null;
         work = null;
+        passage = null;
+        digAfter = digUntil = 0;
         scan = 0;
         best = Double.POSITIVE_INFINITY;
         progress = now;
@@ -140,6 +153,7 @@ final class Navigator {
         if (distance <= stop) {
             next = null;
             work = null;
+            passage = null;
             return player.still().move(false, swim);
         }
         if (distance + 0.5 < best) {
@@ -148,6 +162,20 @@ final class Navigator {
         }
         Pos here = Pos.feet(player);
         float yaw = Pos.aim(player, goalX, player.eyeY(), goalZ).yaw();
+        if (passage != null) {
+            var step = passage.advance(player);
+            if (step != null) {
+                return step;
+            }
+            boolean crossed = passage.crossed(player);
+            passage = null;
+            next = null;
+            scan = 0;
+            if (!crossed) {
+                digUntil = 0;
+            }
+            digAfter = crossed ? now : now + 70;
+        }
         if (!player.onGround() && !swim) {
             if (next == null || next.distance(player) < 0.65 || !floor(block(next.offset(0, -1, 0)))) {
                 return player.still();
@@ -169,6 +197,15 @@ final class Navigator {
         }
         if (work != null) {
             return perform(player);
+        }
+        if (!swim && roamUntil == 0 && distance > Math.max(1.4, stop + 0.5) && now >= digAfter
+                && (now - progress > 80 || now < digUntil) && Mining.pick(player) != null) {
+            if (now >= digUntil) {
+                digUntil = now + 200;
+            }
+            passage = new Passage();
+            passage.start(player, goalX, goalZ);
+            return player.still().sneaking();
         }
         if (containsGoal(here)) {
             next = null;
@@ -206,6 +243,10 @@ final class Navigator {
             }
             if (choice == null) {
                 scan = 0;
+                var cross = player.view().crosshair();
+                if (cross != null && Mining.vegetation(cross.block()) && Pos.of(cross).distance(player) < 2) {
+                    return player.still().mine();
+                }
                 return Controls.look(yaw, swim ? -25 : 60).move(false, swim);
             }
             next = choice;
@@ -306,6 +347,7 @@ final class Navigator {
         return !DANGER.contains(name) && (SOIL.contains(name) || ROCK.contains(name)
                 || GROUND.contains(name) || name.endsWith("_block") || name.endsWith("_leaves")
                 || name.endsWith("_log") || name.endsWith("_wood") || name.endsWith("_planks")
+                || name.endsWith("_stem") || name.endsWith("_hyphae")
                 || name.endsWith("_ore") || name.endsWith("_terracotta") || name.endsWith("_bricks")
                 || name.endsWith("_stairs") || name.endsWith("_slab") || name.endsWith("_wool"));
     }
@@ -385,10 +427,10 @@ final class Navigator {
             if (hit.matches(cross)) {
                 String name = block(hit);
                 if (fill == null && safeAbove(hit)) {
-                    if (name.endsWith("_leaves") || SOIL.contains(name)) {
+                    if (name.endsWith("_leaves")) {
                         return player.still().mine();
                     }
-                    if (ROCK.contains(name) && Mining.pick(player) != null) {
+                    if (SOIL.contains(name) || ROCK.contains(name) && Mining.pick(player) != null) {
                         return Mining.breakBlock(player);
                     }
                 }

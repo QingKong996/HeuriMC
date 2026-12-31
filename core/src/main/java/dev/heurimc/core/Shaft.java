@@ -25,6 +25,7 @@ final class Shaft {
 
     Controls descend(Observation player) {
         if (player.inWater()) {
+            reset();
             return Controls.look(player.yaw(), -10).move(true, true);
         }
         if (!player.onGround()) {
@@ -38,6 +39,8 @@ final class Shaft {
         double centerX = alongZ ? row + 0.5 : border;
         double centerZ = alongZ ? border : row + 0.5;
         if (Math.abs(player.x() - centerX) > 0.2 || Math.abs(player.z() - centerZ) > 0.2) {
+            checked = false;
+            missed = 0;
             if (++adjusting > 22) {
                 return reposition(player);
             }
@@ -48,6 +51,7 @@ final class Shaft {
         if (floor != level) {
             floor = level;
             checked = false;
+            missed = 0;
             blocked = 0;
         }
         int column = checked ? border : border - 1;
@@ -64,18 +68,18 @@ final class Shaft {
         if (hit == null || Mining.liquid(hit.block()) || hit.block().equals("minecraft:bedrock")) {
             return reposition(player);
         }
-        if (!checked && target.offset(0, -1, 0).matches(hit) && hit.face().equals("up")) {
+        if (!checked && target.offset(0, -1, 0).matches(hit) && hit.face().equals("up")
+                && Navigator.dryGround(hit.block())) {
             checked = true;
             return player.still();
         }
-        if (!target.matches(hit) && (hit.y() < floor || hit.x() != target.x() || hit.z() != target.z())) {
+        if (!target.matches(hit) || !hit.face().equals("up")) {
             return reposition(player);
         }
-        if (!checked && target.matches(hit)) {
+        if (!checked) {
             Pos other = alongZ ? target.offset(0, 0, 1) : target.offset(1, 0, 0);
             for (var face : player.view().blocks()) {
-                if (other.matches(face) && face.face().equals("up") && !Mining.liquid(face.block())
-                        && !face.block().equals("minecraft:powder_snow")) {
+                if (other.matches(face) && face.face().equals("up") && Navigator.dryGround(face.block())) {
                     return Mining.breakBlock(player);
                 }
             }
@@ -88,9 +92,9 @@ final class Shaft {
         reset();
         alongZ = !alongZ;
         blocked++;
-        if (blocked % 2 == 0) {
+        if (blocked % 4 >= 2) {
             double axis = alongZ ? player.z() : player.x();
-            border = (int) Math.floor(axis) + (axis - Math.floor(axis) > 0.5 ? 0 : 1);
+            border = (int) Math.floor(axis) + (axis - Math.floor(axis) >= 0.5 ? 0 : 1);
             row = (int) Math.floor(alongZ ? player.x() : player.z());
             aligned = true;
         }

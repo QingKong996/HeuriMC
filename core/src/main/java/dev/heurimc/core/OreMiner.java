@@ -14,7 +14,7 @@ final class OreMiner {
     private final String drop;
     private Pos target;
     private int deadline;
-    private int lastLevel = Integer.MAX_VALUE;
+    private int descentTicks;
     private int nextDescent;
     private int scan;
     private int chase;
@@ -22,7 +22,6 @@ final class OreMiner {
     private int heading;
     private int stalled;
     private Pos previous;
-    private int atLevel;
     private int mined;
     private int before;
     private int wetUntil;
@@ -40,6 +39,10 @@ final class OreMiner {
     }
 
     Controls step(Observation player) {
+        return step(player, false);
+    }
+
+    Controls step(Observation player, boolean visibleOnly) {
         if (player.inWater()) {
             wetUntil = player.tick() + 240;
             shaft.follow(heading);
@@ -49,12 +52,22 @@ final class OreMiner {
         if (!player.onGround()) {
             return player.still();
         }
-        if (feet.y() < lastLevel) {
-            lastLevel = feet.y();
-            atLevel = player.tick();
+        if (player.pitch() > 35 && overDrop(player, feet)) {
+            for (var face : player.view().blocks()) {
+                if (face.y() != feet.y() - 1 || !face.face().equals("up") || !Navigator.dryGround(face.block())) {
+                    continue;
+                }
+                Pos ground = Pos.of(face);
+                if (Math.abs(ground.x() + 0.5 - player.x()) <= 0.81 && Math.abs(ground.z() + 0.5 - player.z()) <= 0.81) {
+                    shaft.reset();
+                    nextDescent = player.tick() + 160;
+                    return ground.aim(player).move(true, false).sneaking();
+                }
+            }
         }
         if (scanLevel != feet.y()) {
             scanLevel = feet.y();
+            descentTicks = 0;
             scan = 4;
         }
         if (mined > 0 && target != null && player.count(drop) > before) {
@@ -125,19 +138,32 @@ final class OreMiner {
                 return aim.move(true, false).sneaking();
             }
         }
+        if (visibleOnly) {
+            return null;
+        }
         if (scan > 0) {
             scan--;
             return scan >= 4 ? Controls.look(player.yaw(), scan == 4 ? -65 : 68) : Controls.look(90 * scan, 15);
         }
         if (feet.y() > depth && player.tick() >= nextDescent && player.tick() >= wetUntil) {
-            if (player.tick() - atLevel < 185) {
+            if (++descentTicks <= 185) {
                 return shaft.descend(player);
             }
             nextDescent = player.tick() + 320;
-            atLevel = nextDescent;
-            shaft.follow(heading);
         }
-        return tunnel(player, feet);
+        descentTicks = 0;
+        var action = tunnel(player, feet);
+        shaft.follow(heading);
+        return action;
+    }
+
+    private static boolean overDrop(Observation player, Pos feet) {
+        for (var face : player.view().blocks()) {
+            if (face.x() == feet.x() && face.z() == feet.z() && face.y() < feet.y() - 3) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean visible(Observation player) {
@@ -173,21 +199,21 @@ final class OreMiner {
     }
 
     private Controls tunnel(Observation player, Pos feet) {
-        if (feet.equals(previous)) {
-            stalled++;
-        } else {
+        stalled++;
+        if (!feet.equals(previous)) {
             if (previous != null) {
                 visited.put(previous, player.tick() + 2200);
                 visited.values().removeIf(until -> until <= player.tick());
             }
             previous = feet;
-            stalled = 0;
-            if (visited.containsKey(feet) && visited.containsKey(ahead(feet, heading))) {
+            if (!visited.containsKey(feet)) {
+                stalled = 0;
+                if (feet.y() <= depth + 3) {
+                    scan = 5;
+                    return Controls.look(heading, -75);
+                }
+            } else if (visited.containsKey(ahead(feet, heading))) {
                 heading = choose(feet, player.tick());
-            }
-            if (feet.y() <= depth + 3) {
-                scan = 5;
-                return Controls.look(heading, -75);
             }
         }
         if (stalled > 140 || Explore.unsafe(player, heading)) {
@@ -197,7 +223,8 @@ final class OreMiner {
         Pos upper = front.offset(0, 1, 0);
         var hit = player.view().crosshair();
         if (front.matches(hit) || upper.matches(hit)) {
-            if (Mining.liquid(hit.block()) || hit.block().equals("minecraft:bedrock")) {
+            if (Mining.liquid(hit.block()) || hit.block().equals("minecraft:bedrock")
+                    || hit.block().equals("minecraft:obsidian")) {
                 return turn(player, feet);
             }
             if (Mining.falling(hit.block())) {
@@ -233,8 +260,7 @@ final class OreMiner {
             }
             return ahead.move(true, false);
         }
-        if (hit != null && hit.y() >= feet.y() && !Mining.liquid(hit.block())
-                && !hit.block().equals("minecraft:obsidian") && !hit.block().equals("minecraft:bedrock")) {
+        if (hit != null && hit.y() >= feet.y() && Mining.vegetation(hit.block())) {
             return Mining.breakBlock(player);
         }
         if (stalled % 8 == 7) {

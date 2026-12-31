@@ -125,9 +125,11 @@ final class PortalBuilder {
         avoid.values().removeIf(until -> until <= now);
         for (var face : player.view().blocks()) {
             Pos above = Pos.of(face).offset(0, 1, 0);
-            if (face.face().equals("up") && FLOOR.contains(face.block())) {
+            boolean groundBlock = FLOOR.contains(face.block()) || face.block().endsWith("_leaves")
+                    || face.block().endsWith("_planks");
+            if (face.face().equals("up") && groundBlock) {
                 ground.put(above, now);
-            } else if (!FLOOR.contains(face.block())) {
+            } else if (!groundBlock) {
                 ground.remove(above);
             }
         }
@@ -215,7 +217,8 @@ final class PortalBuilder {
             }
             for (var face : player.view().blocks()) {
                 Pos pos = Pos.of(face);
-                if (pos.y() >= site.stand().y() + 5 && pos.distance(player) < 1.6) {
+                if (pos.y() >= site.stand().y() + 5 && pos.distance(player) < 1.6
+                        && !face.block().endsWith("_leaves")) {
                     return abandon(player);
                 }
             }
@@ -258,23 +261,23 @@ final class PortalBuilder {
         if (stack == null) {
             return part.target().aim(player);
         }
-        var equip = Mining.equip(player, stack);
-        if (equip != null) {
-            return equip;
-        }
         var aim = site.aim(player, part);
         if (!Mining.aligned(player, aim)) {
             return aim;
         }
         var hit = player.view().crosshair();
         if (part.support().matches(hit) && part.target().equals(Pos.adjacent(hit))) {
+            var equip = Mining.equip(player, stack);
+            if (equip != null) {
+                return equip;
+            }
             waitUntil = player.tick() + 5;
             placing = player.tick();
             lastCount = player.count(OBSIDIAN);
             return player.still().interact();
         }
         if (hit != null && space.contains(Pos.of(hit)) && Mining.vegetation(hit.block())) {
-            return Mining.breakBlock(player);
+            return player.still().mine();
         }
         if (player.tick() > deadline) {
             deadline = player.tick() + 125;

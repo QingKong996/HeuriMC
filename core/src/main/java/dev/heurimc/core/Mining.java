@@ -22,7 +22,10 @@ final class Mining {
                 || block.equals("minecraft:fern") || block.equals("minecraft:large_fern")
                 || block.equals("minecraft:snow") || block.equals("minecraft:vine")
                 || block.equals("minecraft:dead_bush") || block.endsWith("_leaves")
-                || block.equals("minecraft:poppy") || block.equals("minecraft:dandelion");
+                || block.equals("minecraft:poppy") || block.equals("minecraft:dandelion")
+                || block.equals("minecraft:crimson_roots") || block.equals("minecraft:warped_roots")
+                || block.equals("minecraft:nether_sprouts") || block.endsWith("_fungus")
+                || block.startsWith("minecraft:weeping_vines") || block.startsWith("minecraft:twisting_vines");
     }
 
     static boolean filler(String item) {

@@ -63,10 +63,11 @@ final class Workshop {
         return recipe == Recipe.WOOD_PICK && Mining.pick(player) == null ? bench.open(player) : bench.underground(player);
     }
 
-    Controls smelt(Observation player) {
+    Controls smelt(Observation player, String item, int amount) {
         if (!hasFurnace(player)) {
             return craft(player, Recipe.FURNACE);
         }
+        smelting.plan(player, item, amount);
         return furnace.underground(player);
     }
 

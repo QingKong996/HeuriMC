@@ -8,11 +8,24 @@ final class WaterBucket {
     private final Map<Pos, Integer> skipped = new HashMap<>();
     private final Pillar pillar = new Pillar();
     private final Navigator navigator = new Navigator();
+    private final Explore explore = new Explore(false);
+    private Pos lastArea;
+    private int stalled;
+    private int climbUntil;
     private Pos focus;
     private int timeout;
     private int used = -10;
     private Pos destination;
     private int until;
+
+    boolean justFilled(Observation player) {
+        if (used < 0 || player.tick() - used > 12 || player.count("minecraft:water_bucket") == 0) {
+            return false;
+        }
+        used = -10;
+        destination = null;
+        return true;
+    }
 
     void remember(Observation player) {
         if (player.tick() % 10 != 0) {
@@ -75,7 +88,7 @@ final class WaterBucket {
             skipped.put(focus, player.tick() + 240);
             focus = null;
             used = player.tick();
-            return player.still().interact();
+            return player.still().move(false, player.inWater()).interact();
         }
         var aim = Pos.aim(player, focus.x() + 0.5, focus.y() + 0.6, focus.z() + 0.5);
         if (Mining.aligned(player, aim)) {
@@ -87,20 +100,34 @@ final class WaterBucket {
 
     Controls seek(Observation player) {
         if (!player.inWater()) {
+            if (lastArea == null || lastArea.distance(player) >= 4 || Math.abs(player.y() - lastArea.y()) >= 3) {
+                lastArea = Pos.feet(player);
+                stalled = 0;
+            } else if (++stalled > 170 && player.onGround() && player.find(Mining::filler) != null) {
+                climbUntil = player.tick() + 65;
+                destination = null;
+                stalled = 0;
+            }
+            if (player.tick() < climbUntil) {
+                return pillar.climb(player);
+            }
             var ascend = pillar.surface(player);
             if (ascend != null) {
                 destination = null;
                 return ascend;
             }
         }
-        if (destination != null && (player.tick() > until || destination.distance(player) < 1.7)) {
-            sources.remove(region(destination));
+        if (destination != null && (player.tick() > until
+                || skipped.getOrDefault(destination, 0) > player.tick())) {
+            skipped.merge(destination, player.tick() + 100, Math::max);
+            sources.remove(region(destination), destination);
             destination = null;
         }
         if (destination == null) {
             double nearest = 160;
             for (var source : sources.values()) {
-                if (Math.abs(source.y() - player.y()) > 7) {
+                if (Math.abs(source.y() - player.y()) > 7
+                        || skipped.getOrDefault(source, 0) > player.tick()) {
                     continue;
                 }
                 double distance = source.distance(player);
@@ -113,10 +140,11 @@ final class WaterBucket {
         }
         if (destination != null) {
             if (destination.distance(player) < 3.5) {
+                until = Math.min(until, player.tick() + 8);
                 return destination.aim(player).move(false, player.inWater());
             }
             return navigator.toward(player, destination.x() + 0.5, destination.z() + 0.5, 2);
         }
-        return navigator.wander(player);
+        return explore.step(player);
     }
 }

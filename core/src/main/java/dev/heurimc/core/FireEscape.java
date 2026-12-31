@@ -2,13 +2,36 @@ package dev.heurimc.core;
 
 final class FireEscape {
     private Pos bank;
+    private Pos safe;
+    private Pos previous;
+    private String dimension;
+    private float escapeYaw;
+    private int steerUntil;
+    private int stuckTicks;
     private int until;
     private int used = -10;
 
     Controls step(Observation player) {
+        if (!player.dimension().equals(dimension)) {
+            dimension = player.dimension();
+            safe = previous = bank = null;
+            steerUntil = 0;
+        }
         if (!player.inLava() && !player.burning()) {
             bank = null;
+            stuckTicks = 0;
+            if (player.onGround() && !player.inWater() && (safe == null || safe.distance(player) > 2.1)) {
+                previous = safe;
+                safe = Pos.feet(player);
+            }
             return null;
+        }
+        if (!player.inLava() && player.equipped("minecraft:shield")) {
+            for (var entity : player.view().entities()) {
+                if (entity.type().equals("minecraft:creeper") && entity.distance(player) < 5.5) {
+                    return null;
+                }
+            }
         }
         var bucket = player.find("minecraft:water_bucket"::equals);
         if (bucket != null && player.dimension().equals("minecraft:overworld")) {
@@ -49,8 +72,29 @@ final class FireEscape {
             }
         }
         if (bank != null) {
-            return bank.aim(player).move(true, true);
+            if (player.horizontalCollision() && ++stuckTicks > 6) {
+                bank = null;
+                stuckTicks = 0;
+            } else {
+                return bank.aim(player).move(true, true);
+            }
         }
-        return Controls.look(player.yaw() + 60, 27).move(true, true);
+        if (player.horizontalCollision()) {
+            stuckTicks++;
+        } else {
+            stuckTicks = 0;
+        }
+        if (player.tick() >= steerUntil || stuckTicks >= 4) {
+            Pos toward = safe != null && safe.distance(player) > 1.25 ? safe : previous;
+            if (stuckTicks < 4 && toward != null && toward.distance(player) > 0.55 && toward.distance(player) < 10) {
+                escapeYaw = toward.aim(player).yaw();
+                previous = safe = null;
+            } else {
+                escapeYaw = (escapeYaw + 90) % 360;
+            }
+            stuckTicks = 0;
+            steerUntil = player.tick() + 18;
+        }
+        return Controls.look(escapeYaw, 22).move(true, true);
     }
 }

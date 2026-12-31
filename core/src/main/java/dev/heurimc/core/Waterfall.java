@@ -1,0 +1,104 @@
+package dev.heurimc.core;
+
+final class Waterfall {
+    private Pos ledge;
+    private Pos channel;
+    private int started;
+    private int poured;
+    private int nextTry;
+    private int exitUntil;
+    private int dx, dz;
+
+    boolean descending() {
+        return channel != null;
+    }
+
+    void begin(Observation player, Pos gap) {
+        if (gap == null || channel != null || player.tick() < nextTry || player.y() < 65
+                || player.count("minecraft:water_bucket") == 0 || !player.onGround()) {
+            return;
+        }
+        Pos base = Pos.feet(player).offset(0, -1, 0);
+        if (Math.abs(gap.x() - base.x()) + Math.abs(gap.z() - base.z()) != 1 || gap.y() != base.y()) {
+            return;
+        }
+        ledge = base;
+        channel = gap;
+        started = player.tick();
+        poured = 0;
+        exitUntil = 0;
+        dx = gap.x() - base.x();
+        dz = gap.z() - base.z();
+    }
+
+    Controls step(Observation player) {
+        if (channel == null) {
+            return null;
+        }
+        if (player.air() < 80 || channel.distance(player) > 3.2 || player.tick() > started + 1140) {
+            return finish(player);
+        }
+        if (poured == 0) {
+            return pour(player);
+        }
+        int elapsed = player.tick() - poured;
+        if (player.count("minecraft:water_bucket") > 0 && elapsed > 6) {
+            return finish(player);
+        }
+        int fillTime = Math.clamp((ledge.y() - 58) * 4, 32, 240);
+        if (elapsed < fillTime && player.onGround()) {
+            return channel.aim(player).sneaking();
+        }
+        if (player.onGround() && player.y() < ledge.y() - 0.6) {
+            if (exitUntil == 0) {
+                exitUntil = player.tick() + 32;
+            }
+            if (!player.inWater() || player.tick() > exitUntil) {
+                return finish(player);
+            }
+            return Controls.look((float) Math.toDegrees(Math.atan2(-dx, dz)), 38).move(true, true);
+        }
+        var aim = Pos.aim(player, channel.x() + 0.5, player.y() - 2, channel.z() + 0.5);
+        if (!player.inWater()) {
+            return aim.move(channel.distance(player) > 0.32, false);
+        }
+        if (player.air() < 215) {
+            double x = channel.x() + 0.5 + dx * 0.58;
+            double z = channel.z() + 0.5 + dz * 0.58;
+            return Pos.aim(player, x, player.y() - 2, z)
+                    .move(Math.hypot(x - player.x(), z - player.z()) > 0.06, false).sneaking();
+        }
+        return aim.move(channel.distance(player) > 0.35, false).sneaking();
+    }
+
+    private Controls pour(Observation player) {
+        var bucket = player.find("minecraft:water_bucket"::equals);
+        if (bucket == null || player.tick() - started > 70 || !player.onGround()) {
+            return finish(player);
+        }
+        double progress = (player.x() - ledge.x() - 0.5) * dx + (player.z() - ledge.z() - 0.5) * dz;
+        if (progress < 0.65) {
+            return channel.aim(player).move(true, false).sneaking();
+        }
+        if (bucket.slot() != player.selectedSlot()) {
+            return Crafting.equip(player, bucket.slot()).sneaking();
+        }
+        var aim = Pos.aim(player, ledge.x() + 0.5 + dx * 0.5, ledge.y() + 0.55,
+                ledge.z() + 0.5 + dz * 0.5).sneaking();
+        if (!Mining.aligned(player, aim)) {
+            return aim;
+        }
+        var hit = player.view().crosshair();
+        if (!ledge.matches(hit) || !Pos.adjacent(hit).equals(channel)) {
+            return finish(player);
+        }
+        poured = player.tick();
+        return aim.interact();
+    }
+
+    private Controls finish(Observation player) {
+        channel = null;
+        nextTry = player.tick() + 140;
+        return player.still().sneaking();
+    }
+}
