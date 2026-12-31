@@ -208,8 +208,10 @@ final class CrystalCage {
         if (base.distance(player) > 0.66 || !player.onGround()) {
             return navigator.toward(player, base.x() + 0.5, base.z() + 0.5, 0.4);
         }
-        if (base.distance(player) > 0.16) {
-            return base.aim(player).move(true, false).sneaking();
+        if (base.distance(player) > 0.28) {
+            boolean climbStep = player.horizontalCollision();
+            var move = base.aim(player).move(true, climbStep);
+            return climbStep ? move : move.sneaking();
         }
         ground = Pos.feet(player).y();
         phase = Phase.CLIMB;

@@ -509,7 +509,7 @@ final class DragonFight {
         }
         var hit = player.view().crosshair();
         if (Mining.aligned(player, look) && anchor.matches(hit) && next.equals(Pos.adjacent(hit))) {
-            useAfter = player.tick() + 4;
+            useAfter = player.tick() + 2;
             return look.interact().sneaking();
         }
         return look.sneaking();
@@ -565,9 +565,10 @@ final class DragonFight {
                     boolean low = Math.abs(entity.hitY() - refY) < 6.5 || Math.abs(entity.hitY() - player.eyeY()) < 6.0;
                     boolean central = Math.hypot(entity.hitX(), entity.hitZ()) < 9.5;
                     if (range < 4.2 || low && central && range < 28) {
-                        double score = range + Math.max(0, entity.hitY() - player.eyeY()) * 0.4
-                                + Math.hypot(entity.hitX(), entity.hitZ()) * 0.15
-                                - (entity.equals(targeted) ? 8.0 : 0);
+                        double centerDist = Math.hypot(entity.hitX(), entity.hitZ());
+                        double score = centerDist * 1.4 + range * 0.6
+                                + Math.max(0, entity.hitY() - player.eyeY()) * 0.35
+                                - (entity.equals(targeted) && centerDist < 5.5 ? 6.0 : 0);
                         if (score < bestDragonScore) {
                             bestDragonScore = score;
                             dragon = entity;
@@ -689,12 +690,16 @@ final class DragonFight {
         double radius = Math.hypot(player.x(), player.z());
         var hit = player.view().targeted();
         if (hit != null && "minecraft:ender_dragon".equals(hit.type())) {
-            closestApproach = radius;
-            approachProgress = now;
             if (player.attackReady()) {
+                closestApproach = radius;
+                approachProgress = now;
                 return player.still().mine();
             }
-            return radius > 4.2 ? hit.aim(player).move(true, false) : hit.aim(player);
+            if (radius <= 4.8) {
+                closestApproach = radius;
+                approachProgress = now;
+                return hit.aim(player);
+            }
         }
         if (radius > 16.5) {
             closestApproach = radius;
@@ -732,9 +737,9 @@ final class DragonFight {
         }
         boolean jump = player.onGround() && (player.horizontalCollision()
                 || flat < 2.6 && dragon.hitY() > player.eyeY() + 1.8);
-        var aim = dragon.aim(player);
-        var step = aim.move(flat > 1.7, jump);
-        return flat > 3.6 && player.food() > 6 ? step.run() : step;
+        var aim = radius > 4.8 ? Pos.aim(player, 0.5, dragon.hitY(), 0.5) : dragon.aim(player);
+        var step = aim.move(radius > 3.6 && flat > 1.7, jump);
+        return radius > 4.8 && player.food() > 6 ? step.run() : step;
     }
 
     private void remember(Observation player, SeenEntity entity) {
@@ -846,7 +851,7 @@ final class DragonFight {
         double dist = Math.hypot(Math.hypot(estX - player.x(), estZ - player.z()), estY - player.eyeY());
         double refY = fountain != null ? fountain.y() + 2.5 : player.eyeY();
         boolean perched = Math.hypot(estX, estZ) < 8.5 && Math.abs(estY - refY) < 6.0;
-        if (stale > 12 || perched || dist < 10 || dist > 44) {
+        if (stale > 12 || perched || dist < 9 || dist > 38) {
             if (dragonDrawn > 0) {
                 dragonDrawn = 0;
                 return player.still().select((player.selectedSlot() + 1) % 9);
@@ -862,9 +867,9 @@ final class DragonFight {
             dragonDrawn = 0;
             return Crafting.equip(player, bow.slot());
         }
-        double lead = Math.clamp(dist / 2.85, 2.0, 14.0) * 0.65;
+        double lead = Math.clamp(dist / 2.85, 2.0, 12.0) * 0.55;
         double px = estX + flyVx * lead;
-        double py = estY + flyVy * lead;
+        double py = estY + flyVy * Math.min(lead, 2.5);
         double pz = estZ + flyVz * lead;
         var arc = ballisticAim(player, px, py, pz);
         if (arc == null) {
