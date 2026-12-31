@@ -3,62 +3,74 @@ package dev.heurimc.core;
 import java.util.HashMap;
 import java.util.Map;
 
-final class Workbench {
-    static final String TABLE = "minecraft:crafting_table";
+final class Station {
+    private final String block;
     private final Map<Pos, Integer> avoid = new HashMap<>();
     private Pos base;
-    private Pos table;
+    private Pos station;
     private int acquired;
     private int waitUntil;
     private int nextLook;
     private int packing;
     private int opening;
     private int wallSide;
+    private int lastSeen;
+
+    Station(String block) {
+        this.block = block;
+    }
 
     boolean known() {
-        return table != null;
+        return station != null;
     }
 
     Controls pack(Observation player) {
-        if (player.count(TABLE) > 0) {
-            table = null;
+        if (player.count(block) > 0) {
+            station = null;
             base = null;
             packing = 0;
             return null;
         }
+        if (++packing > 180) {
+            station = null;
+            packing = 0;
+            return null;
+        }
         for (var entity : player.view().entities()) {
-            if (TABLE.equals(entity.item())) {
+            if (block.equals(entity.item())) {
                 return Pos.aim(player, entity.hitX(), entity.hitY(), entity.hitZ())
                         .move(Math.hypot(entity.hitX() - player.x(), entity.hitZ() - player.z()) > 0.35,
                                 Explore.jump(player));
             }
         }
         observe(player);
-        if (++packing > 180) {
-            table = null;
-            packing = 0;
-            return null;
-        }
-        if (table == null) {
+        if (station == null) {
             return packing < 9 ? scan(player) : null;
         }
         var hit = player.view().crosshair();
-        if (table.matches(hit) && hit.block().equals(TABLE)) {
-            return player.still().move(table.distance(player) > 1.5, player.inWater()).mine();
+        if (station.matches(hit) && hit.block().equals(block)) {
+            var action = Mining.breakBlock(player);
+            if (action.attack()) {
+                return action.move(station.distance(player) > 1.5, player.inWater());
+            }
+            return action;
         }
-        var aim = table.aim(player);
+        var aim = station.aim(player);
         if (Mining.aligned(player, aim) && hit != null && hit.block().endsWith("_leaves")) {
             return player.still().mine();
         }
-        return aim.move(table.distance(player) > 0.45, Explore.jump(player));
+        return aim.move(station.distance(player) > 0.45, Explore.jump(player));
     }
 
     Controls underground(Observation player) {
         observe(player);
-        if (table != null || player.tick() < waitUntil) {
+        if (station != null && player.tick() - lastSeen > 20 && station.distance(player) > 4) {
+            station = null;
+        }
+        if (station != null || player.tick() < waitUntil) {
             return open(player);
         }
-        var item = player.find(TABLE::equals);
+        var item = player.find(block::equals);
         if (item == null) {
             return scan(player);
         }
@@ -77,11 +89,19 @@ final class Workbench {
             default -> 0;
         };
         Pos cavity = Pos.feet(player).offset(dx, 1, dz);
+        if (Math.abs(player.x() - cavity.x() - 0.5) < 0.81 && Math.abs(player.z() - cavity.z() - 0.5) < 0.81) {
+            wallSide = (wallSide + 1) % 4;
+            return player.still();
+        }
         var aim = Pos.aim(player, player.x() + dx, player.eyeY(), player.z() + dz);
         if (!Mining.aligned(player, aim)) {
             return aim;
         }
         var hit = player.view().crosshair();
+        if (hit != null && (hit.block().equals("minecraft:furnace") || hit.block().equals("minecraft:crafting_table"))) {
+            wallSide = (wallSide + 1) % 4;
+            return player.still();
+        }
         if (cavity.matches(hit) && !Mining.liquid(hit.block())) {
             return Mining.breakBlock(player);
         }
@@ -91,7 +111,7 @@ final class Workbench {
             }
             acquired = player.tick();
             waitUntil = player.tick() + 5;
-            table = cavity;
+            station = cavity;
             return aim.interact();
         }
         wallSide = (wallSide + 1) % 4;
@@ -103,8 +123,9 @@ final class Workbench {
 
     private void observe(Observation player) {
         for (var face : player.view().blocks()) {
-            if (face.block().equals(TABLE) && Pos.of(face).distance(player) < 4.2) {
-                table = Pos.of(face);
+            if (face.block().equals(block) && Pos.of(face).distance(player) < 4.2) {
+                lastSeen = player.tick();
+                station = Pos.of(face);
                 break;
             }
         }
@@ -116,9 +137,9 @@ final class Workbench {
         }
         observe(player);
         var cross = player.view().crosshair();
-        if (table != null) {
-            var aim = table.aim(player);
-            if (table.matches(cross) && cross.block().equals(TABLE)) {
+        if (station != null) {
+            var aim = station.aim(player);
+            if (station.matches(cross) && cross.block().equals(block)) {
                 waitUntil = player.tick() + 6;
                 return player.still().interact();
             }
@@ -130,12 +151,13 @@ final class Workbench {
                 if (base != null) {
                     avoid.put(base, player.tick() + 120);
                 }
-                table = null;
+                station = null;
                 base = null;
+                wallSide = (wallSide + 1) % 4;
             }
             return aim;
         }
-        var item = player.find(TABLE::equals);
+        var item = player.find(block::equals);
         if (item == null) {
             return scan(player);
         }
@@ -154,7 +176,7 @@ final class Workbench {
             avoid.put(base, player.tick() + 120);
             base = null;
         } else if (base.matches(cross) && cross.face().equals("up") && Mining.aligned(player, aim)) {
-            table = new Pos(base.x(), base.y() + 1, base.z());
+            station = new Pos(base.x(), base.y() + 1, base.z());
             waitUntil = player.tick() + 5;
             return player.still().interact();
         }

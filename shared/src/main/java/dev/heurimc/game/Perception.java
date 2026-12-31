@@ -5,6 +5,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractCraftingMenu;
 import net.minecraft.world.inventory.CraftingMenu;
+import net.minecraft.world.inventory.FurnaceMenu;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
@@ -30,22 +31,29 @@ public final class Perception {
         var menu = player.containerMenu;
         var items = new ArrayList<Observation.Stack>();
         String kind = "other";
+        boolean lit = false;
+        int end = -1;
         if (menu instanceof AbstractCraftingMenu craft) {
             kind = craft instanceof CraftingMenu ? "crafting_table" : "inventory";
-            int end = craft.getGridWidth() * craft.getGridHeight();
-            for (int slot = 0; slot <= end; slot++) {
-                var item = menu.getSlot(slot).getItem();
-                if (!item.isEmpty()) {
-                    items.add(stack(slot, item));
-                }
+            end = craft.getGridWidth() * craft.getGridHeight();
+        } else if (menu instanceof FurnaceMenu furnace) {
+            kind = "furnace";
+            lit = furnace.isLit();
+            end = 2;
+        }
+        for (int slot = 0; slot <= end; slot++) {
+            var item = menu.getSlot(slot).getItem();
+            if (!item.isEmpty()) {
+                items.add(stack(slot, item));
             }
         }
         var cursor = menu.getCarried();
-        return new Observation.Menu(kind, items, cursor.isEmpty() ? null : stack(-1, cursor));
+        return new Observation.Menu(kind, items, cursor.isEmpty() ? null : stack(-1, cursor), lit);
     }
 
     private static Observation.Stack stack(int slot, ItemStack stack) {
         String item = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
-        return new Observation.Stack(slot, item, stack.getCount());
+        int durability = stack.isDamageableItem() ? stack.getMaxDamage() - stack.getDamageValue() : 0;
+        return new Observation.Stack(slot, item, stack.getCount(), durability);
     }
 }

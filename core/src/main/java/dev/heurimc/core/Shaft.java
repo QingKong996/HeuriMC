@@ -3,18 +3,27 @@ package dev.heurimc.core;
 final class Shaft {
     private int border;
     private int row;
-    private int floor;
+    private boolean alongZ;
     private boolean aligned;
     private boolean checked;
+    private int floor;
     private int adjusting;
-    private int relocate;
-    private float bearing;
+    private int missed;
+    private int blocked;
+
+    void reset() {
+        aligned = false;
+        checked = false;
+        adjusting = 0;
+        missed = 0;
+    }
+
+    void follow(int heading) {
+        reset();
+        alongZ = heading % 180 == 0;
+    }
 
     Controls descend(Observation player) {
-        if (relocate > 0) {
-            relocate--;
-            return Controls.look(bearing, 40).move(true, Explore.jump(player));
-        }
         if (player.inWater()) {
             return Controls.look(player.yaw(), -10).move(true, true);
         }
@@ -22,46 +31,59 @@ final class Shaft {
             return player.still();
         }
         if (!aligned) {
-            border = (int) Math.round(player.x());
-            row = (int) Math.floor(player.z());
+            border = (int) Math.round(alongZ ? player.z() : player.x());
+            row = (int) Math.floor(alongZ ? player.x() : player.z());
             aligned = true;
-            checked = false;
         }
-        if (Math.abs(player.x() - border) > 0.21 || Math.abs(player.z() - row - 0.5) > 0.25) {
-            if (++adjusting > 18) {
-                return relocate(player);
+        double centerX = alongZ ? row + 0.5 : border;
+        double centerZ = alongZ ? border : row + 0.5;
+        if (Math.abs(player.x() - centerX) > 0.2 || Math.abs(player.z() - centerZ) > 0.2) {
+            if (++adjusting > 15) {
+                return reposition(player);
             }
-            return Pos.aim(player, border, player.y() - 1, row + 0.5).move(true, false);
+            return Pos.aim(player, centerX, player.y() - 1, centerZ).move(true, false);
         }
         adjusting = 0;
         int level = Pos.feet(player).y() - 1;
         if (floor != level) {
             floor = level;
             checked = false;
+            blocked = 0;
         }
         int column = checked ? border : border - 1;
-        var aim = Pos.aim(player, column + 0.5, floor + 1, row + 0.5);
+        Pos target = alongZ ? new Pos(row, floor, column) : new Pos(column, floor, row);
+        var aim = target.aim(player);
         if (!Mining.aligned(player, aim)) {
             return aim;
         }
         var hit = player.view().crosshair();
-        if (hit == null || Mining.liquid(hit.block()) || hit.block().equals("minecraft:bedrock")) {
-            return relocate(player);
+        if (hit == null && ++missed < 12) {
+            return player.still();
         }
-        if (hit.y() == floor - 1 && !checked && hit.face().equals("up")) {
+        missed = 0;
+        if (hit == null || Mining.liquid(hit.block()) || hit.block().equals("minecraft:bedrock")) {
+            return reposition(player);
+        }
+        if (!checked && target.offset(0, -1, 0).matches(hit) && hit.face().equals("up")) {
             checked = true;
             return player.still();
         }
-        if (hit.y() < floor || hit.x() != column || hit.z() != row) {
-            return relocate(player);
+        if (!target.matches(hit) && (hit.y() < floor || hit.x() != target.x() || hit.z() != target.z())) {
+            return reposition(player);
         }
         return Mining.breakBlock(player);
     }
 
-    private Controls relocate(Observation player) {
-        aligned = false;
-        bearing = (player.yaw() + 120) % 360;
-        relocate = 8;
-        return Controls.look(bearing, 40);
+    private Controls reposition(Observation player) {
+        reset();
+        alongZ = !alongZ;
+        blocked++;
+        if (blocked % 2 == 0) {
+            double axis = alongZ ? player.z() : player.x();
+            border = (int) Math.floor(axis) + (axis - Math.floor(axis) > 0.5 ? 0 : 1);
+            row = (int) Math.floor(alongZ ? player.x() : player.z());
+            aligned = true;
+        }
+        return player.still();
     }
 }

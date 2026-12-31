@@ -23,7 +23,8 @@ final class Mining {
                 case "minecraft:wooden_pickaxe" -> 1;
                 default -> 0;
             };
-            if (stack.slot() < 36 && value > rank) {
+            if (stack.slot() < 36 && (value > rank || value == rank && best != null
+                    && stack.durability() > best.durability())) {
                 best = stack;
                 rank = value;
             }

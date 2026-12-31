@@ -9,7 +9,9 @@ final class Crafting {
         TABLE("crafting_table", "PP", "PP"),
         STICKS("stick", "P", "P"),
         WOOD_PICK("wooden_pickaxe", "PPP", " S ", " S "),
-        STONE_PICK("stone_pickaxe", "CCC", " S ", " S ");
+        STONE_PICK("stone_pickaxe", "CCC", " S ", " S "),
+        FURNACE("furnace", "CCC", "C C", "CCC"),
+        IRON_PICK("iron_pickaxe", "III", " S ", " S ");
 
         private final String output;
         private final String[] pattern;
@@ -54,6 +56,7 @@ final class Crafting {
             case 'P' -> planks(item);
             case 'S' -> item.equals("minecraft:stick");
             case 'C' -> cobble(item);
+            case 'I' -> item.equals("minecraft:iron_ingot");
             default -> false;
         };
     }

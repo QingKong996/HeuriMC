@@ -46,9 +46,9 @@ public record Observation(
         return Controls.look(yaw, pitch);
     }
 
-    public record Stack(int slot, String item, int count) {}
+    public record Stack(int slot, String item, int count, int durability) {}
 
-    public record Menu(String kind, List<Stack> contents, Stack cursor) {
+    public record Menu(String kind, List<Stack> contents, Stack cursor, boolean lit) {
         public Menu {
             contents = List.copyOf(contents);
         }
@@ -66,6 +66,7 @@ public record Observation(
             int first = switch (kind) {
                 case "inventory" -> 9;
                 case "crafting_table" -> 10;
+                case "furnace" -> 3;
                 default -> throw new IllegalStateException("Unsupported menu: " + kind);
             };
             return first + (slot < 9 ? slot + 27 : slot - 9);
