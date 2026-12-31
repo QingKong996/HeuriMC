@@ -3,6 +3,7 @@ package dev.heurimc.simulation;
 import carpet.patches.EntityPlayerMPFake;
 import com.google.gson.Gson;
 import dev.heurimc.core.Observation.View;
+import dev.heurimc.game.Vision;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;

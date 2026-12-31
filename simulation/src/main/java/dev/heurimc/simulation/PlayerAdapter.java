@@ -7,19 +7,18 @@ import carpet.helpers.EntityPlayerActionPack.ActionType;
 import carpet.patches.EntityPlayerMPFake;
 import dev.heurimc.core.Controls;
 import dev.heurimc.core.Observation;
+import dev.heurimc.game.Perception;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.material.FogType;
-
-import java.util.ArrayList;
 
 final class PlayerAdapter {
     private final EntityPlayerMPFake player;
     private final EntityPlayerActionPack actions;
     private final Simulation.Settings settings;
     private float fovScale = 1;
+    private boolean attacking;
 
     PlayerAdapter(EntityPlayerMPFake player, Simulation.Settings settings) {
         this.player = player;
@@ -28,20 +27,7 @@ final class PlayerAdapter {
     }
 
     Observation observe(int tick) {
-        var inventory = player.getInventory();
-        var items = new ArrayList<Observation.Stack>();
-        for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
-            var stack = inventory.getItem(slot);
-            if (!stack.isEmpty()) {
-                String item = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
-                items.add(new Observation.Stack(slot, item, stack.getCount()));
-            }
-        }
-        return new Observation(tick, player.level().dimension().identifier().toString(),
-                player.getX(), player.getY(), player.getZ(), player.getYRot(), player.getXRot(),
-                player.onGround(), player.isInWater(), player.horizontalCollision,
-                player.getHealth(), player.getFoodData().getFoodLevel(), player.getAirSupply(),
-                inventory.getSelectedSlot(), items, Vision.capture(player, verticalFov(), settings.aspectRatio()));
+        return Perception.observe(player, tick, verticalFov(), settings.aspectRatio());
     }
 
     private float verticalFov() {
@@ -69,6 +55,10 @@ final class PlayerAdapter {
     void apply(Controls controls) {
         actions.look(controls.yaw(), controls.pitch());
         actions.setForward(controls.forward() ? 1.0F : 0.0F);
+        if (attacking != controls.attack()) {
+            attacking = controls.attack();
+            actions.start(ActionType.ATTACK, attacking ? Action.continuous() : null);
+        }
         if (controls.jump()) {
             actions.start(ActionType.JUMP, Action.once());
         }

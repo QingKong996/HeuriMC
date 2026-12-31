@@ -1,4 +1,4 @@
-package dev.heurimc.simulation;
+package dev.heurimc.game;
 
 import dev.heurimc.core.Observation.BlockFace;
 import dev.heurimc.core.Observation.SeenEntity;
@@ -22,12 +22,12 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.function.Predicate;
 
-final class Vision {
+public final class Vision {
     private static final int COLUMNS = 33;
     private static final int ROWS = 19;
     private static final double RANGE = 24;
 
-    static View capture(Player player, double verticalFov, double aspectRatio) {
+    public static View capture(Player player, double verticalFov, double aspectRatio) {
         double halfHeight = Math.tan(Math.toRadians(verticalFov / 2));
         double halfWidth = halfHeight * aspectRatio;
         double horizontalFov = 2 * Math.toDegrees(Math.atan(halfWidth));
@@ -58,7 +58,9 @@ final class Vision {
                     entities.computeIfAbsent(hit.getEntity(), entity -> {
                         var point = hit.getLocation();
                         String id = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString();
-                        return new SeenEntity(id, point.x, point.y, point.z);
+                        String item = entity instanceof ItemEntity drop
+                                ? BuiltInRegistries.ITEM.getKey(drop.getItem().getItem()).toString() : null;
+                        return new SeenEntity(id, point.x, point.y, point.z, item);
                     });
                     continue;
                 }

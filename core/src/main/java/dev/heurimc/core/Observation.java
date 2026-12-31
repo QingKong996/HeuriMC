@@ -5,7 +5,7 @@ import java.util.List;
 public record Observation(
         int tick,
         String dimension,
-        double x, double y, double z,
+        double x, double y, double z, double eyeY,
         float yaw, float pitch,
         boolean onGround, boolean inWater, boolean horizontalCollision,
         float health, int food, int air,
@@ -29,5 +29,5 @@ public record Observation(
 
     public record BlockFace(int x, int y, int z, String block, String face) {}
 
-    public record SeenEntity(String type, double hitX, double hitY, double hitZ) {}
+    public record SeenEntity(String type, double hitX, double hitY, double hitZ, String item) {}
 }

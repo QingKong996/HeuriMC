@@ -11,6 +11,6 @@ final class MovementProbe implements Policy {
         boolean turn = phase >= 70;
         boolean jump = view.inWater() || (view.onGround() && (view.horizontalCollision() || phase == 15));
         float yaw = turn ? view.yaw() + 9.0F : view.yaw();
-        return new Controls(yaw, 35.0F, !turn, jump);
+        return Controls.look(yaw, 35.0F).move(!turn, jump);
     }
 }

@@ -1,5 +1,6 @@
 package dev.heurimc.simulation;
 
+import dev.heurimc.core.SurvivalPolicy;
 import net.fabricmc.loader.impl.game.minecraft.Hooks;
 import net.minecraft.SharedConstants;
 import net.minecraft.commands.Commands;
@@ -37,7 +38,8 @@ public final class Simulation implements Runnable {
         var settings = new Settings(Integer.getInteger("heurimc.ticks"), System.getProperty("heurimc.mode"),
                 Integer.getInteger("heurimc.fov"), Integer.getInteger("heurimc.width"), Integer.getInteger("heurimc.height"));
         try (var storage = LevelStorageSource.createDefault(Path.of(".")).validateAndCreateAccess("world");
-             var episode = new Episode(settings, new MovementProbe())) {
+             var episode = new Episode(settings, Boolean.getBoolean("heurimc.probe")
+                     ? new MovementProbe() : new SurvivalPolicy())) {
             var packs = ServerPacksSource.createPackRepository(storage);
             WorldStem world = loadWorld(storage, packs);
             var server = MinecraftServer.spin(thread -> new SimulationServer(thread, storage, packs, world, episode));

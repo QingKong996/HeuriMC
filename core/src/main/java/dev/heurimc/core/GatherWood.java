@@ -1,0 +1,115 @@
+package dev.heurimc.core;
+
+import java.util.HashMap;
+import java.util.Map;
+
+final class GatherWood {
+    private final Explore explore = new Explore();
+    private final Map<Pos, Integer> avoid = new HashMap<>();
+    private Pos target;
+    private int deadline;
+    private int mining;
+    private int pickupUntil;
+    private int stuck;
+    private int initialLogs;
+
+    static boolean log(String item) {
+        return item.endsWith("_log") || item.equals("minecraft:mangrove_wood");
+    }
+
+    static int logs(Observation player) {
+        int count = 0;
+        for (var stack : player.inventory()) {
+            if (log(stack.item())) {
+                count += stack.count();
+            }
+        }
+        return count;
+    }
+
+    Controls step(Observation player) {
+        if (target != null && (player.tick() >= deadline || logs(player) > initialLogs)) {
+            forget(player);
+        }
+        for (var entity : player.view().entities()) {
+            if (entity.item() != null && log(entity.item())) {
+                var look = Pos.aim(player, entity.hitX(), entity.hitY(), entity.hitZ());
+                if (!Explore.unsafe(player, look.yaw())) {
+                    return look.move(Math.hypot(entity.hitX() - player.x(), entity.hitZ() - player.z()) > 0.45,
+                            Explore.jump(player));
+                }
+            }
+        }
+        if (target == null) {
+            find(player);
+        }
+        if (target == null) {
+            return explore.step(player);
+        }
+        double distance = target.distance(player);
+        var cross = player.view().crosshair();
+        var aim = target.aim(player);
+        if (target.matches(cross) && log(cross.block())) {
+            mining++;
+            return aim.move(distance > 1.65, player.inWater()).mine();
+        }
+        if (mining >= 45 && pickupUntil == 0) {
+            pickupUntil = player.tick() + 40;
+        }
+        if (pickupUntil > 0) {
+            if (player.tick() < pickupUntil) {
+                return aim.move(distance > 0.42, Explore.jump(player));
+            }
+            forget(player);
+            return explore.step(player);
+        }
+        stuck = player.horizontalCollision() ? stuck + 1 : 0;
+        if (Explore.unsafe(player, aim.yaw()) || stuck > 75) {
+            forget(player);
+            return explore.step(player);
+        }
+        if (cross != null && Math.abs(aim.pitch() - player.pitch()) < 5
+                && Math.cos(Math.toRadians(aim.yaw() - player.yaw())) > 0.99) {
+            if (log(cross.block())) {
+                target = Pos.of(cross);
+                mining = 0;
+                return target.aim(player);
+            }
+            if (cross.block().endsWith("_leaves") || cross.block().endsWith("_grass")
+                    || cross.block().equals("minecraft:vine") || cross.block().equals("minecraft:fern")) {
+                return aim.move(distance > 1.7, player.inWater()).mine();
+            }
+        }
+        return aim.move(distance > 0.9, Explore.jump(player));
+    }
+
+    private void find(Observation player) {
+        avoid.values().removeIf(until -> until <= player.tick());
+        double best = Double.POSITIVE_INFINITY;
+        for (var face : player.view().blocks()) {
+            if (!log(face.block())) {
+                continue;
+            }
+            Pos pos = Pos.of(face);
+            double height = Math.abs(pos.y() + 0.5 - player.eyeY());
+            double distance = pos.distance(player);
+            double cost = distance + height * 1.25;
+            if (cost < best && !avoid.containsKey(pos) && height < 4 + distance * 0.6) {
+                best = cost;
+                target = pos;
+            }
+        }
+        if (target != null) {
+            initialLogs = logs(player);
+            deadline = player.tick() + 235 + (int) (target.distance(player) * 9);
+        }
+    }
+
+    private void forget(Observation player) {
+        avoid.put(target, player.tick() + 240);
+        target = null;
+        mining = 0;
+        pickupUntil = 0;
+        stuck = 0;
+    }
+}
