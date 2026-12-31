@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "heurimc_vision_test",
+  "version": "1",
+  "environment": "server",
+  "entrypoints": {
+    "main": ["dev.heurimc.simulation.VisionTest"]
+  }
+}

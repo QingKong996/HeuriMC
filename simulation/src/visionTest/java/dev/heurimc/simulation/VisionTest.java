@@ -1,0 +1,162 @@
+package dev.heurimc.simulation;
+
+import carpet.patches.EntityPlayerMPFake;
+import com.google.gson.Gson;
+import dev.heurimc.core.Observation.View;
+import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.SharedConstants;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+public final class VisionTest implements ModInitializer {
+    private static final Logger LOG = LoggerFactory.getLogger(VisionTest.class);
+    private static final double WIDE = 16.0 / 9;
+    private final List<String> passed = new ArrayList<>();
+    private EntityPlayerMPFake player;
+    private BlockPos origin;
+
+    @Override
+    public void onInitialize() {
+        ServerLifecycleEvents.SERVER_STARTED.register(server -> {
+            player = (EntityPlayerMPFake) server.getPlayerList().getPlayers().getFirst();
+            var spawn = player.position();
+            float yaw = player.getYRot();
+            float pitch = player.getXRot();
+            origin = new BlockPos(player.getBlockX(), player.level().getMaxY() - 16, player.getBlockZ());
+            put(0, -2, 0, Blocks.STONE);
+            player.snapTo(origin.getX() + 0.5, origin.getY() - 1, origin.getZ() + 0.5, 0, 0);
+            projection();
+            occlusion();
+            camera();
+            player.setSprinting(false);
+            player.snapTo(spawn, yaw, pitch);
+            publish();
+        });
+        ServerTickEvents.END_SERVER_TICK.register(server -> {
+            if (server.getTickCount() == 40) {
+                player.hurtServer(player.level(), player.damageSources().fellOutOfWorld(), 1000);
+            }
+        });
+    }
+
+    private void projection() {
+        put(0, 0, 6, Blocks.GOLD_BLOCK);
+        put(0, 0, -3, Blocks.EMERALD_BLOCK);
+        put(6, 0, 6, Blocks.DIAMOND_BLOCK);
+        put(0, 6, 6, Blocks.IRON_BLOCK);
+        var front = Vision.capture(player, 70, WIDE);
+        check("Front target visible", sees(front, 0, 0, 6));
+        check("Rear target hidden", !sees(front, 0, 0, -3));
+        check("Distant target outside reach", front.crosshair() == null);
+        check("Horizontal FOV at 16:9", Math.abs(front.horizontalFov() - 102.44786) < 0.001);
+        check("Wide frame includes side target", sees(front, 6, 0, 6));
+        check("Square frame excludes side target", !sees(Vision.capture(player, 70, 1), 6, 0, 6));
+        check("Narrow FOV excludes side target", !sees(Vision.capture(player, 30, WIDE), 6, 0, 6));
+        check("Upper target outside 70 degrees", !sees(front, 0, 6, 6));
+        check("Upper target within 110 degrees", sees(Vision.capture(player, 110, WIDE), 0, 6, 6));
+        player.setXRot(-45);
+        check("Pitch reveals upper target", sees(Vision.capture(player, 30, WIDE), 0, 6, 6));
+        player.setXRot(0);
+        player.setYRot(180);
+        var rear = Vision.capture(player, 70, WIDE);
+        check("Turning reveals rear target", sees(rear, 0, 0, -3) && !sees(rear, 0, 0, 6));
+        check("Crosshair reports reachable face", rear.crosshair() != null
+                && rear.crosshair().block().equals("minecraft:emerald_block")
+                && rear.crosshair().face().equals("south"));
+        player.setYRot(0);
+    }
+
+    private void occlusion() {
+        var stand = new ArmorStand(player.level(), player.getX(), player.getY(), player.getZ() + 5);
+        if (!player.level().addFreshEntity(stand)) {
+            throw new IllegalStateException("Could not create test target");
+        }
+        check("Unobstructed entity visible", seesStand(Vision.capture(player, 70, WIDE)));
+        wall(Blocks.STONE);
+        var blocked = Vision.capture(player, 70, WIDE);
+        check("Wall hides block", !sees(blocked, 0, 0, 6));
+        check("Wall hides entity", !seesStand(blocked));
+        check("Wall is first hit", blocked.crosshair() != null
+                && blocked.crosshair().block().equals("minecraft:stone")
+                && blocked.crosshair().face().equals("north"));
+        wall(Blocks.AIR);
+        check("Removing wall reveals entity", seesStand(Vision.capture(player, 70, WIDE)));
+        stand.setInvisible(true);
+        var clear = Vision.capture(player, 70, WIDE);
+        check("Invisible entity hidden", !seesStand(clear));
+        check("Removing wall reveals block", sees(clear, 0, 0, 6));
+        stand.discard();
+        put(0, 0, 6, Blocks.AIR);
+        put(0, 0, 25, Blocks.GOLD_BLOCK);
+        check("Targets beyond 24 blocks hidden", !sees(Vision.capture(player, 70, WIDE), 0, 0, 25));
+    }
+
+    private void camera() {
+        var adapter = new PlayerAdapter(player, new Simulation.Settings(1, "sprint", 70, 1920, 1080));
+        check("Base camera FOV", Math.abs(adapter.observe(0).view().verticalFov() - 70) < 0.001);
+        put(0, 0, 0, Blocks.WATER);
+        check("Submerged camera FOV", Math.abs(adapter.observe(1).view().verticalFov() - 60) < 0.001);
+        put(0, 0, 0, Blocks.AIR);
+        player.setSprinting(true);
+        double sprint = adapter.observe(2).view().verticalFov();
+        check("Sprint smoothly widens FOV", sprint > 70 && adapter.observe(3).view().verticalFov() > sprint);
+    }
+
+    private void wall(Block material) {
+        for (int x = -1; x <= 1; x++) {
+            for (int y = -1; y <= 1; y++) {
+                put(x, y, 3, material);
+            }
+        }
+    }
+
+    private void put(int x, int y, int z, Block block) {
+        player.level().setBlock(origin.offset(x, y, z), block.defaultBlockState(), Block.UPDATE_NONE);
+    }
+
+    private boolean sees(View view, int x, int y, int z) {
+        var pos = origin.offset(x, y, z);
+        return view.blocks().stream().anyMatch(face ->
+                face.x() == pos.getX() && face.y() == pos.getY() && face.z() == pos.getZ());
+    }
+
+    private static boolean seesStand(View view) {
+        return view.entities().stream().anyMatch(entity -> entity.type().equals("minecraft:armor_stand"));
+    }
+
+    private void check(String name, boolean condition) {
+        if (!condition) {
+            throw new AssertionError(name);
+        }
+        passed.add(name);
+    }
+
+    private void publish() {
+        var version = FabricLoader.getInstance().getModContainer("heurimc_simulation").orElseThrow()
+                .getMetadata().getVersion().getFriendlyString();
+        var report = Map.of("version", version, "minecraft", SharedConstants.getCurrentVersion().name(),
+                "checks", passed);
+        try {
+            Files.writeString(Path.of("vision.json"), new Gson().toJson(report), StandardOpenOption.CREATE_NEW);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        LOG.info("Passed {} vision checks", passed.size());
+    }
+}

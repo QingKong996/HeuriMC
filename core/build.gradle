@@ -1,0 +1,13 @@
+plugins {
+    id 'java-library'
+}
+
+base.archivesName = 'heurimc-core'
+
+jar {
+    from rootProject.file('LICENSE')
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 25
+}

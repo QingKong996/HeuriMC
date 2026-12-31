@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "heurimc_simulation",
+  "name": "HeuriMC Simulation",
+  "version": "${version}",
+  "license": "MIT",
+  "environment": "server",
+  "entrypoints": {
+    "heurimc:simulation": ["dev.heurimc.simulation.Simulation"]
+  },
+  "mixins": ["heurimc.simulation.mixins.json"],
+  "depends": {
+    "minecraft": "26.4.1",
+    "java": ">=25",
+    "fabricloader": ">=0.20.1",
+    "carpet": "26.4.1"
+  }
+}

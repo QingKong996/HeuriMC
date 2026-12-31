@@ -1,0 +1,225 @@
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.time.Duration
+import java.time.Instant
+import javax.inject.Inject
+
+plugins {
+    id 'net.fabricmc.fabric-loom' version '1.19.7'
+}
+
+base.archivesName = 'heurimc-simulation'
+
+loom {
+    serverOnlyMinecraftJar()
+}
+
+sourceSets {
+    visionTest {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.runtimeClasspath
+    }
+}
+
+repositories {
+    exclusiveContent {
+        forRepository {
+            maven { url = 'https://api.modrinth.com/maven' }
+        }
+        filter { includeGroup 'maven.modrinth' }
+    }
+}
+
+dependencies {
+    minecraft 'com.mojang:minecraft:26.4.1'
+    implementation 'net.fabricmc:fabric-loader:0.20.1'
+    implementation 'maven.modrinth:carpet:26.4.1'
+    implementation project(':core')
+    visionTestImplementation fabricApi.module('fabric-lifecycle-events-v1', '0.170.1+26.4.1')
+}
+
+processResources {
+    inputs.property('version', project.version)
+    filesMatching('fabric.mod.json') {
+        expand(version: project.version)
+    }
+}
+
+jar {
+    from rootProject.file('LICENSE')
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 25
+    options.compilerArgs.add('-Xlint:deprecation')
+}
+
+tasks.register('verifyVision', JavaExec) {
+    group = 'verification'
+    description = 'Check the observation boundary in an isolated Minecraft world.'
+    classpath = sourceSets.visionTest.runtimeClasspath
+    mainClass = 'dev.heurimc.launch.Launcher'
+    maxHeapSize = '2G'
+    systemProperty 'fabric.development', 'true'
+    systemProperty 'java.awt.headless', 'true'
+    timeout.set(Duration.ofMinutes(3))
+    systemProperty 'heurimc.ticks', 60
+    systemProperty 'heurimc.mode', 'sprint'
+    systemProperty 'heurimc.fov', 70
+    systemProperty 'heurimc.width', 1920
+    systemProperty 'heurimc.height', 1080
+    def report = layout.buildDirectory.file('reports/vision.json')
+    outputs.file(report)
+    doFirst {
+        Files.deleteIfExists(report.get().asFile.toPath())
+        workingDir = Files.createTempDirectory(temporaryDir.toPath(), 'world-').toFile()
+    }
+    doLast {
+        File result = new File(workingDir, 'vision.json')
+        if (!result.isFile() || !new File(workingDir, 'summary.json').isFile()) {
+            throw new GradleException('Vision checks did not complete')
+        }
+        def outcome = new JsonSlurper().parse(new File(workingDir, 'summary.json'))
+        if (outcome.status != 'died' || outcome.ticks != 40) {
+            throw new GradleException('A fatal hit must stop the episode on the same tick')
+        }
+        def destination = report.get().asFile.toPath()
+        Files.createDirectories(destination.parent)
+        Files.move(result.toPath(), destination, StandardCopyOption.REPLACE_EXISTING)
+    }
+}
+
+check.dependsOn verifyVision
+
+interface EpisodeParameters extends WorkParameters {
+    ConfigurableFileCollection getRuntime()
+    DirectoryProperty getOutput()
+    MapProperty<String, String> getSettings()
+}
+
+abstract class RunEpisode implements WorkAction<EpisodeParameters> {
+    @Inject abstract ExecOperations getExecOperations()
+
+    void execute() {
+        File folder = parameters.output.get().asFile
+        def settings = parameters.settings.get()
+        long start = System.nanoTime()
+        try {
+            execOperations.javaexec {
+                workingDir folder
+                mainClass = 'dev.heurimc.launch.Launcher'
+                classpath = parameters.runtime
+                maxHeapSize = '2G'
+                systemProperty 'fabric.development', 'true'
+                systemProperty 'java.awt.headless', 'true'
+                settings.each { key, value -> systemProperty "heurimc.${key}", value }
+            }
+        } catch (Exception failure) {
+            Logging.getLogger(RunEpisode).error("Episode failed in ${folder}", failure)
+            return
+        }
+        if (new File(folder, 'summary.json').isFile()) {
+            def timing = [wallSeconds: (System.nanoTime() - start) / 1e9]
+            new File(folder, 'timing.json').setText(JsonOutput.toJson(timing), 'UTF-8')
+        }
+    }
+}
+
+abstract class Simulate extends DefaultTask {
+    @Inject abstract WorkerExecutor getWorkerExecutor()
+    @Inject abstract FileSystemOperations getFileOperations()
+    @Classpath abstract ConfigurableFileCollection getRuntime()
+    @Internal abstract DirectoryProperty getRunsDirectory()
+    @Internal abstract DirectoryProperty getSnapshot()
+    @Input abstract Property<Integer> getTicks()
+    @Input abstract Property<String> getMode()
+    @Input abstract Property<Integer> getEpisodes()
+    @Input abstract Property<Integer> getWorkers()
+    @Input abstract Property<Integer> getFov()
+    @Input abstract Property<Integer> getWidth()
+    @Input abstract Property<Integer> getHeight()
+    @Input abstract Property<String> getReleaseVersion()
+
+    @TaskAction
+    void simulate() {
+        if (ticks.get() < 1 || episodes.get() < 1 || workers.get() < 1) {
+            throw new GradleException('ticks, episodes and workers must be positive integers')
+        }
+        if (!(mode.get() in ['sprint', 'realtime'])) {
+            throw new GradleException('mode must be sprint or realtime')
+        }
+        if (!(fov.get() in 30..110) || width.get() < 1 || height.get() < 1) {
+            throw new GradleException('fov must be 30–110 degrees and width and height must be positive')
+        }
+        File source = snapshot.asFile.orNull
+        if (source && (!new File(source, 'summary.json').isFile() || !new File(source, 'world/level.dat').isFile())) {
+            throw new GradleException('snapshot must point to a completed episode directory')
+        }
+        if (source && new JsonSlurper().parse(new File(source, 'summary.json')).status != 'tick_limit') {
+            throw new GradleException('snapshot must contain a living player')
+        }
+        def settings = [ticks: ticks.get(), mode: mode.get(), fov: fov.get(),
+                        width: width.get(), height: height.get()]
+        def metadata = [version: releaseVersion.get(), startedAt: Instant.now().toString(),
+                        episodes: episodes.get(), workers: workers.get(),
+                        snapshot: source ? source.parentFile.name + '/' + source.name : null]
+        File batch = new File(runsDirectory.get().asFile,
+                new Date().format('yyyyMMdd-HHmmss') + '-' + UUID.randomUUID().toString().take(8))
+        if (!batch.mkdirs()) {
+            throw new GradleException("Cannot create ${batch}")
+        }
+        new File(batch, 'batch.json').setText(JsonOutput.prettyPrint(JsonOutput.toJson(metadata + settings)), 'UTF-8')
+        logger.lifecycle("HeuriMC results: ${batch}")
+        long start = System.nanoTime()
+        def queue = workerExecutor.noIsolation()
+        for (int index = 1; index <= episodes.get(); index++) {
+            File episode = new File(batch, index.toString())
+            if (!episode.mkdirs()) {
+                throw new GradleException("Cannot create ${episode}")
+            }
+            if (source) {
+                fileOperations.copy {
+                    from new File(source, 'world')
+                    into new File(episode, 'world')
+                    exclude 'session.lock'
+                }
+            }
+            queue.submit(RunEpisode) { params ->
+                params.runtime.from(this.runtime)
+                params.output.set(episode)
+                params.settings.set(settings.collectEntries { key, value -> [key, value.toString()] })
+            }
+            if (index % workers.get() == 0) {
+                queue.await()
+            }
+        }
+        queue.await()
+        def failed = (1..episodes.get()).findAll { !new File(batch, "${it}/timing.json").isFile() }
+        def result = [wallSeconds: (System.nanoTime() - start) / 1e9, failed: failed]
+        new File(batch, 'finished.json').setText(JsonOutput.toJson(result), 'UTF-8')
+        if (failed) {
+            throw new GradleException("Failed episodes in ${batch}: ${failed}")
+        }
+    }
+}
+
+tasks.register('simulate', Simulate) {
+    group = 'HeuriMC'
+    description = 'Run local headless survival episodes on new worlds or copies of a completed episode.'
+    dependsOn classes
+    runtime.from(sourceSets.main.runtimeClasspath)
+    runsDirectory.set(rootProject.layout.projectDirectory.dir('runs'))
+    releaseVersion.set(project.version.toString())
+    if (providers.gradleProperty('snapshot').isPresent()) {
+        snapshot.set(rootProject.file(providers.gradleProperty('snapshot').get()))
+    }
+    ticks.set(providers.gradleProperty('ticks').map { it.toInteger() }.orElse(1200))
+    mode.set(providers.gradleProperty('mode').orElse('sprint'))
+    episodes.set(providers.gradleProperty('episodes').map { it.toInteger() }.orElse(1))
+    workers.set(providers.gradleProperty('workers').map { it.toInteger() }.orElse(1))
+    fov.set(providers.gradleProperty('fov').map { it.toInteger() }.orElse(70))
+    width.set(providers.gradleProperty('width').map { it.toInteger() }.orElse(1920))
+    height.set(providers.gradleProperty('height').map { it.toInteger() }.orElse(1080))
+}
