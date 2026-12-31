@@ -25,6 +25,7 @@ final class Nether {
     private int departed;
     private int stepUntil;
     private boolean returning;
+    private boolean climbing;
     private float exitYaw;
     private int turnAfter;
     private int clearAfter;
@@ -53,14 +54,16 @@ final class Nether {
         if (returning) {
             return;
         }
-        if (player.onGround() && (trail.isEmpty() || !near(player, trail.getLast(), 4))) {
-            for (int i = 0; i < trail.size(); i++) {
-                if (near(player, trail.get(i), 2)) {
-                    trail.subList(i + 1, trail.size()).clear();
-                    break;
+        if (player.onGround() && !player.inLava() && !player.inWater()) {
+            Pos here = Pos.feet(player);
+            if (here.distance(player) < 0.45 && (trail.isEmpty() || !here.equals(trail.getLast()))) {
+                int previous = trail.lastIndexOf(here);
+                if (previous >= 0) {
+                    trail.subList(previous + 1, trail.size()).clear();
+                } else {
+                    trail.add(here);
                 }
             }
-            trail.add(Pos.feet(player));
         }
         fortress.observe(player);
     }
@@ -83,7 +86,8 @@ final class Nether {
             departed = player.tick();
         }
         int eyes = player.count(EYE);
-        if (eyes + player.count(PEARL) >= EYES && eyes + player.count(POWDER) + 2 * player.count(ROD) >= EYES) {
+        boolean enoughRods = eyes + player.count(POWDER) + 2 * player.count(ROD) >= EYES;
+        if (eyes + player.count(PEARL) >= EYES && enoughRods) {
             if (eyes < EYES) {
                 return shop.craft(player, player.count(POWDER) > 0 ? Recipe.EYE : Recipe.BLAZE_POWDER);
             }
@@ -97,12 +101,12 @@ final class Nether {
             returning = true;
             return home(player);
         }
-        boolean enoughRods = eyes + player.count(POWDER) + 2 * player.count(ROD) >= EYES;
-        if (!enoughRods && fortress.close(player)) {
-            return fortress.step(player);
+        boolean hunt = !enoughRods;
+        if (fortress.close(player, hunt)) {
+            return fortress.step(player, hunt);
         }
         var gather = pearls.step(player, enoughRods);
-        return gather != null ? gather : fortress.step(player);
+        return gather != null ? gather : fortress.step(player, hunt);
     }
 
     private static boolean inside(Observation player) {
@@ -141,11 +145,18 @@ final class Nether {
             }
             return gate.aim(player).move(true, player.onGround() && (player.horizontalCollision() || gate.y() > player.y()));
         }
-        if (stepUntil > 0 && player.tick() > stepUntil && !trail.isEmpty()) {
-            trail.removeLast();
+        if (climbing && !player.onGround()) {
+            return pillar.climb(player);
+        }
+        climbing = false;
+        if (stepUntil > 0 && player.tick() > stepUntil) {
+            navigator.reset();
+            shaft.reset();
             stepUntil = 0;
         }
-        while (!trail.isEmpty() && near(player, trail.getLast(), 1.6)) {
+        Pos here = Pos.feet(player);
+        while (!trail.isEmpty() && player.onGround()
+                && here.equals(trail.getLast()) && trail.getLast().distance(player) < 0.55) {
             trail.removeLast();
             stepUntil = 0;
         }
@@ -154,12 +165,14 @@ final class Nether {
             shaft.reset();
         }
         Pos next = trail.isEmpty() ? destination : trail.getLast();
-        if (next.distance(player) < 2) {
-            int y = Pos.feet(player).y();
-            if (next.y() >= y + 2 && player.find(Mining::filler) != null) {
+        double distance = next.distance(player);
+        int dy = next.y() - here.y();
+        if (distance < 2) {
+            if ((dy >= 2 || dy == 1 && distance < 0.5) && player.find(Mining::filler) != null) {
+                climbing = true;
                 return pillar.climb(player);
             }
-            if (next.y() < y - 1 && Mining.pick(player) != null) {
+            if ((dy <= -2 || dy == -1 && distance < 0.5) && Mining.pick(player) != null) {
                 return shaft.descend(player);
             }
         }

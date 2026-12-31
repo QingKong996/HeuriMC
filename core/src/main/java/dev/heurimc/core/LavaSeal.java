@@ -85,7 +85,7 @@ final class LavaSeal {
         Pos closest = null;
         double best = 3.2;
         for (var face : player.view().blocks()) {
-            if (!face.block().equals("minecraft:lava") || face.y() < feet.y() || face.y() > feet.y() + 2) {
+            if (!face.block().equals("minecraft:lava") || face.y() <= feet.y() || face.y() > feet.y() + 2) {
                 continue;
             }
             Pos pos = Pos.of(face);

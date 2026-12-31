@@ -126,6 +126,9 @@ public final class SurvivalPolicy implements Policy {
         if (seekingStronghold || player.count("minecraft:ender_eye") >= Nether.EYES) {
             seekingStronghold = true;
             var leave = nether.exit(player);
+            if (leave == null && Mining.pick(player) == null) {
+                leave = outfit.step(player);
+            }
             if (leave == null && stronghold.travelling()) {
                 leave = outfit.travel(player);
             }

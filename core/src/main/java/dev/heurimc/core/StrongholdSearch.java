@@ -235,7 +235,7 @@ final class StrongholdSearch {
         }
 
         var hit = player.view().crosshair();
-        boolean bottom = hit != null && hit.y() < here.y()
+        boolean bottom = here.y() <= -24 || hit != null && hit.y() < here.y()
                 && hit.block().equals("minecraft:bedrock");
 
         if (bottom || player.tick() >= probeUntil && shifts >= 3) {

@@ -11,6 +11,7 @@ final class Fortress {
     private static final String ROD = "minecraft:blaze_rod";
     private static final int SEARCH_Y = 65;
     private static final int RESERVE = 4;
+    private static final int PICK_RESERVE = 12;
     private static final int[][] STEPS = {{1, 0}, {0, 1}, {0, -1}, {-1, 0}};
 
     private enum Kind { BRICKS, SPAWNER, BLAZE, DROP }
@@ -33,6 +34,9 @@ final class Fortress {
     private final Map<Region, Goal> leads = new LinkedHashMap<>();
     private final Map<Region, Integer> ignored = new HashMap<>();
     private final Map<Pos, Integer> hazards = new HashMap<>();
+    private final Map<Pos, Integer> surfaces = new HashMap<>();
+    private final Map<Pos, Integer> occupied = new HashMap<>();
+    private final Map<Pos, Integer> recent = new HashMap<>();
 
     private Goal goal;
     private int rods;
@@ -42,10 +46,10 @@ final class Fortress {
     private int progress;
     private double best;
 
-    private int frontier = Integer.MIN_VALUE;
-    private int tunnelTo = Integer.MIN_VALUE;
-    private int stalled;
-    private int attempt;
+    private int heading;
+    private int walkUntil;
+    private int pickUses;
+    private int plantHits;
     private int side = 1;
     private Passage passage;
     private Pos next;
@@ -64,6 +68,12 @@ final class Fortress {
 
     void observe(Observation player) {
         int now = player.tick();
+        pickUses = 0;
+        for (var stack : player.inventory()) {
+            if (stack.slot() < 36 && stack.item().endsWith("_pickaxe")) {
+                pickUses += stack.durability();
+            }
+        }
         if (player.count(ROD) != rods) {
             leads.keySet().removeIf(region -> region.kind() == Kind.DROP);
             rods = player.count(ROD);
@@ -72,13 +82,34 @@ final class Fortress {
             leads.values().removeIf(mark -> mark.until() <= now);
             ignored.values().removeIf(until -> until <= now);
             hazards.values().removeIf(until -> until <= now);
+            surfaces.values().removeIf(until -> until <= now);
+            occupied.values().removeIf(until -> until <= now);
+            recent.values().removeIf(until -> until <= now);
             cleanup = now + 20;
         }
         for (var face : player.view().blocks()) {
-            remember(face, now);
+            see(face, now);
+        }
+        if (player.view().crosshair() != null) {
+            see(player.view().crosshair(), now);
         }
         for (var entity : player.view().entities()) {
             remember(entity, now);
+        }
+    }
+
+    private void see(BlockFace face, int now) {
+        remember(face, now);
+        Pos pos = Pos.of(face);
+        String block = face.block();
+        if (!Mining.vegetation(block) && !Mining.liquid(block)) {
+            occupied.put(pos, now + 120);
+        }
+        Pos feet = pos.offset(0, 1, 0);
+        if (!Navigator.dryGround(block) || Mining.falling(block)) {
+            surfaces.remove(feet);
+        } else if (face.face().equals("up")) {
+            surfaces.put(feet, now + 120);
         }
     }
 
@@ -119,19 +150,22 @@ final class Fortress {
         return block.equals("minecraft:nether_bricks") || block.startsWith("minecraft:nether_brick_");
     }
 
-    boolean close(Observation player) {
-        return passage != null || pillar != null || shaft != null
-                || player.tick() < recoverUntil || player.inLava() || !player.onGround()
-                || goal != null && goal.until() > player.tick()
-                && goal.kind() != Kind.BRICKS && goal.at().distance(player) < 15;
+    boolean close(Observation player, boolean hunt) {
+        int now = player.tick();
+        return passage != null || walkUntil != 0 || pillar != null || shaft != null
+                || now < recoverUntil || player.inLava()
+                || hunt && (!player.onGround() || leads.values().stream()
+                        .anyMatch(mark -> mark.until() > now
+                                && ignored.getOrDefault(mark.region(), 0) <= now));
     }
 
-    Controls step(Observation player) {
+    Controls step(Observation player, boolean hunt) {
         int now = player.tick();
         Pos here = Pos.feet(player);
 
         if (player.inLava() || player.inWater()) {
             passage = null;
+            walkUntil = 0;
             pillar = null;
             shaft = null;
             recoverUntil = 0;
@@ -146,10 +180,16 @@ final class Fortress {
         if (pillar != null || shaft != null) {
             return vertical(player);
         }
+        if (walkUntil != 0) {
+            var action = walk(player);
+            if (action != null) {
+                return action;
+            }
+        }
         if (!player.onGround()) {
             passage = null;
             recoverUntil = 0;
-            if (goal != null && safe != null && now < jumpUntil && player.y() >= safe.y()) {
+            if (hunt && goal != null && safe != null && now < jumpUntil && player.y() >= safe.y()) {
                 return approach(player);
             }
             return player.still();
@@ -162,9 +202,11 @@ final class Fortress {
         if (passage != null) {
             return cross(player);
         }
-        safe = here;
+        if (navigator.gap() == null) {
+            safe = here;
+        }
 
-        var choice = choose(player, here);
+        var choice = hunt ? choose(player, here) : null;
         if (goalChanged(choice)) {
             best = Double.POSITIVE_INFINITY;
             progress = now;
@@ -179,12 +221,6 @@ final class Fortress {
         if (now >= survey) {
             return survey(player);
         }
-        if (attempt == 0 && Math.abs(here.y() - SEARCH_Y) > 2) {
-            var action = adjust(player, SEARCH_Y - here.y(), RESERVE);
-            if (action != null) {
-                return action;
-            }
-        }
         return search(player, here);
     }
 
@@ -195,87 +231,208 @@ final class Fortress {
         return !choice.region().equals(goal.region());
     }
 
+    private static Pos offset(Pos at, int direction, int distance) {
+        int[] d = STEPS[direction];
+        return at.offset(d[0] * distance, 0, d[1] * distance);
+    }
+
+    private boolean blocked(Pos pos, int now) {
+        return occupied.getOrDefault(pos, 0) > now;
+    }
+
+    private boolean supported(Observation player, Pos feet) {
+        int now = player.tick();
+        return surfaces.getOrDefault(feet, 0) > now && !unsafe(feet)
+                && !blocked(feet, now) && !blocked(feet.offset(0, 1, 0), now);
+    }
+
+    private Pos landing(Observation player, Pos column) {
+        int now = player.tick();
+        for (int dy = 1; dy >= -1; dy--) {
+            Pos feet = column.offset(0, dy, 0);
+            if (surfaces.getOrDefault(feet, 0) > now) {
+                if (unsafe(feet) || blocked(feet, now) || blocked(feet.offset(0, 1, 0), now)) {
+                    return null;
+                }
+                if (dy == 1 && blocked(Pos.feet(player).offset(0, 2, 0), now)) {
+                    return null;
+                }
+                return feet;
+            }
+        }
+        return null;
+    }
+
     private Controls search(Observation player, Pos here) {
-        if (here.x() > frontier) {
-            frontier = here.x();
-            stalled = 0;
-        }
-        if (player.horizontalCollision() || ++stalled > 24) {
-            tunnelTo = frontier + 8;
+        int now = player.tick();
+        int bestScore = Integer.MIN_VALUE;
+        int direction = heading;
+        Pos choice = null;
+        boolean walking = false;
+
+        for (int i = 0; i < STEPS.length; i++) {
+            Pos column = offset(here, i, 1);
+            if (unsafe(column)) {
+                continue;
+            }
+            Pos ground = landing(player, column);
+            Pos candidate = ground != null ? ground : column;
+            int score = i == heading ? 6 : 0;
+            if (i == 0) {
+                score += 2;
+            }
+            if (ground != null) {
+                score += 18;
+                if (supported(player, offset(ground, i, 1))) {
+                    score += 4;
+                }
+                if (Math.abs(ground.y() - SEARCH_Y) < Math.abs(here.y() - SEARCH_Y)) {
+                    score++;
+                }
+            }
+            int until = recent.getOrDefault(candidate, 0);
+            if (until > now) {
+                score -= 28 + (until - now) / 10;
+            }
+            if (score > bestScore) {
+                bestScore = score;
+                direction = i;
+                choice = candidate;
+                walking = ground != null;
+            }
         }
 
-        int[] direction = STEPS[attempt];
-        next = here.offset(direction[0], 0, direction[1] * side);
-
-        if (attempt == 0 && here.x() >= tunnelTo && !unsafe(next)
-                && supported(player, next.offset(0, -1, 0))) {
-            var walk = Controls.look(next.aim(player).yaw(), 48).move(true, false);
-            Pos ahead = next.offset(1, 0, 0);
-            return !unsafe(ahead) && supported(player, ahead.offset(0, -1, 0)) ? walk : walk.sneaking();
+        if (choice == null) {
+            return survey(player);
         }
-
+        if (!walking && Math.abs(here.y() - SEARCH_Y) > 6) {
+            var action = adjust(player, SEARCH_Y - here.y(), RESERVE);
+            if (action != null) {
+                return action;
+            }
+        }
+        heading = direction;
+        next = choice;
+        recent.put(here, now + 500);
+        if (walking) {
+            walkUntil = now + 26;
+            return walk(player);
+        }
+        plantHits = 0;
         passage = new Passage();
         passage.start(player, next.x() + 0.5, next.z() + 0.5);
         return cross(player);
+    }
+
+    private Controls walk(Observation player) {
+        Pos here = Pos.feet(player);
+        double distance = next.distance(player);
+        if (player.onGround() && here.equals(next) && distance < 0.34) {
+            walkUntil = 0;
+            return null;
+        }
+        if (player.tick() >= walkUntil || !supported(player, next)
+                || player.y() < next.y() - 1.1
+                || player.onGround() && player.horizontalCollision() && next.y() <= here.y()) {
+            return failed(player);
+        }
+        if (!player.onGround() && distance < 0.34) {
+            return player.still();
+        }
+        boolean rise = next.y() > here.y();
+        var move = Controls.look(next.aim(player).yaw(), 39)
+                .move(true, rise && player.onGround());
+        if (safe != null && next.y() != safe.y()) {
+            return move;
+        }
+        if (!supported(player, offset(next, heading, 1))) {
+            return move.sneaking();
+        }
+        if (player.food() > 12
+                && supported(player, offset(next, heading, 2))
+                && supported(player, offset(next, heading, 3))) {
+            return move.run();
+        }
+        return move;
+    }
+
+    private Controls failed(Observation player) {
+        recent.put(next, player.tick() + 650);
+        passage = null;
+        walkUntil = 0;
+        recoverUntil = player.tick() + 24;
+        survey = player.tick();
+        return player.still().sneaking();
     }
 
     private Controls cross(Observation player) {
         boolean gap = passage.gap() != null;
         if (!unsafe(next)) {
             var action = passage.advance(player);
-            if (action != null && allowed(player, action)
-                    && (gap || passage.gap() == null || canBridge(player, passage.gap()))) {
-                return action;
+            if (action != null && (gap || passage.gap() == null
+                    || canBridge(player, safe.offset(0, -1, 0), passage.gap()))) {
+                var hit = player.view().crosshair();
+                boolean working = action.attack() || action.hotbar() >= 0 || action.click() != null;
+                if (working && hit != null && (next.matches(hit) || next.offset(0, 1, 0).matches(hit))) {
+                    boolean plant = Mining.vegetation(hit.block());
+                    boolean conserve = pickUses <= PICK_RESERVE && hit.block().equals("minecraft:netherrack");
+                    if (plant || conserve) {
+                        if (player.view().targeted() != null || nearHazard(Pos.of(hit))
+                                || plant && ++plantHits > 8) {
+                            return failed(player);
+                        }
+                        var hand = player.find(Mining::filler);
+                        if (hand == null) {
+                            return failed(player);
+                        }
+                        var equip = Mining.equip(player, hand);
+                        return equip != null ? equip.sneaking() : player.still().mine().sneaking();
+                    }
+                }
+                if (allowed(player, action)) {
+                    return action;
+                }
             }
         }
-
-        boolean crossed = passage.crossed(player);
+        if (!passage.crossed(player)) {
+            return failed(player);
+        }
         passage = null;
-        if (crossed) {
-            if (attempt == 2) {
-                side = -side;
-            }
-            attempt = attempt == 3 ? 1 : 0;
-            stalled = 0;
-        } else {
-            tunnelTo = frontier + 8;
-            attempt = (attempt + 1) % STEPS.length;
-            recoverUntil = player.tick() + 24;
-        }
         return player.still().sneaking();
     }
 
-    private boolean canBridge(Observation player, Pos floor) {
-        int blocks = player.count(Mining::filler);
-        if (blocks == 0 || attempt != 0 && blocks < 12) {
+    private boolean canBridge(Observation player, Pos from, Pos floor) {
+        int dx = floor.x() - from.x();
+        int dz = floor.z() - from.z();
+        int budget = Math.min(5, player.count(Mining::filler) - RESERVE);
+        if (budget <= 0 || Math.abs(dx) + Math.abs(dz) != 1 || from.y() != floor.y()) {
             return false;
         }
-        if (blocks > RESERVE) {
-            return true;
-        }
-        for (int i = 1; i <= blocks; i++) {
-            Pos landing = floor.offset(i, 0, 0);
-            if (supported(player, landing) && !unsafe(landing.offset(0, 1, 0))) {
+        for (int i = 0; i <= budget; i++) {
+            Pos base = floor.offset(dx * i, 0, dz * i);
+            Pos feet = base.offset(0, 1, 0);
+            if (unsafe(feet) || nearHazard(base)) {
+                return false;
+            }
+            if (i > 0 && supported(player, feet)) {
                 return true;
             }
-        }
-        return false;
-    }
-
-    private static boolean supported(Observation player, Pos floor) {
-        for (var face : player.view().blocks()) {
-            if (floor.matches(face) && face.face().equals("up") && Navigator.dryGround(face.block())) {
-                return true;
+            for (Pos danger : hazards.keySet()) {
+                if (danger.x() == base.x() && danger.z() == base.z() && danger.y() < base.y()) {
+                    return false;
+                }
             }
         }
         return false;
     }
 
     private Controls adjust(Observation player, int delta, int reserve) {
-        if (player.tick() < heightAfter) {
+        if (player.tick() < heightAfter || unsafe(Pos.feet(player))
+                || pickUses <= PICK_RESERVE
+                || player.count(Mining::filler) <= Math.max(reserve, RESERVE)) {
             return null;
         }
-        if (delta > 0 && player.count(Mining::filler) > reserve) {
+        if (delta > 0) {
             pillar = new Pillar();
         } else if (delta < 0 && Mining.pick(player) != null) {
             shaft = new Shaft();
@@ -308,7 +465,7 @@ final class Fortress {
         }
         pillar = null;
         shaft = null;
-        heightAfter = player.tick() + (changed ? 1 : 120);
+        heightAfter = player.tick() + (changed && goal != null ? 1 : 120);
         navigator.reset();
         return player.still().sneaking();
     }
@@ -339,12 +496,20 @@ final class Fortress {
             return false;
         }
         if (action.use()) {
-            return !Mining.liquid(hit.block()) && !nearHazard(Pos.adjacent(hit));
+            Pos at = Pos.adjacent(hit);
+            return player.count(Mining::filler) > RESERVE
+                    && !Mining.liquid(hit.block()) && !nearHazard(at)
+                    && (pillar != null || passage != null || canBridge(player, Pos.of(hit), at));
         }
-        return !hit.block().equals("minecraft:spawner")
-                && !nearHazard(Pos.of(hit))
-                && (pillar != null || !bricks(hit.block()))
-                && (Mining.vegetation(hit.block()) || Mining.pick(player) != null);
+        if (Mining.liquid(hit.block()) || Mining.vegetation(hit.block())
+                || hit.block().equals("minecraft:spawner") || bricks(hit.block())
+                || nearHazard(Pos.of(hit)) || pickUses <= PICK_RESERVE
+                || Mining.pick(player) == null) {
+            return false;
+        }
+        surfaces.remove(Pos.of(hit).offset(0, 1, 0));
+        occupied.remove(Pos.of(hit));
+        return true;
     }
 
     private Controls survey(Observation player) {
@@ -353,7 +518,7 @@ final class Fortress {
             survey = player.tick() + 100;
         }
         float yaw = -90 + i % 12 * 30 + (i >= 12 ? 15 : 0);
-        float pitch = i < 12 ? 0 : (i & 1) == 0 ? -9 : 9;
+        float pitch = i < 12 ? (i % 3 == 0 ? 32 : 0) : (i & 1) == 0 ? -9 : 15;
         return Controls.look(yaw, pitch).sneaking();
     }
 
@@ -364,36 +529,45 @@ final class Fortress {
         double distance = range + 0.7 * Math.abs(dy);
         boolean camp = goal.kind() == Kind.SPAWNER && range < 6 && Math.abs(dy) <= 3;
 
+        var target = player.view().targeted();
+        if (target != null && target.type().equals("minecraft:blaze") && target.distance(player) < 3.3) {
+            return combat.strike(player, target).move(false, false).sneaking();
+        }
+        for (var entity : player.view().entities()) {
+            if (entity.type().equals("minecraft:blaze") && entity.distance(player) < 3.0) {
+                return combat.strike(player, entity).move(false, false).sneaking();
+            }
+        }
+
         if (distance + 0.45 < best) {
             best = distance;
             progress = now;
         }
-        if (now - progress > (camp ? 1200 : goal.kind() == Kind.BLAZE ? 125 : 320)) {
-            ignored.put(goal.region(), now + (goal.kind() == Kind.BRICKS ? 1400 : 180));
+        int limit = switch (goal.kind()) {
+            case DROP -> 50;
+            case BLAZE -> 125;
+            case SPAWNER -> camp ? 1200 : 320;
+            case BRICKS -> 320;
+        };
+        if (now - progress > limit) {
+            int delay = switch (goal.kind()) {
+                case SPAWNER -> 2400;
+                case BRICKS -> 1400;
+                default -> 180;
+            };
+            ignored.put(goal.region(), now + delay);
             goal = null;
             navigator.reset();
             survey = now;
             return player.still().sneaking();
         }
-
-        if (goal.kind() == Kind.BLAZE) {
-            var target = player.view().targeted();
-            if (target != null && target.type().equals("minecraft:blaze") && target.distance(player) < 3.3) {
-                return combat.strike(player, target);
-            }
-            for (var entity : player.view().entities()) {
-                if (entity.type().equals("minecraft:blaze") && entity.distance(player) < 3.3) {
-                    return combat.strike(player, entity);
-                }
-            }
-        }
-        if (camp || goal.kind() == Kind.BLAZE && distance < 1.8
+        if (camp || goal.kind() == Kind.BLAZE && range < 1.8
                 || goal.kind() == Kind.DROP && range < 0.45 && Math.abs(dy) <= 1) {
             return Controls.look(-90 + now / 3 % 8 * 45, now % 48 < 24 ? -12 : 35).sneaking();
         }
-
-        if (range < 2.5 && (Math.abs(dy) >= 2 || dy == 1 && now - progress > 30)) {
-            var action = adjust(player, dy, goal.kind() == Kind.BRICKS ? 0 : RESERVE);
+        if ((goal.kind() == Kind.BRICKS || goal.kind() == Kind.SPAWNER)
+                && range < 2.5 && (Math.abs(dy) >= 2 || dy == 1 && now - progress > 30)) {
+            var action = adjust(player, dy, RESERVE);
             if (action != null) {
                 return action;
             }
@@ -407,16 +581,21 @@ final class Fortress {
     private Controls approach(Observation player) {
         Pos at = goal.at();
         double stop = goal.kind() == Kind.BLAZE ? 1.2 : 0.35;
+        boolean gap = navigator.gap() != null;
         var action = navigator.toward(player, at.x() + 0.5, at.z() + 0.5, stop);
 
-        if (!allowed(player, action)) {
+        if (!allowed(player, action)
+                || !gap && navigator.gap() != null
+                && !canBridge(player, Pos.feet(player).offset(0, -1, 0), navigator.gap())) {
+            navigator.reset();
+            recoverUntil = player.tick() + 24;
             return player.still().sneaking();
         }
         if (action.forward() && player.onGround()) {
             double angle = Math.toRadians(action.yaw());
             Pos ahead = Pos.feet(player).offset((int) Math.round(-Math.sin(angle)), 0,
                     (int) Math.round(Math.cos(angle)));
-            if (unsafe(ahead)) {
+            if (unsafe(ahead) || action.jump() && landing(player, ahead) == null) {
                 return player.still().sneaking();
             }
             if (action.jump()) {
@@ -438,7 +617,9 @@ final class Fortress {
             }
             double range = mark.at().distance(player);
             int dy = mark.level() - here.y();
-
+            if (mark.kind() == Kind.DROP && (range > 8 || Math.abs(dy) > 1 || unsafe(mark.at()))) {
+                continue;
+            }
             if (mark.kind() == Kind.BRICKS && range < 1.1 && dy <= 0 && dy >= -2) {
                 ignored.put(region, now + 1400);
                 if (goal != null && goal.region().equals(region)) {
@@ -446,8 +627,13 @@ final class Fortress {
                 }
                 continue;
             }
-
-            double score = mark.kind().ordinal() * 500 - range - 0.7 * Math.abs(dy);
+            double score = switch (mark.kind()) {
+                case BRICKS -> 100;
+                case SPAWNER -> range < 6 && Math.abs(dy) <= 3 ? 700 : 400;
+                case BLAZE -> range < 6 && Math.abs(dy) <= 3 ? 800 : 500;
+                case DROP -> 900;
+            };
+            score -= range + 0.7 * Math.abs(dy);
             if (goal != null && goal.region().equals(region)) {
                 score += 4;
             }
