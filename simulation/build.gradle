@@ -135,7 +135,7 @@ abstract class Simulate extends DefaultTask {
     @Inject abstract FileSystemOperations getFileOperations()
     @Classpath abstract ConfigurableFileCollection getRuntime()
     @Internal abstract DirectoryProperty getRunsDirectory()
-    @Internal abstract DirectoryProperty getSnapshot()
+    @Internal abstract ListProperty<File> getSnapshots()
     @Input abstract Property<Integer> getTicks()
     @Input abstract Property<String> getMode()
     @Input abstract Property<Integer> getEpisodes()
@@ -158,19 +158,25 @@ abstract class Simulate extends DefaultTask {
         if (!(fov.get() in 30..110) || width.get() < 1 || height.get() < 1) {
             throw new GradleException('fov must be 30–110 degrees and width and height must be positive')
         }
-        File source = snapshot.asFile.orNull
-        if (source && (!new File(source, 'summary.json').isFile() || !new File(source, 'world/level.dat').isFile())) {
-            throw new GradleException('snapshot must point to a completed episode directory')
+        def sources = snapshots.get()
+        if (sources.size() > 1 && sources.size() != episodes.get()) {
+            throw new GradleException('Provide one episode per snapshot when replaying multiple worlds')
         }
-        if (source && new JsonSlurper().parse(new File(source, 'summary.json')).status != 'tick_limit') {
-            throw new GradleException('snapshot must contain a living player')
+        for (File source : sources) {
+            if (!new File(source, 'summary.json').isFile() || !new File(source, 'world/level.dat').isFile()) {
+                throw new GradleException('snapshot must point to a completed episode directory')
+            }
+            if (new JsonSlurper().parse(new File(source, 'summary.json')).status != 'tick_limit') {
+                throw new GradleException('snapshot must contain a living player')
+            }
         }
+        def origins = sources.collect { it.parentFile.name + '/' + it.name }
         def settings = [ticks: ticks.get(), mode: mode.get(), fov: fov.get(),
                         width: width.get(), height: height.get()]
         def metadata = [version: releaseVersion.get(), startedAt: Instant.now().toString(),
                         objective: objective.get(), revision: revision.get() ?: null,
                         episodes: episodes.get(), workers: workers.get(),
-                        snapshot: source ? source.parentFile.name + '/' + source.name : null]
+                        snapshot: origins ? origins.join(',') : null]
         File batch = new File(runsDirectory.get().asFile,
                 new Date().format('yyyyMMdd-HHmmss') + '-' + UUID.randomUUID().toString().take(8))
         if (!batch.mkdirs()) {
@@ -185,7 +191,8 @@ abstract class Simulate extends DefaultTask {
             if (!episode.mkdirs()) {
                 throw new GradleException("Cannot create ${episode}")
             }
-            if (source) {
+            if (sources) {
+                File source = sources.size() == 1 ? sources.first() : sources[index - 1]
                 fileOperations.copy {
                     from new File(source, 'world')
                     into new File(episode, 'world')
@@ -220,12 +227,16 @@ tasks.register('simulate', Simulate) {
     releaseVersion.set(project.version.toString())
     objective.set(providers.gradleProperty('objective'))
     revision.set(providers.gradleProperty('revision').orElse(''))
-    if (providers.gradleProperty('snapshot').isPresent()) {
-        snapshot.set(rootProject.file(providers.gradleProperty('snapshot').get()))
+    def single = providers.gradleProperty('snapshot')
+    def multiple = providers.gradleProperty('snapshots')
+    if (single.isPresent() && multiple.isPresent()) {
+        throw new GradleException('Specify either snapshot or snapshots')
     }
+    def paths = multiple.isPresent() ? multiple.get().split(',', -1).toList() : single.isPresent() ? [single.get()] : []
+    snapshots.set(paths.collect { rootProject.file(it) })
     ticks.set(providers.gradleProperty('ticks').map { it.toInteger() }.orElse(1200))
     mode.set(providers.gradleProperty('mode').orElse('sprint'))
-    episodes.set(providers.gradleProperty('episodes').map { it.toInteger() }.orElse(1))
+    episodes.set(providers.gradleProperty('episodes').map { it.toInteger() }.orElse(Math.max(1, paths.size())))
     workers.set(providers.gradleProperty('workers').map { it.toInteger() }.orElse(1))
     fov.set(providers.gradleProperty('fov').map { it.toInteger() }.orElse(70))
     width.set(providers.gradleProperty('width').map { it.toInteger() }.orElse(1920))
