@@ -1,0 +1,247 @@
+import csv
+import json
+import logging
+import math
+import tempfile
+from collections import defaultdict
+from pathlib import Path
+
+import numpy as np
+from matplotlib.collections import LineCollection
+from matplotlib.colors import LinearSegmentedColormap
+from matplotlib.figure import Figure
+from matplotlib.ticker import MaxNLocator, PercentFormatter
+
+
+PAPER = "#f8f9f5"
+INK = "#142f31"
+MUTED = "#526866"
+GRID = "#d8e1da"
+TEAL = "#04786b"
+BLUE = "#325f99"
+ORANGE = "#c45c24"
+RED = "#a23246"
+MONO = "DejaVu Sans Mono"
+LOG = logging.getLogger("heurimc")
+
+
+def heading(fig, report, title, dark=False):
+    ink, accent = ("#f6faf0", "#7be4bd") if dark else (INK, TEAL)
+    fig.text(0.055, 0.933, "HEURIMC    /    SURVIVAL SIMULATION", fontfamily=MONO,
+             color=accent, fontsize=11, weight="bold")
+    fig.text(0.945, 0.933, f"v{report['version']}    ·    Minecraft {report['minecraft']}",
+             color=ink, ha="right", fontfamily=MONO, fontsize=10)
+    fig.text(0.055, 0.848, title, color=ink, fontsize=26, weight="bold")
+
+
+def metrics(fig, values):
+    for x, (label, value, color) in zip((0.055, 0.302, 0.54, 0.765), values, strict=True):
+        fig.text(x, 0.755, label, color=MUTED, fontsize=10.5)
+        fig.text(x, 0.685, value, color=color, fontsize=21, weight="bold")
+
+
+def axes(fig, bounds, grid="y"):
+    ax = fig.add_axes(bounds, facecolor="none")
+    ax.spines[:].set_visible(False)
+    ax.grid(axis=grid, color=GRID, linewidth=0.8)
+    ax.set_axisbelow(True)
+    ax.tick_params(length=0, labelcolor=MUTED, pad=7, labelsize=9)
+    return ax
+
+
+def save(fig, path):
+    with tempfile.TemporaryDirectory(dir=path.parent) as temp:
+        pending = Path(temp) / path.name
+        fig.savefig(pending, dpi=160, metadata={"Software": "HeuriMC"})
+        pending.replace(path)
+    LOG.info("Rendered %s", path)
+
+
+def world_axis(ax, episodes):
+    numbers = [trial["number"] for trial in episodes]
+    ax.set_xlim(0.35, len(numbers) + 0.65)
+    ax.set_xticks(numbers[::math.ceil(len(numbers) / 24)])
+
+
+def progress(history, path):
+    latest = history[-1]
+    totals = latest["totals"]
+    game = totals["gameCompletion"]
+    trials = latest["baseline"]["episodes"]
+    height = 7.5 + 0.45 * (len(history) - 1)
+    fig = Figure(figsize=(12.8, height), facecolor=PAPER)
+    heading(fig, latest, "Survival in random worlds")
+    metrics(fig, [
+        ("Survival rate", f"{totals['survivalRate']:.1%}", TEAL),
+        ("Survived / scheduled", f"{totals['survived']} / {totals['scheduled']}", INK),
+        ("Deaths / run errors", f"{totals['deaths']} / {totals['errors']}", INK),
+        ("Game completion", "Unmeasured" if not game["attempts"] else f"{game['rate']:.1%}", INK),
+    ])
+    fig.text(0.055, 0.58, "Survival by release", color=INK, fontsize=13, weight="bold")
+    fig.text(0.945, 0.58, "95% Wilson intervals   ·   All scheduled worlds", color=MUTED, ha="right")
+    bottom = 3.38 / height
+    ax = axes(fig, [0.269, bottom, 0.486, 0.537 - bottom], "x")
+    ax.set_xlim(0, 1)
+    ax.set_ylim(-0.55, len(history) - 0.45)
+    ax.xaxis.set_major_formatter(PercentFormatter(xmax=1, decimals=0))
+    ax.set_yticks([])
+    for row, report in enumerate(history):
+        counts = report["totals"]
+        lower, upper = counts["survivalWilson95"]
+        rate = counts["survivalRate"]
+        limit = report["baseline"]["settings"]["ticks"]
+        ax.text(-0.44, row, f"v{report['version']}", color=INK, va="center", fontfamily=MONO, weight="bold")
+        unit = "tick" if limit == 1 else "ticks"
+        ax.text(-0.28, row, f"{limit:,} {unit}", color=MUTED, va="center")
+        ax.hlines(row, lower, upper, color=TEAL, linewidth=3)
+        ax.plot(rate, row, "o", color=TEAL, markersize=9, clip_on=False)
+        ax.text(1.06, row, f"{rate:.1%}   [{lower:.1%}, {upper:.1%}]", color=INK,
+                va="center", fontsize=10, fontfamily=MONO)
+    fig.text(0.055, 2.65 / height, "Health by world", weight="bold", color=INK, fontsize=13)
+    fig.text(0.945, 2.65 / height, f"{latest['policy']}   /   v{latest['version']}", color=MUTED, ha="right")
+    ax = axes(fig, [0.086, 0.66 / height, 0.859, 1.62 / height])
+    world_axis(ax, trials)
+    ax.set_ylim(0, 21)
+    ax.set_yticks([0, 5, 10, 15, 20])
+    for trial in trials:
+        x = trial["number"]
+        if trial["status"] == "error":
+            ax.plot(x, 0, marker="s", color=MUTED, clip_on=False)
+            continue
+        low, end = trial["minimumHealth"], trial["finalHealth"]
+        ax.bar(x, low, width=0.59, color="#94cec1")
+        ax.vlines(x, low, end, colors=ORANGE, linewidth=2.4)
+        ax.plot(x, end, marker="D" if end else "x", color=TEAL if end else RED, markersize=5, clip_on=False)
+    fig.text(0.055, 0.13 / height, "Bar · lowest HP     Diamond · final HP     Orange · recovery", color=MUTED, fontsize=9)
+    fig.text(0.945, 0.13 / height, "×   Death      ■   Run error", ha="right", color=MUTED, fontsize=9)
+    save(fig, path)
+
+
+def performance(report, path):
+    totals = report["totals"]
+    baseline = report["baseline"]
+    trials = baseline["episodes"]
+    fig = Figure(figsize=(12.8, 7.5), facecolor=PAPER)
+    heading(fig, report, "Simulation speed")
+    metrics(fig, [
+        ("Tick loop", f"{totals['loopTps']:,.1f} TPS" if totals["loopTps"] else "—", TEAL),
+        ("Loop vs. 20 TPS", f"{totals['loopSpeedup']:.2f}×" if totals["loopSpeedup"] else "—", TEAL),
+        ("Whole batch vs. real time", f"{totals['batchSpeedup']:.2f}×", BLUE),
+        ("Batch wall time", f"{baseline['wallSeconds']:.1f} s", INK),
+    ])
+    pairs = report["timingPairs"]
+    fig.text(0.055, 0.58, "Speed by random world", color=INK, weight="bold", fontsize=13)
+    ax = axes(fig, [0.083, 0.166, 0.402 if pairs else 0.86, 0.354])
+    world_axis(ax, trials)
+    if pairs:
+        ax.set_xticks(range(1, len(trials) + 1, math.ceil(len(trials) / 12)))
+    for trial in trials:
+        if trial["status"] == "error":
+            continue
+        x = trial["number"]
+        whole = trial["ticks"] / 20 / trial["wallSeconds"]
+        loop = trial["tps"] / 20
+        ax.vlines(x, whole, loop, color=GRID, lw=2)
+        ax.plot(x, loop, "o", color=TEAL, markersize=6.5)
+        ax.plot(x, whole, "s", color=BLUE, markersize=5.5)
+    ax.set_ylim(bottom=0)
+    ax.axhline(1, color=MUTED, ls="--", lw=1)
+    ax.yaxis.set_major_locator(MaxNLocator(6))
+    ax.yaxis.set_major_formatter("{x:g}×")
+    fig.text(0.055, 0.085, "●   Tick loop", color=TEAL, fontsize=10)
+    fig.text(0.197, 0.085, "■   With startup and save", color=BLUE, fontsize=10)
+    worker_label = "worker" if baseline["workers"] == 1 else "workers"
+    fig.text(0.055, 0.041, f"{len(trials)} worlds    ·    {baseline['workers']} {worker_label}    ·    1× = 20 TPS",
+             color=MUTED, fontsize=9)
+    if pairs:
+        fig.text(0.55, 0.58, "Paired snapshot replays", color=INK, weight="bold", fontsize=13)
+        ax = axes(fig, [0.665, 0.166, 0.275, 0.354], "x")
+        labels, positions = [], []
+        for index, pair in enumerate(pairs):
+            for offset, mode in enumerate(("realtime", "sprint")):
+                batch = pair[mode]
+                number = batch["snapshot"].split("/")[-1]
+                position = 2.6 * index + offset
+                positions.append(position)
+                labels.append(f"#{number}   {mode.title()}")
+                trial = batch["episodes"][0]
+                if trial["status"] == "error":
+                    ax.text(0, position, "Run error", va="center", color=RED)
+                    continue
+                wall = batch["wallSeconds"]
+                loop = trial["loopSeconds"]
+                ax.barh(position, loop, color=TEAL, height=0.64)
+                ax.barh(position, wall - loop, left=loop, color="#c4cfda", height=0.64)
+                ax.text(wall, position, f"  {wall:.1f} s", va="center", color=INK, fontsize=9)
+        ax.set_yticks(positions, labels)
+        ax.invert_yaxis()
+        ax.set_xlim(0, ax.get_xlim()[1] * 1.15)
+        ax.xaxis.set_major_locator(MaxNLocator(5))
+        ax.xaxis.set_major_formatter("{x:g} s")
+        fig.text(0.55, 0.085, "Green · tick loop     Gray · copy, startup and save", color=MUTED, fontsize=10)
+        limits = sorted({pair["sprint"]["settings"]["ticks"] for pair in pairs})
+        budget = " / ".join(f"{ticks:,}" for ticks in limits)
+        fig.text(0.55, 0.041, f"{len(pairs)} pairs    ·    Limit of {budget} ticks per replay", color=MUTED, fontsize=9)
+    save(fig, path)
+
+
+def paths(report, source, path):
+    tracks = defaultdict(list)
+    with source.open(encoding="utf-8") as stream:
+        for row in csv.DictReader(stream):
+            tracks[int(row["episode"])].append((float(row["dx"]), float(row["dz"])))
+    trials = report["baseline"]["episodes"]
+    columns = min(6, len(trials))
+    rows = math.ceil(len(trials) / columns)
+    height = 3.1 + 1.94 * rows
+    fig = Figure(figsize=(13.4, height), facecolor="#10282d")
+    heading(fig, report, "Movement across random worlds", dark=True)
+    palette = LinearSegmentedColormap.from_list("travel", ["#438c9d", "#75ecd0", "#edfc86"])
+    extent = max((np.ptp(track, axis=0).max() for track in tracks.values()), default=0)
+    span = max(10, math.ceil((extent + 3) / 10) * 10)
+    grid = fig.add_gridspec(rows, columns, left=0.055, right=0.945, bottom=0.085, top=0.766,
+                            wspace=0.19, hspace=0.38)
+    for cell, trial in zip(grid, trials):
+        ax = fig.add_subplot(cell, facecolor="#18383e")
+        ax.spines[:].set_visible(False)
+        ax.set_xticks([])
+        ax.set_yticks([])
+        number = trial["number"]
+        ax.set_title(f"{number:02d}", loc="left", fontfamily=MONO, color="#c8e1d8", fontsize=9.5)
+        if trial["status"] == "error":
+            ax.text(0.5, 0.5, "Run error", ha="center", color="#ffa580")
+            continue
+        points = np.asarray(tracks[number])
+        ax.set_title(f"{trial['horizontalDistance']:.1f} b", loc="right", fontfamily=MONO,
+                     color="#c8e1d8", fontsize=9.5)
+        cx, cz = (points.min(axis=0) + points.max(axis=0)) / 2
+        ax.set_xlim(cx - span / 2, cx + span / 2)
+        ax.set_ylim(cz + span / 2, cz - span / 2)
+        ax.set_aspect("equal")
+        segments = np.stack([points[:-1], points[1:]], axis=1)
+        ax.add_collection(LineCollection(segments, cmap=palette, array=np.linspace(0, 1, len(segments)),
+                                         linewidth=1.65, capstyle="round"))
+        ax.scatter(*points[0], s=24, facecolors="none", edgecolors="#ffffff", zorder=4)
+        died = trial["status"] == "died"
+        ax.scatter(*points[-1], s=24, marker="x" if died else "s", color="#ff967d" if died else "#edfc86", zorder=5)
+    fig.text(0.055, 0.033, "○  Spawn      ■  Last observation      ×  Death", color="#d9ede8", fontsize=10)
+    fig.text(0.945, 0.033, f"Path length in blocks    ·    Each panel spans {span} blocks    ·    North up",
+             ha="right", color="#d9ede8", fontsize=10)
+    save(fig, path)
+
+
+def render(directory):
+    releases = directory / "releases"
+    reports = [json.loads(file.read_text(encoding="utf-8")) for file in releases.glob("*/summary.json")]
+    if not reports:
+        raise ValueError(f"No release records in {releases}")
+    reports.sort(key=lambda report: tuple(map(int, report["version"].split("."))))
+    latest = reports[-1]
+    progress(reports, directory / "progress.png")
+    performance(latest, directory / "performance.png")
+    paths(latest, releases / latest["version"] / "tracks.csv", directory / "paths.png")
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    render(Path(__file__).resolve().parent)

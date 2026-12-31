@@ -1,0 +1,260 @@
+import argparse
+import csv
+import json
+import logging
+import math
+import re
+import statistics
+import tempfile
+from collections import Counter
+from pathlib import Path
+
+from charts import render
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SETTINGS = ("ticks", "mode", "fov", "width", "height")
+LOG = logging.getLogger("heurimc")
+
+
+def read(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def frames(folder):
+    with (folder / "trace.jsonl").open(encoding="utf-8") as trace:
+        for tick, line in enumerate(trace):
+            frame = json.loads(line)
+            if frame["observation"]["tick"] != tick:
+                raise ValueError(f"Nonconsecutive observations in {folder}")
+            yield frame
+
+
+def load_batch(folder, vision):
+    batch = read(folder / "batch.json")
+    result = read(folder / "finished.json")
+    if batch["version"] != vision["version"]:
+        raise ValueError(f"Version mismatch in {folder}")
+    settings = {key: batch[key] for key in SETTINGS}
+    objective = batch.get("objective", "survival")
+    trials = []
+    for number in range(1, batch["episodes"] + 1):
+        episode = folder / str(number)
+        if number in result["failed"]:
+            trials.append({"number": number, "status": "error"})
+            continue
+        summary = read(episode / "summary.json")
+        timing = read(episode / "timing.json")
+        ticks = summary["ticks"]
+        if (summary["version"] != batch["version"] or summary["minecraft"] != vision["minecraft"]
+                or summary["settings"] != settings or ticks != summary["playerTicks"]
+                or not 0 < ticks <= settings["ticks"] or summary["status"] not in ("tick_limit", "died", "won")
+                or (summary["status"] == "won" and objective != "game_completion")
+                or (summary["status"] == "tick_limit" and ticks != settings["ticks"])):
+            raise ValueError(f"Invalid episode outcome in {episode}")
+        trials.append({
+            "number": number,
+            "policy": summary["policy"],
+            "status": summary["status"],
+            "finalHealth": 0 if summary["status"] == "died" else summary["last"]["health"],
+            "ticks": ticks,
+            "loopSeconds": summary["seconds"],
+            "wallSeconds": timing["wallSeconds"],
+            "tps": round(summary["tps"], 3),
+            "horizontalDistance": round(summary["horizontalDistance"], 3),
+        })
+    return {
+        "id": folder.name,
+        "startedAt": batch["startedAt"],
+        "snapshot": batch["snapshot"],
+        "objective": objective,
+        "settings": settings,
+        "workers": batch["workers"],
+        "wallSeconds": result["wallSeconds"],
+        "episodes": trials,
+    }
+
+
+def totals(batch):
+    trials = batch["episodes"]
+    completed = [trial for trial in trials if trial["status"] != "error"]
+    survivors = sum(trial["status"] != "died" for trial in completed)
+    full_games = completed if batch["objective"] == "game_completion" else []
+    wins = sum(trial["status"] == "won" for trial in full_games)
+    ticks = sum(trial["ticks"] for trial in completed)
+    seconds = sum(trial["loopSeconds"] for trial in completed)
+    rate = survivors / len(trials)
+    z = statistics.NormalDist().inv_cdf(0.975)
+    scale = z ** 2 / len(trials)
+    radius = math.sqrt(scale * (rate * (1 - rate) + scale / 4))
+    center = rate + scale / 2
+    return {
+        "scheduled": len(trials),
+        "survived": survivors,
+        "deaths": len(completed) - survivors,
+        "errors": len(trials) - len(completed),
+        "survivalRate": round(rate, 6),
+        "survivalWilson95": [round((center + delta) / (1 + scale), 6) for delta in (-radius, radius)],
+        "gameCompletion": {
+            "attempts": len(full_games),
+            "wins": wins,
+            "rate": round(wins / len(full_games), 6) if full_games else None,
+        },
+        "simulatedTicks": ticks,
+        "simulatedSeconds": ticks / 20,
+        "loopSeconds": round(seconds, 3),
+        "loopTps": round(ticks / seconds, 3) if seconds else None,
+        "loopSpeedup": round(ticks / seconds / 20, 3) if seconds else None,
+        "batchSpeedup": round(ticks / batch["wallSeconds"] / 20, 3),
+    }
+
+
+def record_tracks(folder, batch, destination):
+    with destination.open("w", encoding="utf-8", newline="") as output:
+        writer = csv.writer(output, lineterminator="\n")
+        writer.writerow(("episode", "tick", "dx", "dz"))
+        for trial in batch["episodes"]:
+            if trial["status"] == "error":
+                continue
+            episode = folder / str(trial["number"])
+            count = 0
+            visible_faces = 0
+            entity_ticks = 0
+            minimum_health = trial["finalHealth"]
+            for frame in frames(episode):
+                state = frame["observation"]
+                if count == 0:
+                    start_x, start_z = state["x"], state["z"]
+                if count % 10 == 0 or count == trial["ticks"] - 1:
+                    writer.writerow((trial["number"], count, round(state["x"] - start_x, 3),
+                                     round(state["z"] - start_z, 3)))
+                visible_faces += len(state["view"]["blocks"])
+                entity_ticks += bool(state["view"]["entities"])
+                minimum_health = min(minimum_health, state["health"])
+                count += 1
+            if count != trial["ticks"]:
+                raise ValueError(f"Incomplete trace in {episode}")
+            trial["meanVisibleFaces"] = round(visible_faces / count, 2)
+            trial["ticksWithVisibleEntities"] = entity_ticks
+            trial["minimumHealth"] = minimum_health
+
+
+def visible_counts(view):
+    counts = Counter(face["block"] for face in view["blocks"])
+    counts.update(entity["type"] for entity in view["entities"])
+    return counts
+
+
+def replay_pair(realtime, sprint, source, vision):
+    normal = load_batch(realtime, vision)
+    fast = load_batch(sprint, vision)
+    snapshot = normal["snapshot"]
+    if (not snapshot or snapshot != fast["snapshot"] or not snapshot.startswith(source.name + "/")
+            or not snapshot.split("/", 1)[-1].isdecimal()
+            or len(normal["episodes"]) != 1 or len(fast["episodes"]) != 1
+            or normal["settings"]["mode"] != "realtime"
+            or fast["settings"] != normal["settings"] | {"mode": "sprint"}):
+        raise ValueError("Each timing pair needs two single runs from the same snapshot and camera")
+    result = {"realtime": normal, "sprint": fast}
+    if any(batch["episodes"][0]["status"] == "error" for batch in (normal, fast)):
+        return result
+    saved = read(source / snapshot.split("/")[1] / "summary.json")["last"]
+    matches = {"player": 0, "controls": 0, "view": 0}
+    count = 0
+    restored = []
+    first_difference = None
+    last_difference = None
+    excess = {"realtime": Counter(), "sprint": Counter()}
+    for left, right in zip(frames(realtime / "1"), frames(sprint / "1")):
+        a, b = left["observation"], right["observation"]
+        if count == 0:
+            restored = [all(math.isclose(state[key], saved[key], abs_tol=1e-6) for key in ("x", "y", "z"))
+                        for state in (a, b)]
+        if left != right:
+            if first_difference is None:
+                first_difference = count
+            last_difference = count
+            normal_counts, fast_counts = visible_counts(a["view"]), visible_counts(b["view"])
+            excess["realtime"].update(normal_counts - fast_counts)
+            excess["sprint"].update(fast_counts - normal_counts)
+        matches["controls"] += left["controls"] == right["controls"]
+        matches["view"] += a.pop("view") == b.pop("view")
+        matches["player"] += a == b
+        count += 1
+    if count != min(batch["episodes"][0]["ticks"] for batch in (normal, fast)):
+        raise ValueError(f"Incomplete paired traces for {snapshot}")
+    result["comparison"] = {
+        "savedPositionRestored": all(restored),
+        "comparedFrames": count,
+        "matchingFrames": matches,
+        "firstDifferentFrame": first_difference,
+        "lastDifferentFrame": last_difference,
+        "extraVisibleFacesAndEntities": excess,
+    }
+    return result
+
+
+def record(batch_path, output, pair_paths=(), parallel_path=None):
+    vision = read(ROOT / "simulation/build/reports/vision.json")
+    version = vision["version"]
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version) or not vision["checks"]:
+        raise ValueError("A verified three-part release version is required")
+    baseline = load_batch(batch_path, vision)
+    if baseline["snapshot"] is not None or baseline["settings"]["mode"] != "sprint":
+        raise ValueError("The baseline must be a sprint batch on fresh worlds")
+    pairs = [replay_pair(normal, fast, batch_path, vision) for normal, fast in pair_paths]
+    parallel = load_batch(parallel_path, vision) if parallel_path else None
+    if parallel and (parallel["workers"] < 2 or len(parallel["episodes"]) < 2):
+        raise ValueError("Parallel validation requires at least two workers and episodes")
+    if parallel:
+        parallel["workerSeconds"] = sum(trial.get("wallSeconds", 0) for trial in parallel["episodes"])
+        for trial in parallel["episodes"]:
+            if trial["status"] != "error":
+                first = next(frames(parallel_path / str(trial["number"])))["observation"]["view"]
+                trial["initialVerticalFov"] = first["verticalFov"]
+                trial["initialHorizontalFov"] = first["horizontalFov"]
+    batches = [baseline] + [pair[mode] for pair in pairs for mode in ("realtime", "sprint")]
+    if parallel:
+        batches.append(parallel)
+    if len({batch["id"] for batch in batches}) != len(batches):
+        raise ValueError("Each batch can only be counted once")
+    policies = {trial["policy"] for batch in batches for trial in batch["episodes"] if "policy" in trial}
+    if len(policies) > 1:
+        raise ValueError("A release evaluation must use a single policy")
+    report = {
+        "version": version,
+        "minecraft": vision["minecraft"],
+        "policy": next(iter(policies), None),
+        "visionChecks": vision["checks"],
+        "totals": totals(baseline),
+        "baseline": baseline,
+        "timingPairs": pairs,
+        "parallel": parallel,
+    }
+    releases = output / "releases"
+    releases.mkdir(exist_ok=True, parents=True)
+    destination = releases / version
+    with tempfile.TemporaryDirectory(dir=output) as temp:
+        stage = Path(temp)
+        record_tracks(batch_path, baseline, stage / "tracks.csv")
+        summary = json.dumps(report, indent=2, allow_nan=False) + "\n"
+        (stage / "summary.json").write_text(summary, encoding="utf-8", newline="\n")
+        if destination.exists():
+            same_tracks = (destination / "tracks.csv").read_bytes() == (stage / "tracks.csv").read_bytes()
+            if read(destination / "summary.json") != report or not same_tracks:
+                raise FileExistsError(f"Results already recorded for {version}. Use --output for a separate evaluation.")
+        else:
+            stage.rename(destination)
+    LOG.info("Recorded %s in %s", version, destination)
+    render(output)
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    parser = argparse.ArgumentParser(description="Archive a verified release and redraw the benchmark figures.")
+    parser.add_argument("batch", type=Path, help="A completed random-world sprint batch in runs/")
+    parser.add_argument("--pair", type=Path, nargs=2, action="append", default=[], metavar=("REALTIME", "SPRINT"))
+    parser.add_argument("--parallel", type=Path, help="An independent multi-worker validation batch")
+    parser.add_argument("--output", type=Path, default=ROOT / "benchmarks")
+    args = parser.parse_args()
+    record(args.batch, args.output, args.pair, args.parallel)
