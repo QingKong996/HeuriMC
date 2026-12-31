@@ -11,6 +11,10 @@ final class Crafting {
         WOOD_PICK("wooden_pickaxe", "PPP", " S ", " S "),
         STONE_PICK("stone_pickaxe", "CCC", " S ", " S "),
         STONE_SWORD("stone_sword", "C", "C", "S"),
+        STONE_SHOVEL("stone_shovel", "C", "S", "S"),
+        SHIELD("shield", "PIP", "PPP", " P "),
+        WHEAT("wheat", "H"),
+        BREAD("bread", "WWW"),
         FURNACE("furnace", "CCC", "C C", "CCC"),
         BUCKET("bucket", "I I", " I "),
         FLINT_STEEL("flint_and_steel", "I ", " F"),
@@ -36,6 +40,10 @@ final class Crafting {
 
         boolean result(String item) {
             return this == PLANKS ? planks(item) : output.equals(item);
+        }
+
+        boolean needsTable() {
+            return pattern.length > 2 || pattern[0].length() > 2;
         }
     }
 
@@ -63,6 +71,8 @@ final class Crafting {
             case 'I' -> item.equals("minecraft:iron_ingot");
             case 'F' -> item.equals("minecraft:flint");
             case 'D' -> item.equals("minecraft:diamond");
+            case 'W' -> item.equals("minecraft:wheat");
+            case 'H' -> item.equals("minecraft:hay_block");
             default -> false;
         };
     }

@@ -4,6 +4,7 @@ import dev.heurimc.core.Observation;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractCraftingMenu;
+import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.inventory.CraftingMenu;
 import net.minecraft.world.inventory.FurnaceMenu;
 import net.minecraft.world.item.ItemStack;
@@ -44,6 +45,9 @@ public final class Perception {
             kind = "furnace";
             lit = furnace.isLit();
             end = 2;
+        } else if (menu instanceof ChestMenu chest) {
+            kind = "chest";
+            end = chest.getRowCount() * 9 - 1;
         }
         for (int slot = 0; slot <= end; slot++) {
             var item = menu.getSlot(slot).getItem();

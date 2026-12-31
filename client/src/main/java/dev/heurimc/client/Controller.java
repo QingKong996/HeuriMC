@@ -9,6 +9,7 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
 import net.minecraft.client.gui.screens.LevelLoadingScreen;
+import net.minecraft.client.gui.screens.inventory.ContainerScreen;
 import net.minecraft.client.gui.screens.inventory.CraftingScreen;
 import net.minecraft.client.gui.screens.inventory.FurnaceScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
@@ -91,7 +92,7 @@ public final class Controller {
         var player = client.player;
         var screen = client.gui.screen();
         boolean menu = screen == null || policy != null && (screen == inventory || screen instanceof CraftingScreen
-                || screen instanceof FurnaceScreen);
+                || screen instanceof FurnaceScreen || screen instanceof ContainerScreen);
         return player != null && player.isAlive() && player.gameMode() == GameType.SURVIVAL
                 && client.level != null && client.gameMode != null && client.getCameraEntity() == player
                 && client.options.getCameraType().isFirstPerson() && !client.isPaused()
@@ -139,7 +140,7 @@ public final class Controller {
                 client.gameMode.releaseUsingItem(owner);
             }
             if (inventory != null && client.gui.screen() == inventory || client.gui.screen() instanceof CraftingScreen
-                    || client.gui.screen() instanceof FurnaceScreen) {
+                    || client.gui.screen() instanceof FurnaceScreen || client.gui.screen() instanceof ContainerScreen) {
                 owner.closeContainer();
             }
             owner.sendOverlayMessage(Component.literal("HeuriMC OFF"));

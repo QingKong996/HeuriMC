@@ -39,6 +39,11 @@ final class Workshop {
                 return crafting.start(player, Recipe.STICKS);
             }
         }
+        if (player.count("minecraft:stone_pickaxe") > 0 && player.count(item -> item.endsWith("_shovel")) == 0
+                && player.count(Crafting::cobble) > 0 && player.count("minecraft:stick") >= 2
+                && player.count(Crafting::planks) >= 10) {
+            return crafting.start(player, Recipe.STONE_SHOVEL);
+        }
         return Crafting.close(player);
     }
 
@@ -51,7 +56,7 @@ final class Workshop {
     }
 
     Controls craft(Observation player, Recipe recipe) {
-        if (recipe == Recipe.PLANKS || recipe == Recipe.STICKS || recipe == Recipe.TABLE || recipe == Recipe.FLINT_STEEL) {
+        if (!recipe.needsTable()) {
             return crafting.start(player, recipe);
         }
         requested = recipe;

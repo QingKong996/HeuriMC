@@ -13,7 +13,8 @@ final class Food {
     private static final Set<String> READY = Set.of("minecraft:cooked_beef", "minecraft:cooked_porkchop",
             "minecraft:cooked_mutton", "minecraft:cooked_chicken", "minecraft:cooked_rabbit",
             "minecraft:cooked_salmon", "minecraft:cooked_cod", "minecraft:bread", "minecraft:apple",
-            "minecraft:baked_potato", "minecraft:golden_carrot", "minecraft:carrot", "minecraft:melon_slice");
+            "minecraft:baked_potato", "minecraft:golden_carrot", "minecraft:carrot", "minecraft:melon_slice",
+            "minecraft:golden_apple");
     private final Combat combat;
     private int eating;
     private int initialFood;
@@ -30,7 +31,11 @@ final class Food {
     }
 
     static int portions(Observation player) {
-        return player.count(item -> READY.contains(item) || raw(item));
+        return player.count(Food::edible);
+    }
+
+    static boolean edible(String item) {
+        return READY.contains(item) || raw(item);
     }
 
     Controls eat(Observation player) {
