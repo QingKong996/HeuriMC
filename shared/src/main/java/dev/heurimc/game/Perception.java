@@ -24,7 +24,8 @@ public final class Perception {
                 player.getX(), player.getY(), player.getZ(), player.getEyeY(), player.getYRot(), player.getXRot(),
                 player.onGround(), player.isInWater(), player.horizontalCollision, player.getTicksFrozen() > 0,
                 player.getHealth(), player.getFoodData().getFoodLevel(), player.getAirSupply(),
-                inventory.getSelectedSlot(), items, menu(player), Vision.capture(player, verticalFov, aspectRatio));
+                player.getAttackStrengthScale(0.5F) >= 0.98F, inventory.getSelectedSlot(), items, menu(player),
+                Vision.capture(player, verticalFov, aspectRatio));
     }
 
     private static Observation.Menu menu(Player player) {

@@ -11,6 +11,7 @@ public final class SurvivalPolicy implements Policy {
     private final Station bench = new Station(TABLE);
     private final Station furnace = new Station(FURNACE);
     private final Smelting smelting = new Smelting();
+    private final Combat combat = new Combat();
     private final OreMiner iron = new OreMiner(new Shaft(), 16, "iron_ore", "minecraft:raw_iron");
     private Recipe requested;
     private boolean digging;
@@ -26,6 +27,15 @@ public final class SurvivalPolicy implements Policy {
         switch (player.menu().kind()) {
             case "crafting_table" -> {
                 if (requested == null) {
+                    if (player.count("minecraft:stone_pickaxe") > 0 && player.count("minecraft:stone_sword") == 0
+                            && player.count(Crafting::cobble) >= 2) {
+                        if (player.count("minecraft:stick") > 0) {
+                            return crafting.start(player, Recipe.STONE_SWORD);
+                        }
+                        if (player.count(Crafting::planks) >= 2) {
+                            return crafting.start(player, Recipe.STICKS);
+                        }
+                    }
                     return Crafting.close(player);
                 }
                 var recipe = requested;
@@ -58,6 +68,10 @@ public final class SurvivalPolicy implements Policy {
             swimming = 0;
             escapeTicks = 0;
         }
+        var defense = combat.defend(player);
+        if (defense != null) {
+            return defense;
+        }
         if (player.count("minecraft:iron_pickaxe") > 0) {
             return player.still().move(false, player.inWater());
         }
@@ -82,7 +96,8 @@ public final class SurvivalPolicy implements Policy {
             return atBench(player, Recipe.IRON_PICK);
         }
         if (player.count("minecraft:stone_pickaxe") == 0 || pick.durability() < 4) {
-            if (player.count(Crafting::cobble) >= 3) {
+            int needed = pick != null && pick.durability() >= 6 && player.count("minecraft:stone_sword") == 0 ? 5 : 3;
+            if (player.count(Crafting::cobble) >= needed) {
                 return atBench(player, Recipe.STONE_PICK);
             }
             if (pick == null) {

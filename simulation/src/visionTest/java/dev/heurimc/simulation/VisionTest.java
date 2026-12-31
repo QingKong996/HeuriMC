@@ -87,16 +87,23 @@ public final class VisionTest implements ModInitializer {
         if (!player.level().addFreshEntity(stand)) {
             throw new IllegalStateException("Could not create test target");
         }
-        check("Unobstructed entity visible", seesStand(Vision.capture(player, 70, WIDE)));
+        var visible = Vision.capture(player, 70, WIDE);
+        check("Unobstructed entity visible", seesStand(visible));
+        check("Distant entity outside attack reach", visible.targeted() == null);
         wall(Blocks.STONE);
         var blocked = Vision.capture(player, 70, WIDE);
         check("Wall hides block", !sees(blocked, 0, 0, 6));
         check("Wall hides entity", !seesStand(blocked));
+        check("Wall prevents targeting", blocked.targeted() == null);
         check("Wall is first hit", blocked.crosshair() != null
                 && blocked.crosshair().block().equals("minecraft:stone")
                 && blocked.crosshair().face().equals("north"));
         wall(Blocks.AIR);
         check("Removing wall reveals entity", seesStand(Vision.capture(player, 70, WIDE)));
+        stand.snapTo(player.getX(), player.getY(), player.getZ() + 2, 0, 0);
+        var close = Vision.capture(player, 70, WIDE);
+        check("Reachable entity on crosshair", close.targeted() != null
+                && close.targeted().type().equals("minecraft:armor_stand") && close.crosshair() == null);
         stand.setInvisible(true);
         var clear = Vision.capture(player, 70, WIDE);
         check("Invisible entity hidden", !seesStand(clear));

@@ -60,7 +60,8 @@ final class PlayerAdapter {
         if (controls.hotbar() >= 0 && player.getInventory().getSelectedSlot() != controls.hotbar()) {
             actions.setSlot(controls.hotbar() + 1);
         }
-        actions.setForward(controls.forward() ? 1.0F : 0.0F);
+        actions.setSneaking(controls.sneak());
+        actions.setForward(controls.forward() ? 1.0F : controls.backward() ? -1.0F : 0.0F);
         if (attacking != controls.attack()) {
             attacking = controls.attack();
             actions.start(ActionType.ATTACK, attacking ? Action.continuous() : null);

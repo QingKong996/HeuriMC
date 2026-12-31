@@ -39,6 +39,7 @@ public final class Vision {
         var blocks = new LinkedHashSet<BlockFace>();
         var entities = new LinkedHashMap<Entity, SeenEntity>();
         BlockFace crosshair = null;
+        SeenEntity targeted = null;
         Predicate<Entity> visible = entity -> (entity instanceof LivingEntity || entity instanceof ItemEntity
                 || entity instanceof Projectile || entity instanceof EndCrystal)
                 && !entity.isSpectator() && !entity.isInvisibleTo(player);
@@ -55,13 +56,19 @@ public final class Vision {
                 var hit = ProjectileUtil.getEntityHitResult(level, player, eye, limit,
                         new AABB(eye, limit), visible, 0.0F);
                 if (hit != null) {
-                    entities.computeIfAbsent(hit.getEntity(), entity -> {
+                    var entity = hit.getEntity();
+                    boolean center = row == 0 && col == 0;
+                    if (center || !entities.containsKey(entity)) {
                         var point = hit.getLocation();
                         String id = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString();
                         String item = entity instanceof ItemEntity drop
                                 ? BuiltInRegistries.ITEM.getKey(drop.getItem().getItem()).toString() : null;
-                        return new SeenEntity(id, point.x, point.y, point.z, item);
-                    });
+                        var seen = new SeenEntity(id, point.x, point.y, point.z, item);
+                        entities.put(entity, seen);
+                        if (center && eye.distanceTo(point) <= player.entityInteractionRange()) {
+                            targeted = seen;
+                        }
+                    }
                     continue;
                 }
                 if (block.getType() != HitResult.Type.BLOCK) {
@@ -81,6 +88,6 @@ public final class Vision {
                 }
             }
         }
-        return new View(verticalFov, horizontalFov, List.copyOf(blocks), List.copyOf(entities.values()), crosshair);
+        return new View(verticalFov, horizontalFov, List.copyOf(blocks), List.copyOf(entities.values()), crosshair, targeted);
     }
 }

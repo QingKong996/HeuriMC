@@ -101,7 +101,9 @@ public final class Controller {
 
     private static void apply(Options options, Controls controls) {
         options.keyUp.setDown(controls.forward());
+        options.keyDown.setDown(controls.backward());
         options.keyJump.setDown(controls.jump());
+        press(options.keyShift, controls.sneak());
         press(options.keyAttack, controls.attack());
         press(options.keyUse, controls.use());
     }

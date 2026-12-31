@@ -9,7 +9,7 @@ public record Observation(
         double x, double y, double z, double eyeY,
         float yaw, float pitch,
         boolean onGround, boolean inWater, boolean horizontalCollision, boolean freezing,
-        float health, int food, int air,
+        float health, int food, int air, boolean attackReady,
         int selectedSlot,
         List<Stack> inventory,
         Menu menu,
@@ -74,7 +74,7 @@ public record Observation(
     }
 
     public record View(double verticalFov, double horizontalFov, List<BlockFace> blocks,
-                       List<SeenEntity> entities, BlockFace crosshair) {
+                       List<SeenEntity> entities, BlockFace crosshair, SeenEntity targeted) {
         public View {
             blocks = List.copyOf(blocks);
             entities = List.copyOf(entities);
@@ -83,5 +83,13 @@ public record Observation(
 
     public record BlockFace(int x, int y, int z, String block, String face) {}
 
-    public record SeenEntity(String type, double hitX, double hitY, double hitZ, String item) {}
+    public record SeenEntity(String type, double hitX, double hitY, double hitZ, String item) {
+        public double distance(Observation player) {
+            return Math.hypot(Math.hypot(hitX - player.x(), hitZ - player.z()), hitY - player.eyeY());
+        }
+
+        public Controls aim(Observation player) {
+            return Pos.aim(player, hitX, hitY, hitZ);
+        }
+    }
 }

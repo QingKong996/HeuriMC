@@ -10,6 +10,7 @@ final class Crafting {
         STICKS("stick", "P", "P"),
         WOOD_PICK("wooden_pickaxe", "PPP", " S ", " S "),
         STONE_PICK("stone_pickaxe", "CCC", " S ", " S "),
+        STONE_SWORD("stone_sword", "C", "C", "S"),
         FURNACE("furnace", "CCC", "C C", "CCC"),
         IRON_PICK("iron_pickaxe", "III", " S ", " S ");
 
