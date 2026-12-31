@@ -8,12 +8,12 @@ final class Smelting {
     private int lastAction;
     private int lastProduct;
 
-    Controls iron(Observation player) {
+    Controls step(Observation player) {
         var menu = player.menu();
         var still = player.still();
         Stack cursor = menu.cursor();
         if (cursor != null) {
-            if (cursor.item().equals("minecraft:raw_iron") && menu.at(0) == null) {
+            if ((cursor.item().equals("minecraft:raw_iron") || Food.raw(cursor.item())) && menu.at(0) == null) {
                 return still.click(0, 0, Input.PICKUP);
             }
             if (fuel(cursor.item()) && menu.at(1) == null && !menu.lit() && menu.at(0) != null) {
@@ -30,11 +30,14 @@ final class Smelting {
             return still;
         }
         if (menu.at(0) == null) {
-            Stack iron = player.find("minecraft:raw_iron"::equals);
-            if (iron == null) {
+            Stack ingredient = player.find("minecraft:raw_iron"::equals);
+            if (ingredient == null) {
+                ingredient = player.find(Food::raw);
+            }
+            if (ingredient == null) {
                 return Crafting.close(player);
             }
-            source = menu.inventorySlot(iron.slot());
+            source = menu.inventorySlot(ingredient.slot());
             return still.click(source, 0, Input.PICKUP);
         }
         if (!menu.lit() && menu.at(1) == null) {

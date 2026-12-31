@@ -24,7 +24,7 @@ final class GatherWood {
     }
 
     Controls step(Observation player) {
-        if (player.inWater() && !player.onGround()) {
+        if (player.inWater() && player.air() < 200) {
             if (target != null) {
                 forget(player);
             }
@@ -90,6 +90,10 @@ final class GatherWood {
             if (cross.block().endsWith("_leaves") || cross.block().endsWith("_grass")
                     || cross.block().equals("minecraft:vine") || cross.block().equals("minecraft:fern")) {
                 return aim.move(distance > 1.7, player.inWater()).mine();
+            }
+            if ((cross.block().equals("minecraft:dirt") || cross.block().equals("minecraft:grass_block"))
+                    && cross.y() >= player.y() && Pos.of(cross).distance(player) < distance + 0.6) {
+                return aim.mine();
             }
         }
         return aim.move(distance > 0.9, Explore.jump(player));

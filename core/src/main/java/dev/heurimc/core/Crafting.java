@@ -12,7 +12,10 @@ final class Crafting {
         STONE_PICK("stone_pickaxe", "CCC", " S ", " S "),
         STONE_SWORD("stone_sword", "C", "C", "S"),
         FURNACE("furnace", "CCC", "C C", "CCC"),
-        IRON_PICK("iron_pickaxe", "III", " S ", " S ");
+        BUCKET("bucket", "I I", " I "),
+        FLINT_STEEL("flint_and_steel", "I ", " F"),
+        IRON_PICK("iron_pickaxe", "III", " S ", " S "),
+        DIAMOND_PICK("diamond_pickaxe", "DDD", " S ", " S ");
 
         private final String output;
         private final String[] pattern;
@@ -58,6 +61,8 @@ final class Crafting {
             case 'S' -> item.equals("minecraft:stick");
             case 'C' -> cobble(item);
             case 'I' -> item.equals("minecraft:iron_ingot");
+            case 'F' -> item.equals("minecraft:flint");
+            case 'D' -> item.equals("minecraft:diamond");
             default -> false;
         };
     }

@@ -15,6 +15,7 @@ final class Station {
     private int opening;
     private int wallSide;
     private int lastSeen;
+    private int floorUntil;
 
     Station(String block) {
         this.block = block;
@@ -67,16 +68,18 @@ final class Station {
         if (station != null && player.tick() - lastSeen > 20 && station.distance(player) > 4) {
             station = null;
         }
-        if (station != null || player.tick() < waitUntil) {
+        if (station != null || player.tick() < waitUntil || player.tick() < floorUntil || base != null) {
             return open(player);
         }
         var item = player.find(block::equals);
         if (item == null) {
             return scan(player);
         }
-        if (++opening > 95) {
+        if (++opening > 70) {
             wallSide = (wallSide + 1) % 4;
             opening = 0;
+            floorUntil = player.tick() + 34;
+            return Controls.look(player.yaw(), 55);
         }
         int dx = switch (wallSide) {
             case 2 -> 1;
@@ -115,9 +118,6 @@ final class Station {
             return aim.interact();
         }
         wallSide = (wallSide + 1) % 4;
-        if (wallSide == 0) {
-            return open(player);
-        }
         return player.still();
     }
 
@@ -141,6 +141,7 @@ final class Station {
             var aim = station.aim(player);
             if (station.matches(cross) && cross.block().equals(block)) {
                 waitUntil = player.tick() + 6;
+                opening = 0;
                 return player.still().interact();
             }
             if (Mining.aligned(player, aim) && cross != null && (cross.block().endsWith("_leaves")
@@ -172,6 +173,13 @@ final class Station {
             return scan(player);
         }
         var aim = Pos.aim(player, base.x() + 0.5, base.y() + 1.0, base.z() + 0.5);
+        if (Mining.aligned(player, aim) && cross != null && cross.x() == base.x() && cross.z() == base.z()
+                && (cross.block().equals("minecraft:leaf_litter") || cross.block().equals("minecraft:snow")
+                || cross.block().equals("minecraft:wildflowers") || cross.block().equals("minecraft:fern")
+                || cross.block().endsWith("_grass") || cross.block().equals("minecraft:vine"))) {
+            base = null;
+            return player.still().mine();
+        }
         if (player.tick() - acquired > 18) {
             avoid.put(base, player.tick() + 120);
             base = null;
@@ -201,7 +209,7 @@ final class Station {
             var position = Pos.of(face);
             double distance = position.distance(player);
             double score = Math.abs(distance - 1.65) + Math.abs(face.y() + 1 - player.y());
-            if (distance > 1.18 && distance < 3.1 && score < cost && !avoid.containsKey(position)) {
+            if (distance > 1.02 && distance < 3.1 && score < cost && !avoid.containsKey(position)) {
                 best = position;
                 cost = score;
             }

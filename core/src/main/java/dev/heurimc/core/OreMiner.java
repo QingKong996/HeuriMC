@@ -4,8 +4,9 @@ import java.util.HashMap;
 import java.util.Map;
 
 final class OreMiner {
-    private final Shaft shaft;
+    private final Shaft shaft = new Shaft();
     private final Map<Pos, Integer> skip = new HashMap<>();
+    private final Map<Pos, Integer> visited = new HashMap<>();
     private final int depth;
     private final String ore;
     private final String drop;
@@ -20,9 +21,12 @@ final class OreMiner {
     private int stalled;
     private Pos previous;
     private int atLevel;
+    private int mined;
+    private int before;
+    private int wetUntil;
+    private int scanLevel = Integer.MAX_VALUE;
 
-    OreMiner(Shaft shaft, int depth, String ore, String drop) {
-        this.shaft = shaft;
+    OreMiner(int depth, String ore, String drop) {
         this.depth = depth;
         this.ore = ore;
         this.drop = drop;
@@ -30,16 +34,26 @@ final class OreMiner {
 
     Controls step(Observation player) {
         if (player.inWater()) {
-            return Controls.look(heading, -20).move(true, true);
+            wetUntil = player.tick() + 240;
+            shaft.follow(heading);
+            return Controls.look(heading, -8).move(true, true);
         }
         var feet = Pos.feet(player);
         if (!player.onGround()) {
             return player.still();
         }
         if (feet.y() < lastLevel) {
-            scan = 4;
             lastLevel = feet.y();
             atLevel = player.tick();
+        }
+        if (scanLevel != feet.y()) {
+            scanLevel = feet.y();
+            scan = 4;
+        }
+        if (mined > 0 && target != null && player.count(drop) > before) {
+            target = null;
+            mined = 0;
+            scan = 6;
         }
         if (player.tick() >= ignoreDrops) {
             for (var entity : player.view().entities()) {
@@ -50,9 +64,12 @@ final class OreMiner {
                     ignoreDrops = player.tick() + 100;
                     break;
                 }
+                var aim = entity.aim(player);
+                if (Explore.unsafe(player, aim.yaw())) {
+                    continue;
+                }
                 double distance = Math.hypot(entity.hitX() - player.x(), entity.hitZ() - player.z());
-                var aim = Pos.aim(player, entity.hitX(), entity.hitY(), entity.hitZ());
-                return aim.move(distance > 0.48, entity.hitY() > player.y() + 1.6 && player.onGround());
+                return aim.move(distance > 0.48, entity.hitY() > player.y() + 1.6).sneaking();
             }
         }
         chase = 0;
@@ -67,13 +84,25 @@ final class OreMiner {
             var aim = target.aim(player);
             var hit = player.view().crosshair();
             if (target.matches(hit) && hit.block().endsWith(ore)) {
+                if (mined == 0) {
+                    before = player.count(drop);
+                }
+                mined = player.tick();
                 return Mining.breakBlock(player);
+            }
+            if (mined > 0 && !visible(player) && player.tick() - mined <= 18
+                    && target.distance(player) < 3.5 && !Explore.unsafe(player, aim.yaw())) {
+                return aim.move(target.distance(player) > 0.65, false).sneaking();
             }
             if (!Mining.aligned(player, aim)) {
                 return aim;
             }
             if (hit == null || Mining.liquid(hit.block()) || target.matches(hit) || !visible(player)) {
                 skip.put(target, player.tick() + 100);
+                if (mined > 0) {
+                    scan = 6;
+                    mined = 0;
+                }
                 target = null;
             } else if (hit.y() >= feet.y() && !hit.block().equals("minecraft:bedrock")) {
                 return Mining.breakBlock(player);
@@ -83,9 +112,9 @@ final class OreMiner {
         }
         if (scan > 0) {
             scan--;
-            return Controls.look(90 * scan, 15);
+            return scan >= 4 ? Controls.look(player.yaw(), scan == 4 ? -65 : 68) : Controls.look(90 * scan, 15);
         }
-        if (feet.y() > depth && player.tick() >= nextDescent) {
+        if (feet.y() > depth && player.tick() >= nextDescent && player.tick() >= wetUntil) {
             if (player.tick() - atLevel < 185) {
                 return shaft.descend(player);
             }
@@ -121,7 +150,8 @@ final class OreMiner {
             if (distance < nearest && !skip.containsKey(pos)) {
                 nearest = distance;
                 target = pos;
-                deadline = player.tick() + 125;
+                mined = 0;
+                deadline = player.tick() + 175;
             }
         }
     }
@@ -130,10 +160,21 @@ final class OreMiner {
         if (feet.equals(previous)) {
             stalled++;
         } else {
+            if (previous != null) {
+                visited.put(previous, player.tick() + 2200);
+                visited.values().removeIf(until -> until <= player.tick());
+            }
             previous = feet;
             stalled = 0;
+            if (visited.containsKey(feet)) {
+                heading = (heading + 90) % 360;
+            }
+            if (feet.y() <= depth + 3) {
+                scan = 5;
+                return Controls.look(heading, -75);
+            }
         }
-        if (stalled > 130 || Explore.unsafe(player, heading)) {
+        if (stalled > 140 || Explore.unsafe(player, heading)) {
             heading = (heading + 90) % 360;
             stalled = 0;
             return Controls.look(heading, 0);
@@ -163,7 +204,8 @@ final class OreMiner {
                 && hit.y() >= feet.y() - 2 && hit.face().equals("up") && !Mining.liquid(hit.block())) {
             return ahead.move(true, false);
         }
-        if (hit != null && hit.y() >= feet.y() && !Mining.liquid(hit.block())) {
+        if (hit != null && hit.y() >= feet.y() && !Mining.liquid(hit.block())
+                && !hit.block().equals("minecraft:obsidian") && !hit.block().equals("minecraft:bedrock")) {
             return Mining.breakBlock(player);
         }
         if (stalled % 8 == 7) {

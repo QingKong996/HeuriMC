@@ -1,37 +1,86 @@
 package dev.heurimc.core;
 
+import java.util.HashMap;
+import java.util.Map;
+
 final class Explore {
+    private final Map<Pos, Integer> visits = new HashMap<>();
     private float heading;
+    private float candidate;
+    private double best;
     private double scan;
     private int nextScan;
     private int stuck;
     private int walkTicks;
+    private double lastX;
+    private double lastZ;
 
     Controls step(Observation player) {
         if (walkTicks == 0 && scan == 0) {
             heading = player.yaw();
+            lastX = player.x();
+            lastZ = player.z();
         }
         if (walkTicks >= nextScan && scan == 0) {
+            if (walkTicks > 0 && Math.hypot(lastX - player.x(), lastZ - player.z()) < 2.5) {
+                heading = (heading + 112) % 360;
+            }
+            lastX = player.x();
+            lastZ = player.z();
+            visits.values().removeIf(until -> until <= player.tick());
+            visits.put(region(player.x(), player.z()), player.tick() + 700);
+            candidate = heading;
+            best = -100;
             scan = 360;
         }
-        if (scan > 0 && !player.inWater()) {
-            double step = Math.min(72, player.view().horizontalFov() * 0.8);
+        if (scan > 0) {
+            consider(player);
+            double step = Math.clamp(player.view().horizontalFov() * 0.8, 12, 72);
             scan = Math.max(0, scan - step);
-            nextScan = walkTicks + 45;
-            return Controls.look((float) (heading + scan), 8);
+            nextScan = walkTicks + 42;
+            if (scan == 0) {
+                heading = candidate;
+            }
+            return Controls.look((float) (heading + scan), 8).move(false, player.inWater());
         }
         walkTicks++;
-        if (player.horizontalCollision()) {
-            stuck++;
-        } else {
-            stuck = 0;
-        }
+        stuck = player.horizontalCollision() ? stuck + 1 : 0;
         if (stuck > 14 || unsafe(player, heading)) {
             heading = (heading + 109) % 360;
             stuck = 0;
             return Controls.look(heading, 25).move(false, player.inWater());
         }
         return Controls.look(heading, 22).move(true, jump(player));
+    }
+
+    private void consider(Observation player) {
+        for (var face : player.view().blocks()) {
+            var point = Pos.of(face);
+            boolean foliage = face.block().endsWith("_leaves");
+            if (!foliage && (!face.face().equals("up") || Mining.liquid(face.block()))) {
+                continue;
+            }
+            double distance = point.distance(player);
+            if (distance < 4 || face.y() < player.y() - 3 || !foliage && face.y() > player.y() + 5) {
+                continue;
+            }
+            float yaw = point.aim(player).yaw();
+            double score = 6 * Math.cos(Math.toRadians(heading - yaw)) + Math.min(12, distance) / 5;
+            if (visits.containsKey(region(face.x(), face.z()))) {
+                score -= 12;
+            }
+            if (foliage) {
+                score += 20;
+            }
+            if (score > best) {
+                best = score;
+                candidate = yaw;
+            }
+        }
+    }
+
+    private static Pos region(double x, double z) {
+        return new Pos((int) Math.floor(x / 6), 0, (int) Math.floor(z / 6));
     }
 
     static boolean jump(Observation player) {

@@ -13,6 +13,10 @@ final class Mining {
     }
 
     static Stack pick(Observation player) {
+        return pick(player, false);
+    }
+
+    static Stack pick(Observation player, boolean preserveIron) {
         Stack best = null;
         int rank = 0;
         for (var stack : player.inventory()) {
@@ -23,6 +27,9 @@ final class Mining {
                 case "minecraft:wooden_pickaxe" -> 1;
                 default -> 0;
             };
+            if (preserveIron && value == 3 && stack.durability() <= 24) {
+                value = 1;
+            }
             if (stack.slot() < 36 && (value > rank || value == rank && best != null
                     && stack.durability() > best.durability())) {
                 best = stack;
@@ -42,7 +49,8 @@ final class Mining {
                  "minecraft:clay", "minecraft:coarse_dirt", "minecraft:podzol", "minecraft:rooted_dirt",
                  "minecraft:snow_block", "minecraft:crafting_table" ->
                     player.find(item -> !item.endsWith("_pickaxe") && !item.endsWith("_sword"));
-            default -> pick(player);
+            default -> pick(player, !hit.block().endsWith("diamond_ore") && !hit.block().endsWith("gold_ore")
+                    && !hit.block().endsWith("redstone_ore") && !hit.block().endsWith("emerald_ore"));
         };
         if (tool != null && tool.slot() != player.selectedSlot()) {
             return Crafting.equip(player, tool.slot());

@@ -34,7 +34,7 @@ public record Controls(float yaw, float pitch, boolean forward, boolean backward
         return new Controls(yaw, pitch, false, false, false, false, false, false, -1, new Click(slot, button, input));
     }
 
-    public enum Input { PICKUP, QUICK_MOVE, SWAP, CLOSE }
+    public enum Input { PICKUP, QUICK_MOVE, SWAP, THROW, CLOSE }
 
     public record Click(int slot, int button, Input input) {}
 }
