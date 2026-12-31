@@ -18,6 +18,7 @@ final class Obsidian {
     private int poured;
     private int draining;
     private int deadline;
+    private int approachUntil;
     private int picked;
     private int pickupUntil;
     private int scan;
@@ -68,8 +69,7 @@ final class Obsidian {
                 continue;
             }
             Pos pos = Pos.of(face);
-            if (Math.abs(pos.x() + 0.5 - player.x()) < 0.82
-                    && Math.abs(pos.z() + 0.5 - player.z()) < 0.82 && pos.y() < player.y()) {
+            if (supporting(player, pos)) {
                 continue;
             }
             double distance = Math.hypot(pos.distance(player), pos.y() + 0.5 - player.eyeY());
@@ -79,7 +79,8 @@ final class Obsidian {
             }
         }
         if (target != null) {
-            deadline = player.tick() + 285;
+            approachUntil = player.tick() + 34;
+            deadline = player.tick() + 319;
             picked = player.count(OBSIDIAN);
             mining = false;
             return target.aim(player);
@@ -126,12 +127,12 @@ final class Obsidian {
         double nearest = 3.7;
         for (var face : player.view().blocks()) {
             if (!face.face().equals("up") || face.y() < lake.y() || face.y() > lake.y() + 1
-                    || Mining.liquid(face.block()) || face.block().equals("minecraft:obsidian")) {
+                    || Mining.liquid(face.block()) || Mining.vegetation(face.block())) {
                 continue;
             }
             Pos position = Pos.of(face);
             double distance = Math.hypot(face.x() - lake.x(), face.z() - lake.z());
-            double score = distance + 0.1 * position.distance(player);
+            double score = distance + 0.25 * position.distance(player);
             if (score < nearest && position.distance(player) < 3.5) {
                 nearest = score;
                 best = position;
@@ -156,8 +157,13 @@ final class Obsidian {
         return player.still().interact();
     }
 
+    private static boolean supporting(Observation player, Pos pos) {
+        return pos.y() < player.y() && Math.abs(pos.x() + 0.5 - player.x()) < 0.82
+                && Math.abs(pos.z() + 0.5 - player.z()) < 0.82;
+    }
+
     private Controls extract(Observation player) {
-        if (player.count(OBSIDIAN) > picked || player.tick() > deadline) {
+        if (player.count(OBSIDIAN) > picked || player.tick() > deadline || supporting(player, target)) {
             skipped.put(target, player.tick() + 250);
             target = null;
             scan = 5;
@@ -166,6 +172,10 @@ final class Obsidian {
         var hit = player.view().crosshair();
         var aim = target.aim(player);
         if (target.matches(hit) && hit.block().equals(OBSIDIAN)) {
+            if (!mining && player.tick() < approachUntil && player.onGround() && target.distance(player) > 1.2
+                    && target.y() == Pos.feet(player).y() - 1 && !Explore.unsafe(player, aim.yaw())) {
+                return aim.move(true, false).sneaking();
+            }
             mining = true;
             pickupUntil = player.tick() + 45;
             return Mining.breakBlock(player).sneaking();
