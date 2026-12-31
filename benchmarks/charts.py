@@ -35,6 +35,9 @@ STAGE_LABELS = {
     "furnace": "Furnace",
     "iron_ingot": "Iron ingot",
     "iron_pickaxe": "Iron pickaxe",
+    "bucket": "Bucket",
+    "diamond": "First diamond",
+    "diamond_pickaxe": "Diamond pickaxe",
 }
 
 

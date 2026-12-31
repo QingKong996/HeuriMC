@@ -21,7 +21,7 @@ def simulate(**settings):
             if line.startswith("HeuriMC results: "):
                 folder = ROOT / "runs" / Path(line.removeprefix("HeuriMC results: ").strip()).name
                 LOG.info("Running %s with %s", folder.name, settings)
-            if "HeuriMC tick_limit:" in line or "HeuriMC died:" in line:
+            if "HeuriMC tick_limit:" in line or "HeuriMC died:" in line or "HeuriMC won:" in line:
                 LOG.info("%s", line.strip())
     if not folder or not (folder / "finished.json").is_file():
         raise RuntimeError(f"Simulation stopped before the batch finished (exit {task.returncode})")

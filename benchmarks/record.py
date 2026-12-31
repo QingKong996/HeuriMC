@@ -1,5 +1,6 @@
 import argparse
 import csv
+import gzip
 import hashlib
 import json
 import logging
@@ -20,6 +21,7 @@ LOG = logging.getLogger("heurimc")
 STAGES = (
     "log", "three_logs", "planks", "crafting_table", "wooden_pickaxe", "cobblestone", "stone_pickaxe",
     "raw_iron", "furnace", "iron_ingot", "iron_pickaxe",
+    "bucket", "diamond", "diamond_pickaxe",
 )
 
 
@@ -28,7 +30,9 @@ def read(path):
 
 
 def frames(folder):
-    with (folder / "trace.jsonl").open(encoding="utf-8") as trace:
+    zipped = folder / "trace.jsonl.gz"
+    stream = gzip.open(zipped, "rt", encoding="utf-8") if zipped.exists() else (folder / "trace.jsonl").open(encoding="utf-8")
+    with stream as trace:
         for tick, line in enumerate(trace):
             frame = json.loads(line)
             if frame["observation"]["tick"] != tick:
@@ -55,7 +59,8 @@ def load_batch(folder, vision):
         if (summary["version"] != batch["version"] or summary["minecraft"] != vision["minecraft"]
                 or summary["settings"] != settings or ticks != summary["playerTicks"]
                 or not 0 < ticks <= settings["ticks"] or summary["status"] not in ("tick_limit", "died", "won")
-                or (summary["status"] == "won" and objective != "game_completion")
+                or (summary["status"] == "won" and (objective != "game_completion" or not summary.get("credits")
+                    or not 0 < summary.get("dragonKillTick", 0) < ticks))
                 or (summary["status"] == "tick_limit" and ticks != settings["ticks"])):
             raise ValueError(f"Invalid episode outcome in {episode}")
         trials.append({
@@ -68,6 +73,7 @@ def load_batch(folder, vision):
             "wallSeconds": timing["wallSeconds"],
             "tps": round(summary["tps"], 3),
             "horizontalDistance": round(summary["horizontalDistance"], 3),
+            **({"dragonKillTick": summary["dragonKillTick"]} if summary.get("dragonKillTick") else {}),
         })
     if objective not in (*STAGES, "survival", "game_completion"):
         raise ValueError(f"Unknown benchmark objective {objective}")

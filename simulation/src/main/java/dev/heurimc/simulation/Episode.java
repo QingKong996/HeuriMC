@@ -10,16 +10,20 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.SharedConstants;
 import net.minecraft.server.ServerTickRateManager;
 import net.minecraft.stats.Stats;
+import net.minecraft.world.entity.EntityTypes;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.BufferedWriter;
 import java.io.IOException;
+import java.io.OutputStreamWriter;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.util.zip.GZIPOutputStream;
 
 final class Episode implements AutoCloseable {
     private static final Logger LOG = LoggerFactory.getLogger(Episode.class);
@@ -34,6 +38,9 @@ final class Episode implements AutoCloseable {
     private int ticks;
     private int initialPlayerTick;
     private int initialDeaths;
+    private int initialDragons;
+    private int dragonKillTick;
+    private boolean startedWithCredits;
     private long startNanos;
     private double horizontalDistance;
     private Summary summary;
@@ -41,7 +48,13 @@ final class Episode implements AutoCloseable {
     Episode(Simulation.Settings settings, Policy policy) throws IOException {
         this.settings = settings;
         this.policy = policy;
-        trace = Files.newBufferedWriter(Path.of("trace.jsonl"), StandardOpenOption.CREATE_NEW);
+        if (settings.ticks() >= 20000) {
+            var file = Files.newOutputStream(Path.of("trace.jsonl.gz"), StandardOpenOption.CREATE_NEW);
+            var compressed = new GZIPOutputStream(file, 65536);
+            trace = new BufferedWriter(new OutputStreamWriter(compressed, StandardCharsets.UTF_8));
+        } else {
+            trace = Files.newBufferedWriter(Path.of("trace.jsonl"), StandardOpenOption.CREATE_NEW);
+        }
     }
 
     void start(EntityPlayerMPFake player, ServerTickRateManager clock) {
@@ -49,6 +62,8 @@ final class Episode implements AutoCloseable {
         adapter = new PlayerAdapter(player, settings);
         initialPlayerTick = player.tickCount;
         initialDeaths = player.getStats().getValue(Stats.CUSTOM, Stats.DEATHS);
+        initialDragons = player.getStats().getValue(Stats.ENTITY_KILLED, EntityTypes.ENDER_DRAGON);
+        startedWithCredits = player.seenCredits;
         if (settings.mode().equals("sprint")) {
             clock.requestGameToSprint(settings.ticks());
         }
@@ -72,22 +87,31 @@ final class Episode implements AutoCloseable {
 
     boolean afterTick() {
         ticks++;
-        horizontalDistance += Math.hypot(player.getX() - current.x(), player.getZ() - current.z());
+        if (current.dimension().equals(player.level().dimension().identifier().toString())) {
+            horizontalDistance += Math.hypot(player.getX() - current.x(), player.getZ() - current.z());
+        }
         boolean died = player.isDeadOrDying() || player.getStats().getValue(Stats.CUSTOM, Stats.DEATHS) > initialDeaths;
-        if (!died && !player.isAlive()) {
+        if (dragonKillTick == 0 && current.dimension().equals("minecraft:the_end")
+                && player.getStats().getValue(Stats.ENTITY_KILLED, EntityTypes.ENDER_DRAGON) > initialDragons) {
+            dragonKillTick = ticks;
+            LOG.info("HeuriMC defeated the dragon at tick {}", ticks);
+        }
+        boolean won = !died && !startedWithCredits && player.wonGame && player.seenCredits
+                && dragonKillTick > 0 && current.dimension().equals("minecraft:the_end");
+        if (!died && !won && !player.isAlive()) {
             throw new IllegalStateException("Lost simulated player at tick " + ticks);
         }
-        if (!died && ticks < settings.ticks()) {
+        if (!died && !won && ticks < settings.ticks()) {
             return false;
         }
         double seconds = (System.nanoTime() - startNanos) / 1e9;
         double tps = ticks / seconds;
-        String status = died ? "died" : "tick_limit";
+        String status = died ? "died" : won ? "won" : "tick_limit";
         var version = FabricLoader.getInstance().getModContainer("heurimc_simulation").orElseThrow()
                 .getMetadata().getVersion().getFriendlyString();
         summary = new Summary(version, SharedConstants.getCurrentVersion().name(), policy.getClass().getSimpleName(),
                 settings, status, ticks, player.tickCount - initialPlayerTick, seconds, tps, tps / 20.0,
-                horizontalDistance, died ? null : adapter.observe(ticks));
+                horizontalDistance, dragonKillTick, won, died ? null : won ? current : adapter.observe(ticks));
         return true;
     }
 
@@ -115,5 +139,5 @@ final class Episode implements AutoCloseable {
 
     private record Summary(String version, String minecraft, String policy, Simulation.Settings settings,
                            String status, int ticks, int playerTicks, double seconds, double tps, double speedup,
-                           double horizontalDistance, Observation last) {}
+                           double horizontalDistance, int dragonKillTick, boolean credits, Observation last) {}
 }
