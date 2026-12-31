@@ -21,6 +21,7 @@ final class Mining {
                 || block.equals("minecraft:short_grass") || block.equals("minecraft:tall_grass")
                 || block.equals("minecraft:fern") || block.equals("minecraft:large_fern")
                 || block.equals("minecraft:snow") || block.equals("minecraft:vine")
+                || block.equals("minecraft:moss_carpet") || block.equals("minecraft:pink_petals")
                 || block.equals("minecraft:dead_bush") || block.endsWith("_leaves")
                 || block.equals("minecraft:poppy") || block.equals("minecraft:dandelion")
                 || block.equals("minecraft:crimson_roots") || block.equals("minecraft:warped_roots")

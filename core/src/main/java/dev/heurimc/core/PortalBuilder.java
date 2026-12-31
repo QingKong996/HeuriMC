@@ -17,7 +17,9 @@ final class PortalBuilder {
             "minecraft:sandstone", "minecraft:red_sand", "minecraft:podzol",
             "minecraft:mycelium", "minecraft:moss_block", "minecraft:snow_block",
             "minecraft:granite", "minecraft:diorite", "minecraft:andesite", "minecraft:cobblestone",
-            "minecraft:deepslate", "minecraft:cobbled_deepslate", "minecraft:tuff", "minecraft:stone_bricks");
+            "minecraft:deepslate", "minecraft:cobbled_deepslate", "minecraft:tuff", "minecraft:stone_bricks",
+            "minecraft:red_sandstone", "minecraft:mud", "minecraft:muddy_mangrove_roots",
+            "minecraft:calcite", "minecraft:ice", "minecraft:packed_ice", "minecraft:blue_ice");
 
     private record Part(Pos target, Pos support, boolean obsidian) {}
 
@@ -124,9 +126,13 @@ final class PortalBuilder {
         ground.values().removeIf(tick -> tick < now - 70);
         avoid.values().removeIf(until -> until <= now);
         for (var face : player.view().blocks()) {
-            Pos above = Pos.of(face).offset(0, 1, 0);
-            boolean groundBlock = FLOOR.contains(face.block()) || face.block().endsWith("_leaves")
-                    || face.block().endsWith("_planks");
+            String block = face.block();
+            boolean carpet = block.equals("minecraft:snow") || block.equals("minecraft:leaf_litter")
+                    || block.equals("minecraft:moss_carpet") || block.equals("minecraft:pink_petals")
+                    || block.equals("minecraft:wildflowers");
+            Pos above = carpet ? Pos.of(face) : Pos.of(face).offset(0, 1, 0);
+            boolean groundBlock = carpet || FLOOR.contains(block) || block.endsWith("_leaves")
+                    || block.endsWith("_planks") || block.endsWith("terracotta");
             if (face.face().equals("up") && groundBlock) {
                 ground.put(above, now);
             } else if (!groundBlock) {
