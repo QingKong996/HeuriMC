@@ -19,6 +19,7 @@ final class DragonFight {
 
     private boolean ashore;
     private boolean stoneFloor;
+    private int endStoneSteps;
     private boolean edging;
     private Pos anchor;
     private Pos destination;
@@ -293,28 +294,30 @@ final class DragonFight {
             return null;
         }
         double r = Math.hypot(player.x(), player.z());
-        if (r < 66 && stoneFloor) {
+        boolean onIsland = stoneFloor || endStoneSteps >= 2
+                || player.view().blocks().stream().anyMatch(face -> "up".equals(face.face())
+                && END_STONE.equals(face.block()) && Pos.of(face).distance(player) < 3.5);
+        if (r < 78 && onIsland) {
             return leaveBridge();
         }
-        if (anchor == null) {
-            return null;
-        }
-        boolean alongX = Math.abs(anchor.x()) >= Math.abs(anchor.z());
-        int dx = alongX ? (anchor.x() > 0 ? -1 : 1) : 0;
-        int dz = alongX ? 0 : (anchor.z() > 0 ? -1 : 1);
+        Pos base = anchor != null ? anchor : Pos.feet(player).offset(0, -1, 0);
+        boolean alongX = Math.abs(player.x()) >= Math.abs(player.z());
+        int dx = alongX ? (player.x() > 0 ? -1 : 1) : 0;
+        int dz = alongX ? 0 : (player.z() > 0 ? -1 : 1);
         double cx = nearCloud != null ? nearCloud.hitX() : player.x() + dx;
         double cz = nearCloud != null ? nearCloud.hitZ() : player.z() + dz;
         double dot = (cx - player.x()) * dx + (cz - player.z()) * dz;
-        int dir = dot > 0 ? -1 : 1;
-        Pos step = anchor.offset(dx * dir, 0, dz * dir);
+        int dir = dot >= 0 ? -1 : 1;
+        Pos step = base.offset(dx * dir, 0, dz * dir);
         for (var face : player.view().blocks()) {
             if ("up".equals(face.face()) && solid(face)
                     && face.x() == step.x() && face.z() == step.z()
-                    && Math.abs(face.y() - anchor.y()) <= 1) {
-                return step.aim(player).move(true, face.y() > anchor.y()).sneaking();
+                    && Math.abs(face.y() - base.y()) <= 1) {
+                return step.aim(player).move(true, face.y() > base.y()).sneaking();
             }
         }
-        return null;
+        float retreatYaw = Pos.aim(player, player.x() - dx * 4.0, player.eyeY(), player.z() - dz * 4.0).yaw();
+        return Controls.look(retreatYaw, 40).move(true, false).sneaking();
     }
 
     private Controls approach(Observation player) {
@@ -339,7 +342,9 @@ final class DragonFight {
                 return below.aim(player).sneaking();
             }
             anchor = below;
-            stoneFloor = END_STONE.equals(hit.block()) && Math.hypot(player.x(), player.z()) < 66;
+            boolean onEnd = END_STONE.equals(hit.block());
+            endStoneSteps = onEnd ? endStoneSteps + 1 : 0;
+            stoneFloor = onEnd && (Math.hypot(player.x(), player.z()) < 76 || endStoneSteps >= 3);
             edging = false;
             clearance = 0;
         }
