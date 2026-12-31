@@ -1,0 +1,116 @@
+package dev.heurimc.core;
+
+import java.util.HashMap;
+import java.util.Map;
+
+final class WaterBucket {
+    private final Map<Pos, Pos> sources = new HashMap<>();
+    private final Map<Pos, Integer> skipped = new HashMap<>();
+    private final Pillar pillar = new Pillar();
+    private final Navigator navigator = new Navigator();
+    private Pos focus;
+    private int timeout;
+    private int used = -10;
+    private Pos destination;
+    private int until;
+
+    void remember(Observation player) {
+        if (player.tick() % 10 != 0) {
+            return;
+        }
+        for (var face : player.view().blocks()) {
+            if (water(face) && face.face().equals("up")) {
+                Pos source = Pos.of(face);
+                sources.put(region(source), source);
+            }
+        }
+    }
+
+    private static Pos region(Pos source) {
+        return new Pos(source.x() >> 3, source.y() >> 3, source.z() >> 3);
+    }
+
+    private static boolean water(Observation.BlockFace face) {
+        return face != null && face.block().equals("minecraft:water");
+    }
+
+    Controls fill(Observation player) {
+        var bucket = player.find("minecraft:bucket"::equals);
+        if (bucket == null || player.air() < 270) {
+            focus = null;
+            return null;
+        }
+        if (player.tick() - used < 6) {
+            return player.still().move(false, player.inWater());
+        }
+        if (focus != null && (player.tick() > timeout || focus.distance(player) > 4.5)) {
+            skipped.put(focus, player.tick() + 150);
+            focus = null;
+        }
+        if (focus == null) {
+            skipped.values().removeIf(end -> end <= player.tick());
+            double best = 4.2;
+            for (var face : player.view().blocks()) {
+                if (!water(face)) {
+                    continue;
+                }
+                Pos source = Pos.of(face);
+                double distance = Math.hypot(source.distance(player), source.y() + 0.7 - player.eyeY());
+                double score = distance + (face.face().equals("up") ? 0 : 0.8);
+                if (score < best && !skipped.containsKey(source)) {
+                    focus = source;
+                    best = score;
+                }
+            }
+            timeout = player.tick() + 10;
+        }
+        if (focus == null) {
+            return null;
+        }
+        if (player.selectedSlot() != bucket.slot()) {
+            return Crafting.equip(player, bucket.slot());
+        }
+        var hit = player.view().crosshair();
+        if (water(hit) && focus.matches(hit)) {
+            skipped.put(focus, player.tick() + 240);
+            focus = null;
+            used = player.tick();
+            return player.still().interact();
+        }
+        var aim = Pos.aim(player, focus.x() + 0.5, focus.y() + 0.6, focus.z() + 0.5);
+        if (Mining.aligned(player, aim)) {
+            skipped.put(focus, player.tick() + 100);
+            focus = null;
+        }
+        return aim.move(false, player.inWater());
+    }
+
+    Controls seek(Observation player) {
+        if (destination != null && (player.tick() > until || destination.distance(player) < 1.7)) {
+            sources.remove(region(destination));
+            destination = null;
+        }
+        if (destination == null) {
+            double nearest = 160;
+            for (var source : sources.values()) {
+                if (Math.abs(source.y() - player.y()) > 7) {
+                    continue;
+                }
+                double distance = source.distance(player);
+                if (distance < nearest) {
+                    nearest = distance;
+                    destination = source;
+                    until = player.tick() + 100 + (int) (distance * 14);
+                }
+            }
+        }
+        if (destination != null) {
+            if (destination.distance(player) < 3.5) {
+                return destination.aim(player).move(false, player.inWater());
+            }
+            return navigator.toward(player, destination.x() + 0.5, destination.z() + 0.5, 2);
+        }
+        var ascend = pillar.surface(player);
+        return ascend == null ? navigator.wander(player) : ascend;
+    }
+}

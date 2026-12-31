@@ -1,0 +1,339 @@
+package dev.heurimc.core;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+final class PortalBuilder {
+    private static final String OBSIDIAN = "minecraft:obsidian";
+    private static final String FLINT = "minecraft:flint_and_steel";
+    private static final String PORTAL = "minecraft:nether_portal";
+    private static final int[] DIRECTIONS = {1, 0, -1, 0, 1};
+    private static final Set<String> FLOOR = Set.of(
+            "minecraft:grass_block", "minecraft:dirt", "minecraft:coarse_dirt",
+            "minecraft:stone", "minecraft:gravel", "minecraft:sand", "minecraft:clay",
+            "minecraft:sandstone", "minecraft:red_sand", "minecraft:podzol",
+            "minecraft:mycelium", "minecraft:moss_block", "minecraft:snow_block",
+            "minecraft:granite", "minecraft:diorite", "minecraft:andesite", "minecraft:cobblestone",
+            "minecraft:deepslate", "minecraft:cobbled_deepslate", "minecraft:tuff", "minecraft:stone_bricks");
+
+    private record Part(Pos target, Pos support, boolean obsidian) {}
+
+    private record Site(Pos stand, int dx, int dz) {
+        Pos at(int across, int height, int depth) {
+            return stand.offset(dx * depth - dz * across, height, dz * depth + dx * across);
+        }
+
+        boolean supported(Set<Pos> ground) {
+            for (int x = -1; x <= 2; x++) {
+                if (!ground.contains(at(x, 0, 2))) {
+                    return false;
+                }
+            }
+            for (int x = 0; x <= 1; x++) {
+                if (!ground.contains(at(x, 0, 1)) || !ground.contains(at(x, 0, 3))) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        Controls aim(Observation player, Part part) {
+            Pos base = part.support();
+            Pos target = part.target();
+            return Pos.aim(player,
+                    base.x() + 0.5 + (target.x() - base.x()) * 0.5 - dx * 0.34,
+                    base.y() + 0.5 + (target.y() - base.y()) * 0.5,
+                    base.z() + 0.5 + (target.z() - base.z()) * 0.5 - dz * 0.34);
+        }
+    }
+
+    private final Navigator navigator = new Navigator();
+    private final Pillar scaffold = new Pillar();
+    private final Map<Pos, Integer> ground = new HashMap<>();
+    private final Map<Pos, Integer> avoid = new HashMap<>();
+    private final List<Pos> space = new ArrayList<>();
+    private final List<Part> frame = new ArrayList<>();
+    private Site site;
+    private int sweep;
+    private int wanderUntil;
+    private int deadline;
+    private int index;
+    private int probe;
+    private int waitUntil;
+    private int enterUntil;
+    private int climbFrom = Integer.MIN_VALUE;
+    private int placing;
+    private int lastCount;
+
+    boolean building() {
+        return site != null;
+    }
+
+    Controls step(Observation player) {
+        if (site == null) {
+            return search(player);
+        }
+        if (player.tick() < enterUntil) {
+            return enter(player);
+        }
+        if (player.tick() < waitUntil) {
+            return player.still();
+        }
+        Pos stand = site.stand();
+        if (player.tick() > deadline && index == 0 && placing == 0) {
+            return abandon(player);
+        }
+        if (stand.distance(player) > 0.21 || player.inWater()) {
+            if (stand.distance(player) < 0.9 && player.onGround() && !player.inWater()) {
+                return stand.aim(player).move(true, false).sneaking();
+            }
+            return navigator.toward(player, stand.x() + 0.5, stand.z() + 0.5, 0.18);
+        }
+        if (probe < space.size()) {
+            if (player.onGround() && Math.abs(stand.y() - player.y()) > 0.05) {
+                return abandon(player);
+            }
+            return player.onGround() ? inspect(player) : player.still();
+        }
+        if (index == frame.size()) {
+            return finish(player);
+        }
+        var part = frame.get(index);
+        int desired = Math.max(stand.y(), part.target().y() - 1);
+        if (player.onGround()) {
+            climbFrom = (int) Math.floor(player.y());
+        }
+        if (climbFrom < desired) {
+            var stack = player.find(Mining::filler);
+            return stack != null ? scaffold.rise(player, stack) : scaffold.climb(player);
+        }
+        if (!player.onGround()) {
+            return player.still();
+        }
+        return place(player, part);
+    }
+
+    private Controls search(Observation player) {
+        int now = player.tick();
+        if (player.inWater() || now < wanderUntil || !player.onGround()) {
+            return navigator.wander(player);
+        }
+        ground.values().removeIf(tick -> tick < now - 70);
+        avoid.values().removeIf(until -> until <= now);
+        for (var face : player.view().blocks()) {
+            Pos above = Pos.of(face).offset(0, 1, 0);
+            if (face.face().equals("up") && FLOOR.contains(face.block())) {
+                ground.put(above, now);
+            } else if (!FLOOR.contains(face.block())) {
+                ground.remove(above);
+            }
+        }
+        double best = 6.5;
+        int level = Pos.feet(player).y();
+        for (Pos stand : ground.keySet()) {
+            double distance = stand.distance(player);
+            if (stand.y() != level || distance >= best || avoid.containsKey(stand)) {
+                continue;
+            }
+            for (int i = 0; i < 4; i++) {
+                Site candidate = new Site(stand, DIRECTIONS[i], DIRECTIONS[i + 1]);
+                if (candidate.supported(ground.keySet())) {
+                    site = candidate;
+                    best = distance;
+                    break;
+                }
+            }
+        }
+        if (site != null) {
+            prepare();
+            deadline = now + 550;
+            sweep = 0;
+            navigator.reset();
+            return site.stand().aim(player);
+        }
+        if (++sweep >= 8) {
+            sweep = 0;
+            wanderUntil = now + 55;
+            navigator.reset();
+            return navigator.wander(player);
+        }
+        return Controls.look(player.yaw() + 55, 56);
+    }
+
+    private void prepare() {
+        frame.clear();
+        space.clear();
+        index = 0;
+        probe = -1;
+        for (int y = 0; y <= 5; y++) {
+            space.add(site.at(0, y, 0));
+        }
+        for (int y = 0; y <= 4; y++) {
+            for (int x : new int[]{-1, 2, 0, 1}) {
+                space.add(site.at(x, y, 1));
+                Pos target = site.at(x, y, 2);
+                space.add(target);
+                boolean side = x == -1 || x == 2;
+                if (!side && y != 0 && y != 4) {
+                    continue;
+                }
+                Pos support = !side && y == 4
+                        ? site.at(x == 0 ? -1 : 2, y, 2)
+                        : target.offset(0, -1, 0);
+                frame.add(new Part(target, support, !side || y != 0 && y != 4));
+            }
+        }
+    }
+
+    private Controls abandon(Observation player) {
+        avoid.put(site.stand(), player.tick() + 500);
+        site = null;
+        navigator.reset();
+        return player.still();
+    }
+
+    private static boolean removable(String block) {
+        return block.equals("minecraft:short_grass") || block.equals("minecraft:tall_grass")
+                || block.equals("minecraft:fern") || block.equals("minecraft:large_fern")
+                || block.equals("minecraft:snow") || block.equals("minecraft:vine")
+                || block.equals("minecraft:dead_bush") || block.endsWith("_leaves")
+                || block.equals("minecraft:poppy") || block.equals("minecraft:dandelion");
+    }
+
+    private Controls inspect(Observation player) {
+        for (var face : player.view().blocks()) {
+            String block = face.block();
+            Pos pos = Pos.of(face);
+            if ((Mining.liquid(block) || block.equals("minecraft:fire")
+                    || block.equals("minecraft:cactus")) && pos.distance(player) < 3.8
+                    && Math.abs(pos.y() - player.y()) < 3) {
+                return abandon(player);
+            }
+            if (space.contains(pos) && !removable(block)) {
+                return abandon(player);
+            }
+        }
+        if (probe < 0) {
+            var sky = Controls.look(player.yaw(), -90);
+            if (!Mining.aligned(player, sky)) {
+                return sky;
+            }
+            for (var face : player.view().blocks()) {
+                Pos pos = Pos.of(face);
+                if (pos.y() >= site.stand().y() + 5 && pos.distance(player) < 1.6) {
+                    return abandon(player);
+                }
+            }
+            probe = 0;
+        }
+        Pos target = space.get(probe);
+        var aim = target.aim(player);
+        if (!Mining.aligned(player, aim)) {
+            return aim;
+        }
+        var hit = player.view().crosshair();
+        if (hit != null && space.contains(Pos.of(hit))) {
+            return removable(hit.block()) ? Mining.breakBlock(player) : abandon(player);
+        }
+        probe++;
+        return probe < space.size() ? space.get(probe).aim(player) : player.still();
+    }
+
+    private Controls place(Observation player, Part part) {
+        for (var face : player.view().blocks()) {
+            if (part.target().matches(face) && (part.obsidian() ? OBSIDIAN.equals(face.block()) : Mining.filler(face.block()))) {
+                index++;
+                placing = 0;
+                deadline = player.tick() + 160;
+                return player.still();
+            }
+        }
+        if (placing > 0) {
+            if (player.tick() - placing < 12) {
+                return part.target().aim(player);
+            }
+            if (part.obsidian() && player.count(OBSIDIAN) < lastCount) {
+                index++;
+                placing = 0;
+                return player.still();
+            }
+            placing = 0;
+        }
+        var stack = part.obsidian() ? player.find(OBSIDIAN::equals) : player.find(Mining::filler);
+        if (stack == null) {
+            return part.target().aim(player);
+        }
+        var equip = Mining.equip(player, stack);
+        if (equip != null) {
+            return equip;
+        }
+        var aim = site.aim(player, part);
+        if (!Mining.aligned(player, aim)) {
+            return aim;
+        }
+        var hit = player.view().crosshair();
+        if (part.support().matches(hit) && part.target().equals(Pos.adjacent(hit))) {
+            waitUntil = player.tick() + 5;
+            placing = player.tick();
+            lastCount = player.count(OBSIDIAN);
+            return player.still().interact();
+        }
+        if (hit != null && space.contains(Pos.of(hit)) && removable(hit.block())) {
+            return Mining.breakBlock(player);
+        }
+        if (player.tick() > deadline) {
+            deadline = player.tick() + 125;
+            index = Math.max(0, index - 1);
+        }
+        return part.target().aim(player);
+    }
+
+    private Controls finish(Observation player) {
+        if (!player.onGround()) {
+            return player.still();
+        }
+        var hit = player.view().crosshair();
+        if (player.y() > site.stand().y() + 0.5) {
+            var down = Controls.look(player.yaw(), 90);
+            if (Mining.aligned(player, down) && Pos.feet(player).offset(0, -1, 0).matches(hit)
+                    && Mining.filler(hit.block())) {
+                return Mining.breakBlock(player);
+            }
+            return down;
+        }
+        Pos opening = site.at(0, 1, 2);
+        for (var face : player.view().blocks()) {
+            if (PORTAL.equals(face.block()) && Pos.of(face).distance(player) < 4) {
+                enterUntil = player.tick() + 200;
+                return enter(player);
+            }
+        }
+        var lighter = player.find(FLINT::equals);
+        if (lighter == null) {
+            return opening.aim(player);
+        }
+        var equip = Mining.equip(player, lighter);
+        if (equip != null) {
+            return equip;
+        }
+        var base = opening.offset(0, -1, 0);
+        if (base.matches(hit) && hit.face().equals("up") && OBSIDIAN.equals(hit.block())) {
+            waitUntil = player.tick() + 8;
+            return player.still().interact();
+        }
+        return site.aim(player, new Part(opening, base, false));
+    }
+
+    private Controls enter(Observation player) {
+        Pos opening = site.at(0, 1, 2);
+        double distance = opening.distance(player);
+        if (distance <= 0.28 && player.y() >= opening.y() - 0.05) {
+            return player.still();
+        }
+        boolean jump = player.onGround() && player.y() < opening.y() - 0.1 && distance < 2.5;
+        return opening.aim(player).move(distance > 0.18, jump);
+    }
+}

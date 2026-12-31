@@ -9,6 +9,9 @@ final class Outfit {
     private final Explore forage = new Explore();
     private final OreMiner iron = new OreMiner(16, "iron_ore", "minecraft:raw_iron");
     private final OreMiner diamond = new OreMiner(-53, "diamond_ore", "minecraft:diamond");
+    private final OreMiner gravel = new OreMiner(16, "gravel", "minecraft:gravel");
+    private final Flint flint = new Flint();
+    private final Pillar restock = new Pillar();
     private final Workshop shop;
     private final Food food;
     private boolean underground;
@@ -21,6 +24,17 @@ final class Outfit {
 
     Controls step(Observation player) {
         var pick = Mining.pick(player);
+        boolean obsidian = player.count("minecraft:obsidian") >= 10;
+        boolean diamondTool = player.count("minecraft:diamond_pickaxe") > 0;
+        boolean lighter = player.count("minecraft:flint_and_steel") > 0;
+        boolean bucket = player.count(item -> item.equals("minecraft:bucket") || item.equals("minecraft:water_bucket")) > 0;
+        if (lighter && (obsidian || diamondTool && bucket)) {
+            return shop.pack(player);
+        }
+        int ingots = player.count(IRON);
+        if (!lighter && ingots > 0 && player.count("minecraft:flint") > 0) {
+            return shop.craft(player, Recipe.FLINT_STEEL);
+        }
         if (!underground) {
             if (pick == null) {
                 return start(player);
@@ -32,7 +46,7 @@ final class Outfit {
             if (huntingUntil == 0) {
                 huntingUntil = player.tick() + 680;
             }
-            if (player.y() >= 58 && player.tick() < huntingUntil && Food.portions(player) < 5) {
+            if (player.y() >= 58 && !diamondTool && !bucket && player.tick() < huntingUntil && Food.portions(player) < 5) {
                 var hunt = food.hunt(player);
                 return hunt != null ? hunt : forage.step(player);
             }
@@ -44,27 +58,25 @@ final class Outfit {
         if (player.count("minecraft:stick") < 2) {
             return supply(player, Recipe.STICKS, 2);
         }
-        if (player.count("minecraft:diamond") >= 3) {
+        if (!diamondTool && player.count("minecraft:diamond") >= 3) {
             return shop.craft(player, Recipe.DIAMOND_PICK);
         }
-        boolean ironTool = player.count("minecraft:iron_pickaxe") > 0;
-        int ingots = player.count(IRON);
-        if (!ironTool && ingots >= 3) {
+        boolean ironTool = diamondTool || player.count("minecraft:iron_pickaxe") > 0;
+        if (!obsidian && !ironTool && ingots >= 3) {
             return shop.craft(player, Recipe.IRON_PICK);
         }
-        boolean bucket = player.count(item -> item.equals("minecraft:bucket") || item.equals("minecraft:water_bucket")) > 0;
-        if (!bucket && ingots >= 3) {
+        if (!obsidian && !bucket && ingots >= 3) {
             return shop.craft(player, Recipe.BUCKET);
         }
-        boolean lighter = player.count("minecraft:flint_and_steel") > 0;
-        if (!lighter && ingots > 0 && player.count("minecraft:flint") > 0) {
-            return shop.craft(player, Recipe.FLINT_STEEL);
-        }
-        int needed = (ironTool ? 0 : 3) + (bucket ? 0 : 3) + (lighter ? 0 : 1);
+        int needed = (ironTool || obsidian ? 0 : 3) + (bucket || obsidian ? 0 : 3) + (lighter ? 0 : 1);
         int rock = player.count(Crafting::cobble);
         if (ingots < needed && player.count("minecraft:raw_iron") + ingots >= needed
                 && (shop.hasFurnace(player) || rock >= 8)) {
             return shop.smelt(player);
+        }
+        if (ironTool && bucket && ingots > needed && !player.equipped("minecraft:shield")
+                && player.count("minecraft:shield") == 0 && player.count(Crafting::planks) >= 12) {
+            return shop.craft(player, Recipe.SHIELD);
         }
         int stoneDurability = 0;
         for (var stack : player.inventory()) {
@@ -85,7 +97,22 @@ final class Outfit {
         if (pack != null) {
             return pack;
         }
-        return ingots < needed ? iron.step(player) : diamond.step(player);
+        if (ingots < needed) {
+            return iron.step(player);
+        }
+        if (!lighter) {
+            var gather = flint.step(player);
+            if (gather != null) {
+                return gather;
+            }
+            if (diamondTool || obsidian) {
+                if (player.count("minecraft:gravel") > 0) {
+                    return player.still().move(false, player.inWater());
+                }
+                return gravel.step(player);
+            }
+        }
+        return diamond.step(player);
     }
 
     private Controls start(Observation player) {
@@ -107,7 +134,11 @@ final class Outfit {
 
     private Controls supply(Observation player, Recipe recipe, int planks) {
         if (player.count(Crafting::planks) < planks) {
-            return GatherWood.logs(player) > 0 ? shop.craft(player, Recipe.PLANKS) : wood.step(player);
+            if (GatherWood.logs(player) > 0) {
+                return shop.craft(player, Recipe.PLANKS);
+            }
+            var ascend = restock.surface(player);
+            return ascend != null ? ascend : wood.step(player);
         }
         return shop.craft(player, recipe);
     }

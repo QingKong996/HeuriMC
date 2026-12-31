@@ -15,12 +15,13 @@ final class Backpack {
     private final Map<String, Integer> protectedItems = new HashMap<>();
     private int nextDrop;
 
-    Controls tidy(Observation player) {
-        if (player.tick() == 0) {
-            for (var stack : player.inventory()) {
-                protectedItems.merge(stack.item(), stack.count(), Integer::sum);
-            }
+    void remember(Observation player) {
+        for (var stack : player.inventory()) {
+            protectedItems.merge(stack.item(), stack.count(), Integer::sum);
         }
+    }
+
+    Controls tidy(Observation player) {
         if (player.inventory().size() < 30 || player.tick() < nextDrop
                 || !player.onGround() || player.menu().cursor() != null) {
             return null;
@@ -30,6 +31,9 @@ final class Backpack {
         for (var stack : player.inventory()) {
             if (stack.slot() >= 36 || player.count(stack.item()) - stack.count()
                     < protectedItems.getOrDefault(stack.item(), 0)) {
+                continue;
+            }
+            if (stack.item().equals("minecraft:gravel") && player.count("minecraft:flint_and_steel") == 0) {
                 continue;
             }
             if (SPOIL.contains(stack.item()) || stack.item().endsWith("_sapling")) {
