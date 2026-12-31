@@ -952,7 +952,7 @@ final class DragonFight {
         if (!huntingCrystals && now - flySeen < 80) {
             return Pos.aim(player, flyX, flyY, flyZ);
         }
-        return Pos.aim(player, 0.5, player.y() + 2.8, 0.5);
+        return Pos.aim(player, 0.5, player.y() + 6.0, 0.5);
     }
 
     private Controls travel(Observation player, double x, double z, double stop, boolean sprint) {
@@ -986,7 +986,7 @@ final class DragonFight {
 
         void align(Pos center) {
             x = center.x() + 0.5;
-            y = center.y() + 1.88;
+            y = center.y() + 1.25;
             z = center.z() + 0.5;
         }
 

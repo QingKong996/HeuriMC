@@ -8,7 +8,7 @@ import java.util.List;
 final class CrystalCage {
     private static final String BARS = "minecraft:iron_bars";
     private static final String CRYSTAL = "minecraft:end_crystal";
-    private enum Phase { APPROACH, CLIMB, OPEN, DESCEND, AIM }
+    private enum Phase { APPROACH, CLIMB, OPEN, SHOOT, DESCEND, AIM }
 
     private static final class Cage {
         int lowX, lowY, lowZ;
@@ -59,6 +59,9 @@ final class CrystalCage {
     private int deadline;
     private int ground;
     private int aiming;
+    private int shotTicks;
+    private int pillarShots;
+    private boolean pillarDestroyed;
 
     void observe(BlockFace face) {
         if (BARS.equals(face.block())) {
@@ -74,6 +77,9 @@ final class CrystalCage {
 
     boolean behindBars(double x, double z) {
         for (var cage : cages) {
+            if (cage.opened >= 2) {
+                continue;
+            }
             if (cage.mapped() && Math.abs(cage.center().x() + 0.5 - x) < 2.2
                     && Math.abs(cage.center().z() + 0.5 - z) < 2.2) {
                 return true;
@@ -96,7 +102,7 @@ final class CrystalCage {
     }
 
     boolean elevated() {
-        return phase == Phase.CLIMB || phase == Phase.OPEN || phase == Phase.DESCEND;
+        return phase == Phase.CLIMB || phase == Phase.OPEN || phase == Phase.SHOOT || phase == Phase.DESCEND;
     }
 
     Pos firingAt() {
@@ -125,6 +131,7 @@ final class CrystalCage {
             case APPROACH -> approach(player);
             case CLIMB -> climb(player);
             case OPEN -> open(player);
+            case SHOOT -> shootFromPillar(player);
             case DESCEND -> descend(player);
             case AIM -> aim(player);
         };
@@ -224,9 +231,16 @@ final class CrystalCage {
     }
 
     private Controls open(Observation player) {
-        if (chosen.opened >= 2 || player.health() < 9) {
+        if (player.health() < 9) {
             phase = Phase.DESCEND;
             return descend(player);
+        }
+        if (chosen.opened >= 2) {
+            shotTicks = 0;
+            pillarShots = 0;
+            pillarDestroyed = false;
+            phase = Phase.SHOOT;
+            return shootFromPillar(player);
         }
         Pos bar = center.offset(2 * dx, chosen.opened, 2 * dz);
         var look = bar.aim(player).sneaking();
@@ -245,11 +259,66 @@ final class CrystalCage {
         return look;
     }
 
+    private Controls shootFromPillar(Observation player) {
+        if (player.health() < 9 || pillarShots >= 2) {
+            phase = Phase.DESCEND;
+            return descend(player);
+        }
+        var bow = player.find("minecraft:bow"::equals);
+        if (bow == null || player.count(DragonFight::arrow) == 0) {
+            phase = Phase.DESCEND;
+            return descend(player);
+        }
+        double targetY = pillarShots == 0 ? center.y() + 1.05 : center.y() + 1.55;
+        var aim = Pos.aim(player, center.x() + 0.5, targetY, center.z() + 0.5).sneaking();
+        if (bow.slot() != player.selectedSlot()) {
+            shotTicks = 0;
+            return Crafting.equip(player, bow.slot()).sneaking();
+        }
+        if (shotTicks == 0 && !Mining.aligned(player, aim)) {
+            return aim;
+        }
+        if (shotTicks < 12) {
+            shotTicks++;
+            return aim.interact();
+        }
+        if (shotTicks == 12) {
+            shotTicks++;
+            return aim;
+        }
+        if (shotTicks < 22) {
+            shotTicks++;
+            return aim;
+        }
+        boolean stillThere = false;
+        for (var entity : player.view().entities()) {
+            if (CRYSTAL.equals(entity.type())
+                    && Math.hypot(entity.hitX() - center.x() - 0.5, entity.hitZ() - center.z() - 0.5) < 2.2) {
+                stillThere = true;
+                break;
+            }
+        }
+        if (!stillThere) {
+            pillarDestroyed = true;
+            chosen.checked = player.tick() + 40;
+            phase = Phase.DESCEND;
+            return descend(player);
+        }
+        pillarShots++;
+        shotTicks = 0;
+        return aim;
+    }
+
     private Controls descend(Observation player) {
         if (!player.onGround()) {
             return player.still();
         }
         if (player.y() <= ground + 0.1) {
+            if (pillarDestroyed) {
+                chosen.checked = player.tick() + 40;
+                finish(player, 180);
+                return null;
+            }
             phase = Phase.AIM;
             navigator.reset();
             return aim(player);
