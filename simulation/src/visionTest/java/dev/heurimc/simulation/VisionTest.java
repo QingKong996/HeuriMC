@@ -10,7 +10,12 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import org.slf4j.Logger;
@@ -46,13 +51,35 @@ public final class VisionTest implements ModInitializer {
             put(0, -2, 1, Blocks.STONE);
             put(0, -2, 2, Blocks.STONE);
             wall(Blocks.STONE);
-            publish();
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STONE_SWORD));
+        });
+        ServerTickEvents.START_SERVER_TICK.register(server -> {
+            if (server.getTickCount() == 12) {
+                strike();
+            }
         });
         ServerTickEvents.END_SERVER_TICK.register(server -> {
+            if (server.getTickCount() == 16) {
+                check("Attack input hits a visible mob", player.getMainHandItem().getDamageValue() > 0);
+                publish();
+            }
             if (server.getTickCount() == 40) {
                 player.hurtServer(player.level(), player.damageSources().fellOutOfWorld(), 1000);
             }
         });
+    }
+
+    private void strike() {
+        var cow = EntityTypes.COW.create(player.level(), EntitySpawnReason.COMMAND);
+        cow.setNoAi(true);
+        cow.snapTo(origin.getX() + 0.5, origin.getY() - 1, origin.getZ() + 2.5, 0, 0);
+        player.level().addFreshEntity(cow);
+        player.snapTo(origin.getX() + 0.5, origin.getY() - 1, origin.getZ() + 0.5, 0, 24);
+        var adapter = new PlayerAdapter(player, new Simulation.Settings(1, "sprint", 70, 1920, 1080));
+        var state = adapter.observe(12);
+        check("Visible mob can be targeted", state.view().targeted() != null
+                && state.view().targeted().type().equals("minecraft:cow"));
+        adapter.apply(state, state.still().mine());
     }
 
     private void projection() {

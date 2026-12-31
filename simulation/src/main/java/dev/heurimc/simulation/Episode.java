@@ -23,6 +23,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.zip.GZIPOutputStream;
 
 final class Episode implements AutoCloseable {
@@ -32,11 +34,13 @@ final class Episode implements AutoCloseable {
     private final Simulation.Settings settings;
     private final Policy policy;
     private final BufferedWriter trace;
+    private final List<Transition> transitions = new ArrayList<>();
     private EntityPlayerMPFake player;
     private PlayerAdapter adapter;
     private Observation current;
     private int ticks;
     private int initialPlayerTick;
+    private int previousPlayerTick;
     private int initialDeaths;
     private int initialDragons;
     private int dragonKillTick;
@@ -61,6 +65,7 @@ final class Episode implements AutoCloseable {
         this.player = player;
         adapter = new PlayerAdapter(player, settings);
         initialPlayerTick = player.tickCount;
+        previousPlayerTick = initialPlayerTick;
         initialDeaths = player.getStats().getValue(Stats.CUSTOM, Stats.DEATHS);
         initialDragons = player.getStats().getValue(Stats.ENTITY_KILLED, EntityTypes.ENDER_DRAGON);
         startedWithCredits = player.seenCredits;
@@ -76,7 +81,7 @@ final class Episode implements AutoCloseable {
         }
         current = adapter.observe(ticks);
         Controls controls = policy.decide(current);
-        adapter.apply(controls);
+        adapter.apply(current, controls);
         try {
             JSON.toJson(new Frame(current, controls), trace);
             trace.newLine();
@@ -87,7 +92,16 @@ final class Episode implements AutoCloseable {
 
     boolean afterTick() {
         ticks++;
-        if (current.dimension().equals(player.level().dimension().identifier().toString())) {
+        var dimension = player.level().dimension().identifier().toString();
+        int advanced = player.tickCount - previousPlayerTick;
+        previousPlayerTick = player.tickCount;
+        boolean changed = !current.dimension().equals(dimension);
+        if (advanced != 1 && !(changed && advanced == 2)) {
+            throw new IllegalStateException("Unexpected player tick count " + advanced + " at tick " + ticks);
+        }
+        if (changed) {
+            transitions.add(new Transition(ticks, current.dimension(), dimension, advanced));
+        } else {
             horizontalDistance += Math.hypot(player.getX() - current.x(), player.getZ() - current.z());
         }
         boolean died = player.isDeadOrDying() || player.getStats().getValue(Stats.CUSTOM, Stats.DEATHS) > initialDeaths;
@@ -111,7 +125,7 @@ final class Episode implements AutoCloseable {
                 .getMetadata().getVersion().getFriendlyString();
         summary = new Summary(version, SharedConstants.getCurrentVersion().name(), policy.getClass().getSimpleName(),
                 settings, status, ticks, player.tickCount - initialPlayerTick, seconds, tps, tps / 20.0,
-                horizontalDistance, dragonKillTick, won, died ? null : won ? current : adapter.observe(ticks));
+                horizontalDistance, List.copyOf(transitions), dragonKillTick, won, died ? null : won ? current : adapter.observe(ticks));
         return true;
     }
 
@@ -119,7 +133,8 @@ final class Episode implements AutoCloseable {
         if (summary == null) {
             throw new IllegalStateException("Simulation ended before recording an outcome");
         }
-        if (summary.playerTicks() != summary.ticks()) {
+        int extra = transitions.stream().mapToInt(transition -> transition.playerTicks() - 1).sum();
+        if (summary.playerTicks() != summary.ticks() + extra) {
             throw new IllegalStateException("Player advanced " + summary.playerTicks() + " times in " + ticks + " ticks");
         }
         trace.flush();
@@ -137,7 +152,10 @@ final class Episode implements AutoCloseable {
 
     private record Frame(Observation observation, Controls controls) {}
 
+    private record Transition(int tick, String from, String to, int playerTicks) {}
+
     private record Summary(String version, String minecraft, String policy, Simulation.Settings settings,
                            String status, int ticks, int playerTicks, double seconds, double tps, double speedup,
-                           double horizontalDistance, int dragonKillTick, boolean credits, Observation last) {}
+                           double horizontalDistance, List<Transition> transitions, int dragonKillTick,
+                           boolean credits, Observation last) {}
 }

@@ -56,7 +56,7 @@ final class PlayerAdapter {
         return fov;
     }
 
-    void apply(Controls controls) {
+    void apply(Observation state, Controls controls) {
         actions.look(controls.yaw(), controls.pitch());
         if (controls.hotbar() >= 0 && player.getInventory().getSelectedSlot() != controls.hotbar()) {
             actions.setSlot(controls.hotbar() + 1);
@@ -65,7 +65,8 @@ final class PlayerAdapter {
         actions.setForward(controls.forward() ? 1.0F : controls.backward() ? -1.0F : 0.0F);
         if (attacking != controls.attack()) {
             attacking = controls.attack();
-            actions.start(ActionType.ATTACK, attacking ? Action.continuous() : null);
+            var attack = state.view().targeted() != null ? Action.once() : Action.continuous();
+            actions.start(ActionType.ATTACK, attacking ? attack : null);
         }
         if (using != controls.use()) {
             using = controls.use();
