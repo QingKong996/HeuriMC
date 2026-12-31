@@ -25,7 +25,8 @@ final class WaterLanding {
         if (water != null) {
             var look = water.aim(player);
             if (player.tick() < useAfter) {
-                return look;
+                return !player.onGround() && !player.inWater()
+                        ? look.move(water.distance(player) > 0.22, false) : look;
             }
             var bucket = player.find("minecraft:bucket"::equals);
             if (bucket != null && water.distance(player) < 3 && player.tick() < collectUntil
@@ -41,7 +42,7 @@ final class WaterLanding {
             }
             water = null;
         }
-        if (player.inWater() || player.onGround() || fall < 0.48 || player.tick() < useAfter) {
+        if (player.inWater() || player.onGround() || fall < 0.62 || player.tick() < useAfter) {
             return null;
         }
         var bucket = player.find("minecraft:water_bucket"::equals);
@@ -56,8 +57,8 @@ final class WaterLanding {
         double z = player.z() + vz * eta;
         var down = Pos.aim(player, x, player.y() - 2.5, z);
         if (hit != null && "up".equals(hit.face()) && player.pitch() > 54
-                && Navigator.dryGround(hit.block()) && player.y() - hit.y() < 3.8
-                && Math.abs(hit.x() + 0.5 - x) < 0.85 && Math.abs(hit.z() + 0.5 - z) < 0.85) {
+                && Navigator.dryGround(hit.block()) && player.y() - hit.y() < 4.2
+                && Math.abs(hit.x() + 0.5 - x) < 0.95 && Math.abs(hit.z() + 0.5 - z) < 0.95) {
             water = Pos.adjacent(hit);
             useAfter = player.tick() + 5;
             collectUntil = player.tick() + 17;
