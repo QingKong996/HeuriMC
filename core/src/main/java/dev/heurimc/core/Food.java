@@ -67,7 +67,7 @@ final class Food {
             return null;
         }
         SeenEntity prey = null;
-        double nearest = 12;
+        double nearest = 18;
         for (var entity : player.view().entities()) {
             if (entity.item() != null && raw(entity.item()) && entity.distance(player) < 6) {
                 if (++pursuit > 120) {
@@ -75,7 +75,8 @@ final class Food {
                 }
                 var aim = entity.aim(player);
                 if (!Explore.unsafe(player, aim.yaw())) {
-                    return aim.move(true, Explore.jump(player));
+                    double distance = Math.hypot(entity.hitX() - player.x(), entity.hitZ() - player.z());
+                    return aim.move(distance > 0.4, Explore.jump(player));
                 }
             }
             if (GAME.contains(entity.type()) && entity.distance(player) < nearest) {

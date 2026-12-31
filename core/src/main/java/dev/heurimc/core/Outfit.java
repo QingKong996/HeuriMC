@@ -6,6 +6,7 @@ final class Outfit {
     private static final String IRON = "minecraft:iron_ingot";
     private static final String STONE_PICK = "minecraft:stone_pickaxe";
     private final GatherWood wood = new GatherWood();
+    private final Explore forage = new Explore();
     private final OreMiner iron = new OreMiner(16, "iron_ore", "minecraft:raw_iron");
     private final OreMiner diamond = new OreMiner(-53, "diamond_ore", "minecraft:diamond");
     private final Workshop shop;
@@ -29,13 +30,11 @@ final class Outfit {
                 return pack;
             }
             if (huntingUntil == 0) {
-                huntingUntil = player.tick() + 480;
+                huntingUntil = player.tick() + 680;
             }
-            if (player.y() >= 60 && player.tick() < huntingUntil && Food.portions(player) < 5) {
+            if (player.y() >= 58 && player.tick() < huntingUntil && Food.portions(player) < 5) {
                 var hunt = food.hunt(player);
-                if (hunt != null) {
-                    return hunt;
-                }
+                return hunt != null ? hunt : forage.step(player);
             }
             underground = true;
         }
@@ -92,7 +91,7 @@ final class Outfit {
     private Controls start(Observation player) {
         boolean needTable = !shop.hasTable(player);
         boolean needSticks = player.count("minecraft:stick") < 2;
-        int planks = 35 + (needTable ? 4 : 0) + (needSticks ? 2 : 0);
+        int planks = 27 + (needTable ? 4 : 0) + (needSticks ? 2 : 0);
         int supply = player.count(Crafting::planks);
         if (supply + GatherWood.logs(player) * 4 < planks || player.inWater() || !player.onGround()) {
             return wood.step(player);

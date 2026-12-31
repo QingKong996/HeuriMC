@@ -31,7 +31,7 @@ final class Smelting {
         }
         if (menu.at(0) == null) {
             Stack ingredient = player.find("minecraft:raw_iron"::equals);
-            if (ingredient == null) {
+            if (ingredient == null && (player.count("minecraft:coal") > 0 || player.count(Crafting::planks) > 8)) {
                 ingredient = player.find(Food::raw);
             }
             if (ingredient == null) {

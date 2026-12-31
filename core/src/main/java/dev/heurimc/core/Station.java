@@ -41,7 +41,7 @@ final class Station {
             if (block.equals(entity.item())) {
                 return Pos.aim(player, entity.hitX(), entity.hitY(), entity.hitZ())
                         .move(Math.hypot(entity.hitX() - player.x(), entity.hitZ() - player.z()) > 0.35,
-                                Explore.jump(player));
+                                Explore.jump(player)).sneaking();
             }
         }
         observe(player);
@@ -52,7 +52,7 @@ final class Station {
         if (station.matches(hit) && hit.block().equals(block)) {
             var action = Mining.breakBlock(player);
             if (action.attack()) {
-                return action.move(station.distance(player) > 1.5, player.inWater());
+                return action.move(station.distance(player) > 1.5, player.inWater()).sneaking();
             }
             return action;
         }
@@ -60,7 +60,7 @@ final class Station {
         if (Mining.aligned(player, aim) && hit != null && hit.block().endsWith("_leaves")) {
             return player.still().mine();
         }
-        return aim.move(station.distance(player) > 0.45, Explore.jump(player));
+        return aim.move(station.distance(player) > 0.45, Explore.jump(player)).sneaking();
     }
 
     Controls underground(Observation player) {
