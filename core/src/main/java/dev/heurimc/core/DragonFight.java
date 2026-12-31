@@ -91,9 +91,11 @@ final class DragonFight {
                     return evade;
                 }
             }
-            var approach = approach(player);
-            if (approach != null) {
-                return approach;
+            if (!ashore) {
+                var approach = approach(player);
+                if (approach != null) {
+                    return approach;
+                }
             }
         }
 
@@ -251,7 +253,7 @@ final class DragonFight {
 
     private Controls approach(Observation player) {
         var hit = player.view().crosshair();
-        if (walkingUntil != 0) {
+        if (walkingUntil != 0 && destination != null) {
             boolean arrived = player.onGround() && destination.distance(player) < 0.34
                     && Math.abs(player.y() - destination.y() - 1) < 0.1;
             if (!arrived && player.tick() < walkingUntil) {
@@ -365,6 +367,9 @@ final class DragonFight {
         ashore = true;
         anchor = null;
         destination = null;
+        walkingUntil = 0;
+        edging = false;
+        clearance = 0;
         navigator.reset();
         return null;
     }
