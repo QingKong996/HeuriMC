@@ -11,12 +11,14 @@ final class OreMiner {
     private final Map<Pos, Integer> blocked = new HashMap<>();
     private final Map<Pos, Integer> banks = new HashMap<>();
     private final LavaSeal seal = new LavaSeal();
+    private final ShaftRelocate relocate = new ShaftRelocate();
     private final int depth;
     private final String ore;
     private final String drop;
     private Pos target;
     private int deadline;
     private int descentTicks;
+    private int descentNoSwing;
     private int nextDescent;
     private int scan;
     private int chase;
@@ -24,6 +26,8 @@ final class OreMiner {
     private int heading;
     private int stalled;
     private Pos previous;
+    private Pos turnSpot;
+    private int turnsAtFeet;
     private int mined;
     private int before;
     private int wetUntil;
@@ -80,6 +84,7 @@ final class OreMiner {
                 mined = 0;
             }
             bridge = null;
+            relocate.reset();
             shaft.reset();
             nextDescent = now + 180;
             return turn(player, Pos.feet(player));
@@ -91,11 +96,28 @@ final class OreMiner {
     private Controls mine(Observation player, boolean visibleOnly) {
         if (player.inWater()) {
             bridge = null;
+            relocate.reset();
             wetUntil = player.tick() + 240;
             shaft.follow(heading);
             return Controls.look(heading, -8).move(true, true);
         }
         var feet = Pos.feet(player);
+        if (relocate.active()) {
+            var action = relocate.step(player, banks);
+            if (action != null) {
+                return action;
+            }
+            shaft.reset();
+            descentTicks = 0;
+            descentNoSwing = 0;
+            stalled = 0;
+            turnsAtFeet = 0;
+            if (relocate.relocated(feet)) {
+                nextDescent = 0;
+            } else {
+                nextDescent = Math.max(nextDescent, player.tick() + 160);
+            }
+        }
         if (!player.onGround()) {
             return player.still();
         }
@@ -129,6 +151,7 @@ final class OreMiner {
         if (scanLevel != feet.y()) {
             scanLevel = feet.y();
             descentTicks = 0;
+            descentNoSwing = 0;
             scan = 4;
         }
         if (mined > 0 && target != null && player.count(drop) > before) {
@@ -208,12 +231,37 @@ final class OreMiner {
             return scan >= 4 ? Controls.look(player.yaw(), scan == 4 ? -65 : 68) : Controls.look(90 * scan, 15);
         }
         if (feet.y() > depth && player.tick() >= nextDescent && player.tick() >= wetUntil) {
-            if (++descentTicks <= 185) {
-                return shaft.descend(player).sneaking();
+            if (relocate.isBadSpot(feet, player.tick())) {
+                if (relocate.begin(player, feet)) {
+                    var move = relocate.step(player, banks);
+                    if (move != null) {
+                        return move;
+                    }
+                }
+                nextDescent = player.tick() + 160;
+            } else if (++descentTicks <= 185) {
+                var action = shaft.descend(player).sneaking();
+                descentNoSwing = action.attack() ? 0 : descentNoSwing + 1;
+                if (descentNoSwing < 75) {
+                    return action;
+                }
+                relocate.markBad(feet, player.tick());
+                descentTicks = 0;
+                descentNoSwing = 0;
+                if (relocate.begin(player, feet)) {
+                    var move = relocate.step(player, banks);
+                    if (move != null) {
+                        return move;
+                    }
+                }
+                nextDescent = player.tick() + 240;
+            } else {
+                relocate.markBad(feet, player.tick());
+                nextDescent = player.tick() + 320;
             }
-            nextDescent = player.tick() + 320;
         }
         descentTicks = 0;
+        descentNoSwing = 0;
         var action = tunnel(player, feet);
         shaft.follow(heading);
         return action;
@@ -269,6 +317,7 @@ final class OreMiner {
                 visited.values().removeIf(until -> until <= player.tick());
             }
             previous = feet;
+            turnsAtFeet = 0;
             if (!visited.containsKey(feet)) {
                 stalled = 0;
                 if (feet.y() <= depth + 3) {
@@ -285,7 +334,8 @@ final class OreMiner {
         }
         if (stalled > 140 || Explore.unsafe(player, heading)) {
             if (!hazardAhead(player, front) && player.count(Mining::filler) >= 3
-                    && blocked.getOrDefault(front, 0) <= player.tick()) {
+                    && blocked.getOrDefault(front, 0) <= player.tick()
+                    && (feet.y() <= depth || ShaftRelocate.hasVisibleLanding(player, feet, heading))) {
                 bridge = new Passage();
                 bridge.start(player, front.x() + 0.5, front.z() + 0.5);
                 return player.still().sneaking();
@@ -342,6 +392,9 @@ final class OreMiner {
         if (hit != null && hit.y() >= feet.y() && Mining.vegetation(hit.block())) {
             return Mining.breakBlock(player);
         }
+        if (feet.y() > depth && stalled >= 28) {
+            return turn(player, feet);
+        }
         if (stalled % 8 == 7) {
             return Controls.look(heading, 0);
         }
@@ -374,9 +427,22 @@ final class OreMiner {
     }
 
     private Controls turn(Observation player, Pos feet) {
+        if (feet.equals(turnSpot)) {
+            turnsAtFeet++;
+        } else {
+            turnSpot = feet;
+            turnsAtFeet = 1;
+        }
         blocked.put(ahead(feet, heading), player.tick() + 1200);
         heading = choose(feet, player.tick());
         stalled = 0;
+        if (turnsAtFeet >= 4 && relocate.begin(player, feet)) {
+            turnsAtFeet = 0;
+            var move = relocate.step(player, banks);
+            if (move != null) {
+                return move;
+            }
+        }
         return Controls.look(heading, 0);
     }
 
