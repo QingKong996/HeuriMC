@@ -159,11 +159,15 @@ final class LavaEscape {
         if (player.onGround() && onMagma(player) && (player.burning() || now - lastLavaTick <= 100)) {
             return true;
         }
-        if (player.onGround() && player.burning() && now < eatUntil && !imminentThreat(player)) {
-            return true;
-        }
-        return player.onGround() && player.burning() && player.health() <= 12.0f
-                && player.find("minecraft:golden_apple"::equals) != null && !imminentThreat(player);
+        return player.onGround() && player.burning() && !imminentThreat(player)
+                && (now < eatUntil || player.health() <= 12.0f && player.find("minecraft:golden_apple"::equals) != null
+                || afterburnMeal(player));
+    }
+
+    // A poured bucket may have solidified the descent channel. Regenerate before resuming it.
+    private static boolean afterburnMeal(Observation player) {
+        return player.dimension().equals("minecraft:overworld") && player.health() <= 14.5f && player.food() < 20
+                && player.count("minecraft:water_bucket") == 0 && !Combat.immediateThreat(player);
     }
 
     Controls step(Observation player, Pos safe, Pos previous, boolean allowItems) {
@@ -175,14 +179,12 @@ final class LavaEscape {
         observe(player);
         if (player.inLava()) {
             lastLavaTick = now;
-            if (lavaSurfaceY == Integer.MIN_VALUE) {
+            if (lavaSurfaceY == Integer.MIN_VALUE || player.y() >= lavaSurfaceY + 1.25) {
                 lavaSurfaceY = (int) Math.floor(player.y());
-            } else {
-                lavaSurfaceY = Math.max(lavaSurfaceY, (int) Math.floor(player.y()));
             }
         }
 
-        // Grounded outside lava: handle magma recovery or emergency golden apple eating
+        // Grounded outside lava: handle magma recovery or emergency eating.
         if (!player.inLava() && player.onGround()) {
             bank = null;
             bankIsMagma = false;
@@ -191,9 +193,9 @@ final class LavaEscape {
             }
             pendingWall = pendingPlace = null;
             if (allowItems && player.burning() && !imminentThreat(player)) {
-                var gapple = emergencyEat(player, true, true);
-                if (gapple != null) {
-                    return gapple;
+                var meal = emergencyEat(player, true, !afterburnMeal(player));
+                if (meal != null) {
+                    return meal;
                 }
             }
             return null;
@@ -228,9 +230,24 @@ final class LavaEscape {
             }
         }
 
-        // 1. Check for a reachable non-magma dry bank first
+        // Stay on course as the jump crests above the bank's normal swimming range.
+        if (!inLava && bankIsMagma && bank != null && now < bankUntil && bank.distance(player) < 1.4
+                && magmaBanks.getOrDefault(bank, 0) > now && clearHeadroom(bank, now)) {
+            return climbToward(player, bank, false, true);
+        }
+        // A crouched landing on adjacent magma beats aiming through a wall for a distant bank.
         Pos dry = bestBank(player, dryBanks, 7.0);
-        if (dry != null && (bank == null || bankIsMagma || dry.distance(player) + 0.5 < bank.distance(player))) {
+        Pos magma = bestBank(player, magmaBanks, 7.0);
+        boolean beside = magma != null && magma.y() == lavaSurfaceY && magma.distance(player) < 1.4
+                && (dry == null || dry.distance(player) > 1.5)
+                && player.dimension().equals("minecraft:the_nether");
+        if (beside && (bank == null || now >= bankUntil || !bankIsMagma && bank.distance(player) > 1.5)) {
+            bank = magma;
+            bankIsMagma = true;
+            bankUntil = now + 35;
+            stuckTicks = 0;
+        } else if (!beside && dry != null
+                && (bank == null || bankIsMagma || dry.distance(player) + 0.5 < bank.distance(player))) {
             bank = dry;
             bankIsMagma = false;
             bankUntil = now + 30;
@@ -251,7 +268,7 @@ final class LavaEscape {
         }
 
         // 2. While in lava, try placing a wall-supported dry foothold right next to us when allowed
-        if (inLava && allowItems && now >= placeCooldownUntil && pickBlock(player) != null) {
+        if (inLava && allowItems && !beside && now >= placeCooldownUntil && pickBlock(player) != null) {
             SeenFace candidate = bestWallFoothold(player);
             if (candidate != null) {
                 pendingWall = candidate.wall();
@@ -267,14 +284,13 @@ final class LavaEscape {
         }
 
         // 3. Emergency fallback: climb onto a nearby magma_block bank (0 dmg once sneaking on it!)
-        Pos magma = bestBank(player, magmaBanks, 7.0);
         if (magma != null && (bank == null || now >= bankUntil || magma.distance(player) + 0.5 < bank.distance(player))) {
             bank = magma;
             bankIsMagma = true;
             bankUntil = now + 32;
         }
         if (bank != null && now < bankUntil) {
-            if (inLava && player.horizontalCollision() && ++stuckTicks > 10) {
+            if (inLava && player.horizontalCollision() && (!beside || riseRate < 0.005) && ++stuckTicks > 10) {
                 if (bankIsMagma) {
                     magmaBanks.remove(bank);
                 } else {
@@ -364,7 +380,11 @@ final class LavaEscape {
             placeTries++;
             return aim.interact().move(false, inLava);
         }
-        if (!Mining.aligned(player, aim)) {
+        // While rising, the desired pitch changes every tick even against the same obstruction.
+        boolean occluded = inLava && hit != null && !pendingWall.matches(hit) && Navigator.dryGround(hit.block())
+                && Math.abs(player.pitch() - aim.pitch()) < 3
+                && Math.cos(Math.toRadians(player.yaw() - aim.yaw())) > 0.999;
+        if (!occluded && !Mining.aligned(player, aim)) {
             return aim.move(false, inLava);
         }
         placeTries++;
@@ -525,8 +545,8 @@ final class LavaEscape {
             String block = face.block();
             if (block.equals("minecraft:lava")) {
                 lavaCells.put(pos, now + 80);
-                if (face.face().equals("up") && pos.distance(player) < 4.0
-                        && Math.abs(pos.y() - player.y()) <= 2.0) {
+                if (player.inLava() && face.face().equals("up") && pos.distance(player) < 1.3
+                        && Math.abs(pos.y() - player.y()) <= 1.0) {
                     lavaSurfaceY = Math.max(lavaSurfaceY, pos.y());
                 }
                 dryBanks.remove(pos);

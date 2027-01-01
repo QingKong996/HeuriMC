@@ -435,9 +435,13 @@ final class Combat {
                     return equip != null ? equip : spider.aim(player);
                 }
             }
-            if (nether && player.tick() < guardJumpUntil && player.equipped("minecraft:shield")) {
+            if (nether && player.tick() < guardJumpUntil && shield) {
                 var equip = arm(player);
-                return equip != null ? equip : leaper.aim(player).pitch(5).interact().sneaking();
+                if (equip != null) {
+                    return equip;
+                }
+                guarding = player.tick();
+                return leaper.aim(player).pitch(5).interact().sneaking();
             }
             boolean archer = guardArchers && lastRanged != null && ArcherGuard.archer(lastRanged.type());
             if (nether && shield && closeBlaze(player)) {
@@ -470,12 +474,14 @@ final class Combat {
             if (scan > 0) {
                 scan--;
                 var look = Controls.look(player.yaw() + 65, 10).move(false, player.inWater());
-                if (guardArchers && archers.recent(player) && holdingSword(player)) {
+                // Releasing the shield for even one scan tick restarts its blocking delay.
+                if ((guardArchers && archers.recent(player)
+                        || nether && shield && (player.tick() < meleeUntil || player.tick() == guarding + 1))
+                        && holdingSword(player)) {
                     guarding = player.tick();
                     return look.interact();
                 }
-                return nether && player.tick() < meleeUntil && player.equipped("minecraft:shield")
-                        && holdingSword(player) ? look.interact() : look;
+                return look;
             }
             return deferScan ? null : checkRear(player);
         }
@@ -732,7 +738,8 @@ final class Combat {
         }
         int turn = --turns * 90;
         var look = Controls.look(facing + turn, sweepPitch).sneaking();
-        if (wounded && holdingSword(player)) {
+        if ((wounded || nether && player.tick() == guarding + 1 && player.equipped("minecraft:shield"))
+                && holdingSword(player)) {
             guarding = player.tick();
             return look.interact();
         }
@@ -862,11 +869,7 @@ final class Combat {
                 guardUntil = 0;
                 return player.still().mine().sneaking();
             }
-            if (player.equipped("minecraft:shield")) {
-                var equip = arm(player);
-                return equip != null ? equip.sneaking() : aim.interact().sneaking();
-            }
-            return aim.sneaking();
+            return faceGhast(player, aim);
         }
         if (now - deflectedAt <= 14 && ghast != null && now - ghastSeen < 100) {
             return ghast.aim(player).sneaking();
@@ -916,13 +919,21 @@ final class Combat {
         }
         drawUntil = 0;
         if (now < watchUntil && player.onGround() && !player.burning()) {
-            if (player.equipped("minecraft:shield")) {
-                var equip = arm(player);
-                return equip == null ? aim.interact().sneaking() : equip.sneaking();
-            }
-            return aim.sneaking();
+            return faceGhast(player, aim);
         }
         return null;
+    }
+
+    private Controls faceGhast(Observation player, Controls aim) {
+        if (!player.equipped("minecraft:shield")) {
+            return aim.sneaking();
+        }
+        var equip = arm(player);
+        if (equip != null) {
+            return equip.sneaking();
+        }
+        guarding = player.tick();
+        return aim.interact().sneaking();
     }
 
     private static boolean neutral(String type) {
