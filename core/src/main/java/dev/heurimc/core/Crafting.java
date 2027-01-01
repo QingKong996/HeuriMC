@@ -86,6 +86,7 @@ final class Crafting {
     private int initialCount;
     private int outputAttempts;
     private int outputWait;
+    private boolean batch;
 
     static boolean planks(String item) {
         return item.endsWith("_planks");
@@ -161,7 +162,7 @@ final class Crafting {
         }
         for (var entry : recipe.requirements.entrySet()) {
             char ingredient = entry.getKey();
-            var stack = smallest(player, item -> accepts(ingredient, item));
+            var stack = material(player, recipe, ingredient);
             if (stack != null && stack.count() <= entry.getValue()) {
                 return true;
             }
@@ -231,6 +232,8 @@ final class Crafting {
         source = -1;
         outputAttempts = 0;
         outputWait = 0;
+        batch = recipe == Recipe.PLANKS && Backpack.occupied(player) >= 36
+                && canCompressLog(player, planLog(player));
         return step(player);
     }
 
@@ -245,11 +248,13 @@ final class Crafting {
                 failedRecipe = active;
             }
             active = null;
+            batch = false;
             return null;
         }
         if (player.count(active::result) > initialCount) {
             completedRecipe = active;
             active = null;
+            batch = false;
             if (menu.cursor() != null) {
                 var stow = stowCursor(player, source);
                 if (stow != null) {
@@ -289,12 +294,13 @@ final class Crafting {
             outputWait = 0;
             if (cursor != null) {
                 if (accepts(ingredient, cursor.item())) {
-                    return still.click(slot, 1, Input.PICKUP);
+                    int button = batch && active == Recipe.PLANKS && canCompressLog(player, cursor) ? 0 : 1;
+                    return still.click(slot, button, Input.PICKUP);
                 }
                 var stow = stowCursor(player, source);
                 return stow != null ? stow : fail(player, menu);
             }
-            var material = smallest(player, item -> accepts(ingredient, item));
+            var material = material(player, active, ingredient);
             if (material == null) {
                 return fail(player, menu);
             }
@@ -322,6 +328,7 @@ final class Crafting {
     private Controls fail(Observation player, Menu menu) {
         failedRecipe = active;
         active = null;
+        batch = false;
         return menu.kind().equals("crafting_table") ? close(player) : null;
     }
 
@@ -334,19 +341,66 @@ final class Crafting {
         return false;
     }
 
+    static String planksFor(String log) {
+        String item = log.startsWith("minecraft:stripped_")
+                ? "minecraft:" + log.substring("minecraft:stripped_".length()) : log;
+        return item.endsWith("_log") ? item.substring(0, item.length() - 4) + "_planks" : item;
+    }
+
+    static int planksCapacity(Observation player, String planksItem) {
+        int crafts = 0;
+        for (var stack : player.inventory()) {
+            if (stack.slot() < 36 && stack.item().equals(planksItem)) {
+                crafts += Math.max(0, stack.limit() - stack.count()) / 4;
+            }
+        }
+        return crafts;
+    }
+
+    static boolean canCompressLog(Observation player, Stack log) {
+        return log != null && GatherWood.log(log.item())
+                && planksCapacity(player, planksFor(log.item())) >= log.count();
+    }
+
+    static Stack planLog(Observation player) {
+        if (Backpack.occupied(player) >= 36) {
+            Stack compress = null;
+            Stack fits = null;
+            for (var stack : player.inventory()) {
+                if (stack.slot() >= 36 || !GatherWood.log(stack.item())) {
+                    continue;
+                }
+                int cap = planksCapacity(player, planksFor(stack.item()));
+                if (cap >= stack.count() && (compress == null || stack.count() < compress.count())) {
+                    compress = stack;
+                }
+                if (cap >= 1 && (fits == null || stack.count() < fits.count())) {
+                    fits = stack;
+                }
+            }
+            if (compress != null) {
+                return compress;
+            }
+            if (fits != null) {
+                return fits;
+            }
+        }
+        return smallest(player, GatherWood::log);
+    }
+
+    private static Stack material(Observation player, Recipe recipe, char ingredient) {
+        if (recipe == Recipe.PLANKS && ingredient == 'L') {
+            return planLog(player);
+        }
+        return smallest(player, item -> accepts(ingredient, item));
+    }
+
     private static String outputItem(Observation player, Recipe recipe) {
         if (recipe != Recipe.PLANKS) {
             return recipe.output;
         }
-        var log = smallest(player, GatherWood::log);
-        if (log == null) {
-            return null;
-        }
-        String item = log.item();
-        if (item.startsWith("minecraft:stripped_")) {
-            item = "minecraft:" + item.substring("minecraft:stripped_".length());
-        }
-        return item.endsWith("_log") ? item.substring(0, item.length() - 4) + "_planks" : item;
+        var log = planLog(player);
+        return log == null ? null : planksFor(log.item());
     }
 
     private static Stack smallest(Observation player, Predicate<String> matches) {

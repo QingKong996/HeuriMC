@@ -41,7 +41,11 @@ final class Obsidian {
 
     boolean digging(Observation player) {
         return target != null && (mining || source != null) && player.tick() <= deadline
-                && (Backpack.occupied(player) < 36 || player.count(OBSIDIAN) > 0);
+                && !needsSpace(player);
+    }
+
+    boolean needsSpace(Observation player) {
+        return player.count(OBSIDIAN) == 0 && Backpack.occupied(player) >= 36;
     }
 
     Controls tend(Observation player) {
@@ -106,7 +110,7 @@ final class Obsidian {
                 stopDigging = age + 14;
                 pickupUntil = player.tick() + 105;
                 resumeUntil = player.tick() + 400;
-            } else if (pick == null || source.distance(player) > 3.2 || supporting(player, target)
+            } else if (pick == null || needsSpace(player) || source.distance(player) > 3.2 || supporting(player, target)
                     || Math.abs(player.y() - source.y()) > 0.5 || age > 225
                     || hit != null && !target.matches(hit) && !hit.block().equals("minecraft:water")) {
                 waterAfter = player.tick() + 350;

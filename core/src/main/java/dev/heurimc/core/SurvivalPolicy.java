@@ -140,6 +140,12 @@ public final class SurvivalPolicy implements Policy {
             }
         }
         if (inNether) {
+            if (Backpack.occupied(player) == 36 && nether.needsSpace(player)) {
+                var room = backpack.makeRoom(player, shop);
+                if (room != null) {
+                    return room;
+                }
+            }
             var meal = outfit.travel(player);
             return meal != null ? meal : nether.step(player);
         }
@@ -183,6 +189,10 @@ public final class SurvivalPolicy implements Policy {
             return equip;
         }
         if (player.count("minecraft:obsidian") < 10) {
+            if (obsidian.needsSpace(player) && player.count("minecraft:water_bucket") > 0) {
+                var room = backpack.makeRoom(player, shop);
+                return room != null ? room : player.still().sneaking();
+            }
             return player.count("minecraft:water_bucket") > 0 ? obsidian.step(player) : bucket.seek(player);
         }
         var ascend = pillar.surface(player);

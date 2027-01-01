@@ -52,6 +52,23 @@ final class Nether {
         return player.count(EYE) + player.count(POWDER) + 2 * player.count(ROD) >= EYES;
     }
 
+    boolean needsSpace(Observation player) {
+        if (returning || player.count(EYE) >= EYES) {
+            return false;
+        }
+        if (enoughRods(player) && player.count(EYE) + player.count(PEARL) >= EYES) {
+            return !Crafting.hasSpace(player, player.count(POWDER) > 0 ? Recipe.EYE : Recipe.BLAZE_POWDER);
+        }
+        for (var entity : player.view().entities()) {
+            String item = entity.item();
+            if ((ROD.equals(item) || PEARL.equals(item)) && player.inventory().stream()
+                    .noneMatch(s -> s.slot() < 36 && s.item().equals(item) && s.count() < s.limit())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     void observe(Observation player) {
         if (entry == null) {
             entry = Pos.feet(player);
