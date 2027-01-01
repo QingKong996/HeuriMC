@@ -34,6 +34,8 @@ final class Backpack {
             "minecraft:dirt", "minecraft:netherrack", "minecraft:basalt", "minecraft:calcite");
     private final Map<String, Integer> protectedItems = new HashMap<>();
     private int lastDrop = -100;
+    private Pos discardedAt;
+    private String discardedItem;
 
     void remember(Observation player) {
         for (var stack : player.inventory()) {
@@ -82,12 +84,19 @@ final class Backpack {
             return null;
         }
 
-        Stack best = expendable(player, occupied, null);
+        boolean nearby = discardedAt != null && discardedAt.distance(player) < 1.6
+                && Math.abs(discardedAt.y() - player.y()) < 1.6;
+        if (nearby && player.tick() - lastDrop < 100) {
+            return null;
+        }
+        Stack best = expendable(player, occupied, nearby && player.tick() - lastDrop < 180 ? discardedItem : null);
         if (best == null) {
             return null;
         }
 
         lastDrop = player.tick();
+        discardedAt = Pos.feet(player);
+        discardedItem = best.item();
         return Controls.look(player.yaw() + 180, 0)
                 .click(menu.inventorySlot(best.slot()), 1, Input.THROW);
     }
