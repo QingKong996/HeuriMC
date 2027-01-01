@@ -40,6 +40,7 @@ final class Combat {
     private float escapeYaw;
     private float away;
     private boolean fleeingArcher;
+    private boolean canopyEscape;
     private int watchSpiderUntil = -100;
     private int colliding;
     private int escapeTurns;
@@ -219,7 +220,7 @@ final class Combat {
                 colliding = 0;
             }
             boolean support = Explore.support(player, escapeYaw);
-            if ((fleeingArcher || unshielded && player.y() < 55) && player.onGround() && !support) {
+            if (player.onGround() && !support && (fleeingArcher || unshielded && cautiousEscape(player))) {
                 return Controls.look(escapeYaw, 55).move(true, false).sneaking();
             }
             var escape = Controls.look(escapeYaw, 32).move(true, Explore.jump(player));
@@ -603,6 +604,24 @@ final class Combat {
             drawingAt = null;
         }
         if (threat == null) {
+            if (!shield && !cave && !nether && !deferScan && player.onGround() && !player.inWater()
+                    && player.tick() - escapeUntil > 120 && player.view().entities().size() >= 2) {
+                SeenEntity distantCreeper = null;
+                boolean escort = false;
+                for (var entity : player.view().entities()) {
+                    if (Math.abs(entity.hitY() - player.eyeY()) > 3) {
+                        continue;
+                    }
+                    if (entity.type().equals("minecraft:creeper") && entity.distance(player) < 10) {
+                        distantCreeper = entity;
+                    } else if (HOSTILES.contains(entity.type()) && entity.distance(player) < 7) {
+                        escort = true;
+                    }
+                }
+                if (escort && distantCreeper != null) {
+                    return flee(player, distantCreeper, 32).sneaking();
+                }
+            }
             if (spider != null) {
                 if (player.tick() >= watchSpiderUntil + 70) {
                     watchSpiderUntil = player.tick() + 23;
@@ -968,11 +987,12 @@ final class Combat {
         escapeYaw = away;
         colliding = 0;
         escapeTurns = 0;
+        canopyEscape = false;
         if (player.dimension().equals("minecraft:overworld") && !player.equipped("minecraft:shield")) {
             if (!steerEscape(player)) {
                 return Controls.look(away, 50).sneaking();
             }
-            if (player.y() < 55 && player.onGround() && !Explore.support(player, escapeYaw)) {
+            if (player.onGround() && !Explore.support(player, escapeYaw) && cautiousEscape(player)) {
                 return Controls.look(escapeYaw, 55).move(true, false).sneaking();
             }
         }
@@ -980,10 +1000,57 @@ final class Combat {
         return fleeingArcher ? escape.sneaking() : escape;
     }
 
+    private boolean cautiousEscape(Observation player) {
+        if (player.y() < 55 || canopyEscape) {
+            return true;
+        }
+        // The first view often faces away from the escape route. Require evidence of a drop.
+        boolean foliage = false;
+        boolean drop = false;
+        for (var face : player.view().blocks()) {
+            if (Pos.of(face).distance(player) > 5) {
+                continue;
+            }
+            foliage |= Math.abs(face.y() - player.y()) <= 2
+                    && (face.block().equals("minecraft:vine") || face.block().endsWith("_leaves"));
+            drop |= face.y() <= player.y() - 5 && face.face().equals("up") && Navigator.dryGround(face.block());
+            if (foliage && drop) {
+                canopyEscape = true;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // A visible step can still have a low ceiling, even when its top counts as support.
+    private static boolean escapeWall(Observation player, float yaw) {
+        double angle = Math.toRadians(yaw);
+        int x = (int) Math.floor(player.x() - Math.sin(angle));
+        int z = (int) Math.floor(player.z() + Math.cos(angle));
+        int y = (int) Math.floor(player.y());
+        boolean step = false;
+        boolean ceiling = false;
+        for (var face : player.view().blocks()) {
+            if (face.x() != x || face.z() != z || Mining.liquid(face.block())
+                    || Mining.vegetation(face.block()) && !face.block().endsWith("_leaves")) {
+                continue;
+            }
+            if (face.y() == y + 1) {
+                return true;
+            }
+            step |= face.y() == y;
+            ceiling |= face.y() == y + 2;
+        }
+        return step && ceiling;
+    }
+
     // A collision turn can put a second creeper directly ahead during the timed retreat.
     private boolean steerEscape(Observation player) {
         var danger = closingOn(player, escapeYaw);
-        if (danger == null && colliding < 6 && !Explore.unsafe(player, escapeYaw)) {
+        boolean wall = player.onGround() && escapeWall(player, escapeYaw);
+        if (danger == null && !wall && !Explore.unsafe(player, escapeYaw)
+                && (colliding < 6 || !player.onGround() && Explore.support(player, escapeYaw)
+                && !escapeWall(player, escapeYaw))) {
             return true;
         }
         if (danger != null) {
@@ -993,7 +1060,8 @@ final class Combat {
         float fallback = Float.NaN;
         for (int i = 0; i < ESCAPE_TURNS.length; i++) {
             float yaw = away + ESCAPE_TURNS[(start + i) % ESCAPE_TURNS.length];
-            if (colliding >= 6 && Math.abs(Math.IEEEremainder(yaw - escapeYaw, 360)) < 25
+            if ((colliding >= 6 || wall) && (Math.abs(Math.IEEEremainder(yaw - escapeYaw, 360)) < 25
+                    || escapeWall(player, yaw))
                     || closingOn(player, yaw) != null || Explore.unsafe(player, yaw)) {
                 continue;
             }

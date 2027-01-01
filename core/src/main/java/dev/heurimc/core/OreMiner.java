@@ -48,6 +48,9 @@ final class OreMiner {
     private Pos escapeStep;
     private int quietUntil;
     private int stepUntil;
+    private int chamberUntil;
+    private Pos chamberFront;
+    private int chamberAway = -1;
 
     OreMiner(int depth) {
         this(depth, null, null);
@@ -144,6 +147,8 @@ final class OreMiner {
         bridge = null;
         bridgeGap = null;
         swimBank = null;
+        chamberFront = null;
+        chamberAway = -1;
         relocate.reset();
         shaft.reset();
         descentTicks = descentNoSwing = 0;
@@ -233,6 +238,8 @@ final class OreMiner {
             leavePadUntil = 0;
             bridge = null;
             bridgeGap = null;
+            chamberFront = null;
+            chamberAway = -1;
             if (descentTicks > 0) {
                 relocate.markBad(Pos.feet(player), player.tick());
                 descentTicks = descentNoSwing = 0;
@@ -395,12 +402,25 @@ final class OreMiner {
         if (player.tick() - lastChaseTick > 45) {
             chase = 0;
         }
+        boolean cautious = cautiousIron(player);
+        if (cautious) {
+            observeChamber(player, feet);
+        }
+        boolean chamber = cautious && player.tick() < chamberUntil;
         if (target != null && player.tick() > deadline) {
             skip.put(target, player.tick() + 240);
             target = null;
         }
         if (target == null && ore != null) {
-            find(player);
+            find(player, feet, cautious, chamber);
+        }
+        if (target != null) {
+            double reach = Math.hypot(target.distance(player), target.y() + 0.5 - player.eyeY());
+            if (mined == 0 && cautious && !allowOre(player, feet, target, reach, chamber)) {
+                skip.put(target, player.tick() + 240);
+                target = null;
+                approach.reset();
+            }
         }
         if (target != null) {
             var aim = target.aim(player);
@@ -436,6 +456,9 @@ final class OreMiner {
                 target = null;
             } else if (hit.y() >= feet.y() && !hit.block().equals("minecraft:bedrock")) {
                 return Mining.breakBlock(player);
+            } else if (chamber && mined == 0 && target.distance(player) > 2.2) {
+                skip.put(target, player.tick() + 240);
+                target = null;
             } else {
                 return aim.move(true, false).sneaking();
             }
@@ -495,7 +518,7 @@ final class OreMiner {
         }
         descentTicks = 0;
         descentNoSwing = 0;
-        var action = tunnel(player, feet);
+        var action = tunnel(player, feet, chamber);
         shaft.follow(heading);
         return action;
     }
@@ -588,7 +611,59 @@ final class OreMiner {
         return false;
     }
 
-    private void find(Observation player) {
+    private boolean cautiousIron(Observation player) {
+        return "iron_ore".equals(ore) && !player.equipped("minecraft:shield") && player.y() < 55;
+    }
+
+    // A strip tunnel can be long, but it has neither a wide skyline nor a deep floor.
+    private void observeChamber(Observation player, Pos feet) {
+        if (Math.abs(player.pitch()) >= 60 || player.view().blocks().size() < 10) {
+            return;
+        }
+        int yaw = Math.floorMod(Math.round(player.yaw() / 90), 4) * 90;
+        var front = ahead(feet, yaw);
+        int dx = front.x() - feet.x(), dz = front.z() - feet.z();
+        int far = 0, left = 0, right = 0, bias = 0;
+        boolean tall = false;
+        for (var face : player.view().blocks()) {
+            int x = face.x() - feet.x(), z = face.z() - feet.z();
+            if (x * dx + z * dz < 2 || x * x + z * z < 36) {
+                continue;
+            }
+            int side = z * dx - x * dz;
+            if (far++ == 0) {
+                left = right = side;
+            }
+            left = Math.min(left, side);
+            right = Math.max(right, side);
+            bias += side;
+            tall |= face.y() >= feet.y() + 4 || face.y() < feet.y() - 2;
+        }
+        if (!tall || far < 10 || right - left < 4) {
+            return;
+        }
+        chamberUntil = player.tick() + 80;
+        if (dryWallAcross(player, front)) {
+            return;
+        }
+        if (yaw == heading) {
+            chamberFront = front;
+            chamberAway = bias == 0 ? -1 : (heading + (bias > 0 ? 270 : 90)) % 360;
+        } else {
+            blocked.putIfAbsent(front, player.tick() + 240);
+        }
+    }
+
+    private static boolean allowOre(Observation player, Pos feet, Pos pos, double distance, boolean chamber) {
+        if (!chamber) {
+            return pos.y() >= feet.y() || distance <= 4.2
+                    && (pos.y() == feet.y() - 1 || pos.distance(player) <= 2.2);
+        }
+        return distance <= 4.2 && pos.y() >= feet.y() - 1
+                && pos.distance(player) <= (pos.y() < feet.y() ? 2.2 : 3.2);
+    }
+
+    private void find(Observation player, Pos feet, boolean cautious, boolean chamber) {
         var pick = Mining.pick(player);
         if (pick == null || pick.item().equals("minecraft:wooden_pickaxe")) {
             return;
@@ -598,7 +673,7 @@ final class OreMiner {
                 && !pick.item().equals("minecraft:diamond_pickaxe")) {
             return;
         }
-        double nearest = ore.equals("gravel") ? 4.2 : player.equipped("minecraft:shield") ? 14 : 7;
+        double nearest = ore.equals("gravel") || chamber ? 4.2 : player.equipped("minecraft:shield") ? 14 : 7;
         skip.values().removeIf(tick -> tick <= player.tick());
         for (var face : player.view().blocks()) {
             if (!face.block().endsWith(ore)) {
@@ -607,6 +682,9 @@ final class OreMiner {
             var pos = Pos.of(face);
             double height = Math.abs(pos.y() + 0.5 - player.eyeY());
             double distance = Math.hypot(pos.distance(player), height);
+            if (cautious && !allowOre(player, feet, pos, distance, chamber)) {
+                continue;
+            }
             if (distance < nearest && (distance <= 4.2 || height < 3.5) && !skip.containsKey(pos)
                     && banks.getOrDefault(pos, 0) <= player.tick()) {
                 nearest = distance;
@@ -617,7 +695,7 @@ final class OreMiner {
         }
     }
 
-    private Controls tunnel(Observation player, Pos feet) {
+    private Controls tunnel(Observation player, Pos feet, boolean chamber) {
         stalled++;
         if (!feet.equals(previous)) {
             if (previous != null) {
@@ -641,6 +719,10 @@ final class OreMiner {
         if (unsafeBank(front, player.tick())) {
             return turn(player, feet);
         }
+        if (chamber && front.equals(chamberFront) && blocked.getOrDefault(front, 0) <= player.tick()
+                && !dryWallAcross(player, front)) {
+            return avoidChamber(player, feet);
+        }
         var hit = player.view().crosshair();
         if (hit != null && hit.block().equals("minecraft:snow") && hit.face().equals("up")
                 && hit.y() < feet.y() && hit.y() >= feet.y() - 2 && player.view().targeted() == null
@@ -650,7 +732,7 @@ final class OreMiner {
             return player.still().mine().sneaking();
         }
         if (stalled > 140 || Explore.unsafe(player, heading)) {
-            if (!hazardAhead(player, front) && player.count(Mining::filler) >= 3
+            if (!chamber && !hazardAhead(player, front) && player.count(Mining::filler) >= 3
                     && blocked.getOrDefault(front, 0) <= player.tick()
                     && (feet.y() <= depth || ShaftRelocate.hasVisibleLanding(player, feet, heading))) {
                 bridge = new Passage();
@@ -728,7 +810,7 @@ final class OreMiner {
             return Controls.look(heading, 0);
         }
         if (emptyAhead >= 4) {
-            if (!hazardAhead(player, front) && player.count(Mining::filler) >= 3
+            if (!chamber && !hazardAhead(player, front) && player.count(Mining::filler) >= 3
                     && blocked.getOrDefault(front, 0) <= player.tick()
                     && ShaftRelocate.hasVisibleLanding(player, feet, heading)) {
                 emptyAhead = 0;
@@ -791,6 +873,17 @@ final class OreMiner {
         return wall;
     }
 
+    private Controls avoidChamber(Observation player, Pos feet) {
+        int now = player.tick();
+        blocked.put(ahead(feet, heading), now + 240);
+        heading = choose(feet, now, chamberAway);
+        chamberFront = null;
+        chamberAway = -1;
+        stalled = 0;
+        emptyAhead = 0;
+        return Controls.look(heading, 0);
+    }
+
     private Controls turn(Observation player, Pos feet) {
         if (feet.equals(turnSpot)) {
             turnsAtFeet++;
@@ -828,6 +921,10 @@ final class OreMiner {
     }
 
     private int choose(Pos feet, int tick) {
+        return choose(feet, tick, -1);
+    }
+
+    private int choose(Pos feet, int tick, int prefer) {
         blocked.values().removeIf(until -> until <= tick);
         int best = Integer.MAX_VALUE;
         int direction = heading;
@@ -840,6 +937,9 @@ final class OreMiner {
             }
             if (blocked.containsKey(front)) {
                 cost += 3000 + blocked.get(front) - tick;
+            }
+            if (yaw == prefer) {
+                cost -= 1;
             }
             if (cost < best) {
                 best = cost;
