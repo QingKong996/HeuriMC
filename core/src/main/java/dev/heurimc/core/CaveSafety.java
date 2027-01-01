@@ -6,7 +6,16 @@ import java.util.Map;
 final class CaveSafety {
     private final Map<Pos, Integer> floor = new HashMap<>();
     private final Map<Pos, Integer> cliff = new HashMap<>();
+    private final Map<Pos, Integer> mined = new HashMap<>();
     private final Map<Pos, Integer> blockedAnchors = new HashMap<>();
+    private Pos bank;
+    private int bankSeen;
+    private Pos cut;
+    private int cutAt;
+    private Pos settling;
+    private int settleUntil;
+    private Pos cactus;
+    private int cactusUntil;
     private Pos anchor;
     private int outside;
     private int anchorStall;
@@ -31,7 +40,7 @@ final class CaveSafety {
             anchorBest = Double.POSITIVE_INFINITY;
             lastHealth = player.health();
             hasPrev = false;
-            return record(action, tick);
+            return record(swimFromGap(player, action, tick), tick);
         }
         double vx = hasPrev ? player.x() - prevX : 0;
         double vz = hasPrev ? player.z() - prevZ : 0;
@@ -39,6 +48,17 @@ final class CaveSafety {
         prevZ = player.z();
         hasPrev = true;
         var feet = Pos.feet(player);
+        boolean centered = Math.abs(player.x() - feet.x() - 0.5) < 0.2 && Math.abs(player.z() - feet.z() - 0.5) < 0.2;
+        if (player.onGround()) {
+            if (tick % 32 == 0) {
+                mined.values().removeIf(until -> until < tick);
+            }
+            if (centered) {
+                bank = feet;
+                bankSeen = tick;
+            }
+            action = waitForSand(player, feet, action, tick);
+        }
         if (player.y() > 57) {
             if (tick - seen > 25) {
                 floor.clear();
@@ -60,9 +80,7 @@ final class CaveSafety {
             }
             if (player.onGround()) {
                 observe(player, feet, tick);
-                if (action.attack() && player.view().crosshair() != null) {
-                    floor.remove(Pos.of(player.view().crosshair()));
-                }
+                rememberCut(player, feet, action, tick);
             }
             lastHealth = player.health();
             return record(guardSurface(player, feet, action, tick), tick);
@@ -79,6 +97,7 @@ final class CaveSafety {
             anchorStall = 0;
             anchorBest = Double.POSITIVE_INFINITY;
             if (tick < dislodged && lastGround >= 0 && action.click() == null) {
+                observe(player, new Pos(feet.x(), groundY, feet.z()), tick);
                 double dist = Math.hypot(groundX - player.x(), groundZ - player.z());
                 int projX = (int) Math.floor(player.x() + vx * 3.0);
                 int projZ = (int) Math.floor(player.z() + vz * 3.0);
@@ -87,7 +106,14 @@ final class CaveSafety {
                 if (player.y() >= groundY - 0.5 && dist < 3.4
                         && (unsafeHere || unsafeProj)
                         && (dist > 0.14 || Math.hypot(vx, vz) > 0.08)) {
-                    return record(Pos.aim(player, groundX, groundY, groundZ).pitch(42).run(), tick);
+                    var recovery = regainFooting(player, tick);
+                    if (!unsafeHere && action.use() && player.equipped("minecraft:shield")
+                            && Math.abs(Math.IEEEremainder(recovery.yaw() - action.yaw(), 360)) < 45
+                            && player.inventory().stream().anyMatch(stack -> stack.slot() == player.selectedSlot()
+                            && stack.item().endsWith("_sword"))) {
+                        return record(recovery.interact(), tick);
+                    }
+                    return record(recovery, tick);
                 }
             }
             return record(action, tick);
@@ -114,22 +140,22 @@ final class CaveSafety {
         groundZ = player.z();
         groundY = feet.y();
         var below = feet.offset(0, -1, 0);
-        if (Math.abs(player.x() - feet.x() - 0.5) < 0.2 && Math.abs(player.z() - feet.z() - 0.5) < 0.2) {
+        if (centered) {
             floor.put(below, tick + 24);
         }
         boolean supported = floor.getOrDefault(below, -1) >= tick;
-        if (action.attack() && player.view().crosshair() != null) {
-            floor.remove(Pos.of(player.view().crosshair()));
-        }
+        rememberCut(player, feet, action, tick);
         boolean moving = action.forward() || action.backward();
         boolean threat = combatActive(player);
+        boolean stalled = threat && !supported && moving && !action.jump() && !player.horizontalCollision()
+                && Math.hypot(vx, vz) < 0.025 && player.view().targeted() == null && !Combat.immediateThreat(player);
         if (supported) {
             outside = 0;
             anchor = feet;
             blockedAnchors.remove(feet);
             anchorStall = 0;
             anchorBest = Double.POSITIVE_INFINITY;
-        } else if (!threat && ++outside > 16 && !action.use() && !action.attack() && action.click() == null) {
+        } else if ((!threat || stalled) && ++outside > 16 && !action.use() && !action.attack() && action.click() == null) {
             if (anchor != null && feet.y() == anchor.y() && !anchor.equals(feet)
                     && blockedAnchors.getOrDefault(anchor, -1) < tick
                     && !solidAt(player, anchor.x(), anchor.y(), anchor.z())
@@ -214,6 +240,84 @@ final class CaveSafety {
         return record(action.sneaking(), tick);
     }
 
+    private Controls regainFooting(Observation player, int tick) {
+        // The last grounded position can already be hanging off a corner while sneaking.
+        int x = (int) Math.floor(groundX);
+        int z = (int) Math.floor(groundZ);
+        if (floor.getOrDefault(new Pos(x, groundY - 1, z), -1) < tick) {
+            Pos best = null;
+            for (var face : player.view().blocks()) {
+                if (face.y() == groundY - 1 && face.face().equals("up") && Navigator.dryGround(face.block())
+                        && Math.abs(face.x() + 0.5 - groundX) < 0.81 && Math.abs(face.z() + 0.5 - groundZ) < 0.81) {
+                    var tile = Pos.of(face).offset(0, 1, 0);
+                    if (best == null || tile.distance(player) < best.distance(player)) {
+                        best = tile;
+                    }
+                }
+            }
+            if (best != null) {
+                return best.aim(player).pitch(42).run();
+            }
+        }
+        return Pos.aim(player, groundX, groundY, groundZ).pitch(42).run();
+    }
+
+    private void rememberCut(Observation player, Pos feet, Controls action, int tick) {
+        var hit = player.view().crosshair();
+        if (!action.attack() || hit == null || player.view().targeted() != null) {
+            return;
+        }
+        cut = Pos.of(hit);
+        cutAt = tick;
+        floor.remove(cut);
+        if (cut.y() == feet.y() - 1 && Navigator.dryGround(hit.block())) {
+            // The bottom of a newly opened shaft can be outside the view entirely.
+            mined.put(cut, tick + 180);
+        }
+    }
+
+    private boolean minedGap(int x, int feetY, int z, int tick) {
+        return !mined.isEmpty() && mined.getOrDefault(new Pos(x, feetY - 1, z), -1) >= tick
+                && !hasSafeFloor(x, feetY, z, tick);
+    }
+
+    private Controls swimFromGap(Observation player, Controls action, int tick) {
+        if (!player.inWater() || player.inLava() || player.onGround() || bank == null || tick - bankSeen > 60
+                || player.air() < 275 || action.click() != null || !player.menu().kind().equals("inventory")
+                || player.y() > bank.y() + 0.05 || player.y() < bank.y() - 1.4 || bank.distance(player) > 2.1
+                || action.attack() && player.y() >= bank.y()) {
+            return action;
+        }
+        var feet = Pos.feet(player);
+        if (!minedGap(feet.x(), bank.y(), feet.z(), tick) || mined.getOrDefault(bank.offset(0, -1, 0), -1) >= tick) {
+            return action;
+        }
+        // Get back over the last dry tile before a current carries us out of the water column.
+        return bank.aim(player).pitch(-12).move(true, true);
+    }
+
+    private Controls waitForSand(Observation player, Pos feet, Controls action, int tick) {
+        if (cut != null && tick - cutAt <= 4 && cut.y() >= feet.y() && cut.y() <= feet.y() + 2) {
+            for (var face : player.view().blocks()) {
+                if (face.x() == cut.x() && face.z() == cut.z() && face.y() == cut.y() + 1
+                        && face.face().equals("down") && Mining.falling(face.block())) {
+                    settling = cut;
+                    settleUntil = tick + 14;
+                    break;
+                }
+            }
+        }
+        if (settling == null || tick >= settleUntil || !action.forward() && !action.backward()) {
+            return action;
+        }
+        double yaw = Math.toRadians(action.yaw());
+        double step = action.backward() ? -0.8 : 0.8;
+        int x = (int) Math.floor(player.x() - step * Math.sin(yaw));
+        int z = (int) Math.floor(player.z() + step * Math.cos(yaw));
+        return x == settling.x() && z == settling.z() && (x != feet.x() || z != feet.z())
+                ? action.move(false, false) : action;
+    }
+
     private void observe(Observation player, Pos feet, int tick) {
         for (var face : player.view().blocks()) {
             int dx = Math.abs(feet.x() - face.x());
@@ -222,6 +326,11 @@ final class CaveSafety {
                 continue;
             }
             Pos col = new Pos(face.x(), feet.y(), face.z());
+            if (face.block().equals("minecraft:cactus") && face.y() >= feet.y() && face.y() <= feet.y() + 1
+                    && col.distance(player) < 2.2 && (tick >= cactusUntil || col.distance(player) <= cactus.distance(player))) {
+                cactus = col;
+                cactusUntil = tick + 10;
+            }
             if (face.block().equals("minecraft:water")) {
                 floor.remove(Pos.of(face));
                 cliff.remove(col);
@@ -232,6 +341,9 @@ final class CaveSafety {
                 continue;
             }
             if (face.face().equals("up") && Navigator.dryGround(face.block())) {
+                if (!mined.isEmpty()) {
+                    mined.remove(Pos.of(face));
+                }
                 if (face.y() <= feet.y() && face.y() >= feet.y() - 3) {
                     if (dx <= 2 && dz <= 2) {
                         floor.put(Pos.of(face), tick + 24);
@@ -248,9 +360,16 @@ final class CaveSafety {
         if (!player.onGround() || action.click() != null) {
             return action;
         }
+        if (tick < cactusUntil && feet.y() == cactus.y() && !action.attack()) {
+            var avoid = avoidCactus(player, action, tick);
+            if (avoid != null) {
+                return avoid;
+            }
+        }
         boolean moving = action.forward() || action.backward();
+        boolean overGap = minedGap(feet.x(), feet.y(), feet.z(), tick);
         if (!moving || action.sneak() && !action.jump()) {
-            return action;
+            return overGap && !action.use() && !action.attack() ? action.sneaking() : action;
         }
         double dir = action.backward() ? -1.0 : 1.0;
         double yaw = Math.toRadians(action.yaw());
@@ -261,6 +380,10 @@ final class CaveSafety {
         if (isCliffColumn(player, x1, feet.y(), z1, tick)) {
             return groundSneak(action);
         }
+        boolean gap = overGap || minedGap(x1, feet.y(), z1, tick);
+        if (gap && !action.jump()) {
+            return groundSneak(action);
+        }
         if (action.jump()) {
             if (stepUpAhead(player, feet, sx, sz, x1, z1, tick)) {
                 return action;
@@ -269,8 +392,13 @@ final class CaveSafety {
             int z2 = (int) Math.floor(player.z() + sz * 1.4);
             int x3 = (int) Math.floor(player.x() + sx * 2.0);
             int z3 = (int) Math.floor(player.z() + sz * 2.0);
+            if (gap && (!hasLanding(x2, feet.y(), z2, tick) || !hasLanding(x3, feet.y(), z3, tick)
+                    || solidAt(player, feet.x(), feet.y() + 2, feet.z()))) {
+                return groundSneak(action);
+            }
             if (isCliffColumn(player, x2, feet.y(), z2, tick)
-                    || isCliffColumn(player, x3, feet.y(), z3, tick)) {
+                    || isCliffColumn(player, x3, feet.y(), z3, tick)
+                    || minedGap(x2, feet.y(), z2, tick) || minedGap(x3, feet.y(), z3, tick)) {
                 return groundSneak(action);
             }
             boolean openLanding = !hasSafeFloor(x2, feet.y(), z2, tick)
@@ -280,6 +408,27 @@ final class CaveSafety {
             }
         }
         return action;
+    }
+
+    private Controls avoidCactus(Observation player, Controls action, int tick) {
+        double dx = player.x() - cactus.x() - 0.5;
+        double dz = player.z() - cactus.z() - 0.5;
+        double yaw = Math.toRadians(action.yaw());
+        double step = action.forward() ? 0.7 : action.backward() ? -0.7 : 0;
+        boolean touching = Math.abs(dx) < 0.82 && Math.abs(dz) < 0.82;
+        if (!touching && (step == 0 || action.use() || Math.abs(dx - step * Math.sin(yaw)) >= 0.84
+                || Math.abs(dz + step * Math.cos(yaw)) >= 0.84)) {
+            return null;
+        }
+        // Step clear of the corner even when damage scans or eating have stopped forward movement.
+        boolean alongX = touching ? Math.abs(dx) > Math.abs(dz) : Math.abs(Math.sin(yaw)) < Math.abs(Math.cos(yaw));
+        double x = player.x() + (alongX ? Math.copySign(0.7, dx) : 0);
+        double z = player.z() + (alongX ? 0 : Math.copySign(0.7, dz));
+        var below = new Pos((int) Math.floor(x), cactus.y() - 1, (int) Math.floor(z));
+        if (floor.getOrDefault(below, -1) < tick) {
+            return touching ? cactus.aim(player).pitch(50).retreat().sneaking() : Pos.aim(player, x, player.y(), z).sneaking();
+        }
+        return Pos.aim(player, x, player.y(), z).pitch(44).move(true, false).sneaking();
     }
 
     private static boolean cliffConeAhead(Observation player, Pos feet, double sx, double sz) {

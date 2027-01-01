@@ -17,6 +17,8 @@ final class Pillar {
     private final LavaSeal roof = new LavaSeal();
     private int sidesteps;
     private int bypassUntil;
+    private Pos centerFrom;
+    private int centering;
 
     Controls surface(Observation player) {
         if (player.y() < 62) {
@@ -61,6 +63,20 @@ final class Pillar {
             return bypass(player);
         }
         Pos feet = Pos.feet(player);
+        if (player.onGround() && feet.distance(player) > 0.21) {
+            if (!feet.equals(centerFrom)) {
+                centerFrom = feet;
+                centering = 0;
+            }
+            if (++centering > 12) {
+                var correction = footing(player, feet);
+                if (correction != null) {
+                    return correction;
+                }
+            }
+        } else {
+            centering = 0;
+        }
         if (player.onGround() && (started == 0 || feet.y() != height)) {
             height = feet.y();
             started = player.tick();
@@ -91,6 +107,32 @@ final class Pillar {
             return player.still();
         }
         return rise(player, stack);
+    }
+
+    private Controls footing(Observation player, Pos feet) {
+        Pos anchor = null;
+        for (var face : player.view().blocks()) {
+            if (face.y() + 1 != feet.y() || !Navigator.dryGround(face.block()) || Mining.falling(face.block())
+                    || Math.abs(face.x() + 0.5 - player.x()) > 0.81
+                    || Math.abs(face.z() + 0.5 - player.z()) > 0.81) {
+                continue;
+            }
+            var ground = Pos.of(face).offset(0, 1, 0);
+            if (ground.equals(feet)) {
+                return null;
+            }
+            if (anchor == null || ground.distance(player) < anchor.distance(player)) {
+                anchor = ground;
+            }
+        }
+        if (anchor == null) {
+            return centering % 8 == 0 ? Controls.look(player.yaw(), 90).sneaking() : null;
+        }
+        base = anchor;
+        detour = null;
+        checked = null;
+        started = player.tick();
+        return anchor.aim(player).move(true, false).sneaking();
     }
 
     Controls rise(Observation player, Stack stack) {
