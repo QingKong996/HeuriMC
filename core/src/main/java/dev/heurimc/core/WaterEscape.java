@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 final class WaterEscape {
+    private final WaterPocket pocket = new WaterPocket();
     private int wet;
     private int dry;
     private int blocked;
@@ -11,6 +12,7 @@ final class WaterEscape {
     private int lastProgress;
     private int hitWall;
     private float heading;
+    private int turnCount;
     private int until;
     private Pos ledge;
     private Pos digging;
@@ -18,20 +20,17 @@ final class WaterEscape {
     private int checkAbove;
     private Pos shore;
     private int shoreUntil;
+    private Pos entryBank;
+    private int entryBankUntil;
+    private float entryYaw;
     private int searchAfter;
     private int survey;
     private float swimYaw;
     private double remaining;
     private final Map<Pos, Integer> rejected = new HashMap<>();
-    private int lastAir = 300;
-    private double highY;
-    private int riseBy;
-    private int sidestepUntil;
+    private int lastSurfaceAir = 300;
     private float inlandYaw;
     private int inlandUntil;
-    private Pos airPocket;
-    private int pocketUntil;
-    private int returnUntil;
 
     static boolean needsAir(Observation player) {
         return player.inWater() && player.air() < 275;
@@ -48,34 +47,60 @@ final class WaterEscape {
 
     Controls step(Observation player, boolean crossing) {
         if (player.inWater()) {
+            if (wet == 0) {
+                entryYaw = player.yaw();
+            }
             wet++;
             dry = 0;
             inlandUntil = 0;
-            if (player.air() >= 298) {
-                airPocket = Pos.feet(player);
-                pocketUntil = player.tick() + 170;
-                returnUntil = 0;
+            pocket.observe(player);
+            if (player.air() >= 298 && wet >= 3 && player.air() >= lastSurfaceAir) {
+                pocket.rememberAir(player);
             }
-            if (needsAir(player)) {
-                return breathe(player);
+            lastSurfaceAir = player.air();
+            if (needsAir(player) || !crossing && player.air() < 290) {
+                return pocket.breathe(player);
+            }
+            if (pocket.exiting(player)) {
+                var escape = pocket.exit(player);
+                if (escape != null) {
+                    return escape;
+                }
+            }
+            if (player.air() < 296) {
+                return Controls.look(player.yaw(), -90).move(false, true);
+            }
+        } else {
+            lastSurfaceAir = 300;
+            if (!player.onGround()) {
+                if (pocket.exiting(player)) {
+                    var escape = pocket.exit(player);
+                    if (escape != null) {
+                        return escape;
+                    }
+                }
+                if (pocket.buildingPlatform(player)) {
+                    pocket.observe(player);
+                }
             }
         }
-        lastAir = 300;
-        riseBy = 0;
-        sidestepUntil = 0;
+        pocket.resetTransient();
         if (player.freezing()) {
             return Controls.look(player.yaw(), 40).move(true, true).mine();
         }
         boolean full = player.count("minecraft:water_bucket") > 0;
         if (!player.inWater() && (player.onGround() || ++dry > 15)) {
+            boolean fromPlatform = pocket.hasPlatform();
             if (player.onGround()) {
-                if (!crossing && wet > 0 && full) {
+                if (!crossing && !fromPlatform && wet >= 16 && full) {
                     leaveBank(player, player.yaw());
                 }
-                shore = Pos.feet(player);
-                shoreUntil = player.tick() + 300;
+                entryBank = Pos.feet(player);
+                entryBankUntil = player.tick() + 300;
+                shore = null;
                 remaining = Double.POSITIVE_INFINITY;
             }
+            pocket.reset();
             survey = 0;
             searchAfter = 0;
             wet = 0;
@@ -85,11 +110,18 @@ final class WaterEscape {
             digging = null;
             clearAbove = 0;
             until = 0;
+            turnCount = 0;
             return !crossing && player.onGround() && player.tick() < inlandUntil
                     ? inland(player) : null;
         }
         if (wet == 0) {
             return null;
+        }
+        if (pocket.buildingPlatform(player)) {
+            var platform = pocket.buildPlatform(player);
+            if (platform != null) {
+                return platform;
+            }
         }
         if (lastSwim == null || lastSwim.distance(player) > 1.15) {
             lastSwim = Pos.feet(player);
@@ -105,7 +137,7 @@ final class WaterEscape {
             shore = null;
             return null;
         }
-        if (!crossing && (full && wet > 8 || wet > 45) && player.tick() >= until) {
+        if (!crossing && (full && wet > 20 || wet > 45) && player.tick() >= until) {
             if (blocked < 12) {
                 return swimToShore(player);
             }
@@ -122,8 +154,10 @@ final class WaterEscape {
             }
             var ceiling = player.view().crosshair();
             if (ceiling != null && ceiling.y() - player.eyeY() < 1.3 && !Mining.liquid(ceiling.block())
-                    && !nearLava(player, Pos.of(ceiling))) {
-                return Mining.breakBlock(player).move(false, true);
+                    && !pocket.nearLava(player, Pos.of(ceiling))
+                    && (Mining.pick(player) != null || !WaterPocket.hardBlock(ceiling.block()))) {
+                boolean lift = !(player.onGround() && ceiling.y() - player.eyeY() <= 4.0);
+                return Mining.breakBlock(player).move(false, lift);
             }
             clearAbove = 0;
             blocked = 0;
@@ -131,8 +165,12 @@ final class WaterEscape {
         if (blocked < 12 && player.tick() >= until) {
             return null;
         }
+        var platform = pocket.buildPlatform(player);
+        if (platform != null) {
+            return platform;
+        }
         if (player.tick() >= until) {
-            heading = until == 0 ? (float) (Math.rint(player.yaw() / 90) * 90) : (heading + 90) % 360;
+            heading = until == 0 ? (float) (Math.rint(player.yaw() / 90) * 90) : nextHeading();
             until = player.tick() + (full ? 165 : 220);
             blocked = 0;
             ledge = null;
@@ -142,7 +180,8 @@ final class WaterEscape {
             var ahead = Controls.look(heading, 5);
             if (Mining.aligned(player, ahead) && player.view().crosshair() != null) {
                 var hit = player.view().crosshair();
-                if (!Mining.liquid(hit.block()) && Pos.of(hit).distance(player) < 2.2) {
+                if (!Mining.liquid(hit.block()) && Pos.of(hit).distance(player) < 2.2
+                        && (Mining.pick(player) != null || !WaterPocket.hardBlock(hit.block()))) {
                     int surface = Math.max((int) Math.floor(player.y()) + 1, hit.y() - 1);
                     for (var face : player.view().blocks()) {
                         if (face.block().equals("minecraft:water") && face.face().equals("up")
@@ -152,6 +191,9 @@ final class WaterEscape {
                         }
                     }
                     ledge = new Pos(hit.x(), surface, hit.z());
+                } else if (!Mining.liquid(hit.block()) && Pos.of(hit).distance(player) < 2.2) {
+                    heading = nextHeading();
+                    until = player.tick() + 45;
                 }
             }
             return ahead.move(true, !player.onGround());
@@ -163,15 +205,24 @@ final class WaterEscape {
         }
         var hit = player.view().crosshair();
         var upper = ledge.offset(0, 1, 0);
-        boolean afloat = !player.onGround() && (player.air() < 300 || player.y() < ledge.y() - 0.95);
+        boolean afloat = player.air() < 296
+                || !player.onGround() && (digging != null
+                ? digging.y() + 0.5 - player.eyeY() > 3.2
+                : player.y() < ledge.y() - 0.95);
         if (digging != null) {
-            if (nearLava(player, digging)) {
+            if (pocket.nearLava(player, digging)) {
                 ledge = null;
                 digging = null;
                 heading = (heading + 90) % 360;
                 return Controls.look(heading, 0).move(false, afloat);
             }
             if (digging.matches(hit) && !Mining.liquid(hit.block())) {
+                if (Mining.pick(player) == null && WaterPocket.hardBlock(hit.block())) {
+                    ledge = null;
+                    digging = null;
+                    heading = (heading + 90) % 360;
+                    return Controls.look(heading, 0).move(true, !player.onGround());
+                }
                 return Mining.breakBlock(player).move(false, afloat);
             }
             var aim = digging.aim(player);
@@ -179,18 +230,21 @@ final class WaterEscape {
                 return aim.move(false, afloat);
             }
             if (hit != null && !Mining.liquid(hit.block()) && hit.y() >= ledge.y()
-                    && Pos.of(hit).distance(player) < 2.3 && !nearLava(player, Pos.of(hit))) {
+                    && Pos.of(hit).distance(player) < 2.3 && !pocket.nearLava(player, Pos.of(hit))
+                    && (Mining.pick(player) != null || !WaterPocket.hardBlock(hit.block()))) {
                 digging = Pos.of(hit);
                 return Mining.breakBlock(player).move(false, afloat);
             }
             digging = null;
         }
         for (var face : player.view().blocks()) {
-            if (upper.matches(face) && !Mining.liquid(face.block()) && !nearLava(player, upper)) {
+            if (upper.matches(face) && !Mining.liquid(face.block()) && !pocket.nearLava(player, upper)
+                    && (Mining.pick(player) != null || !WaterPocket.hardBlock(face.block()))) {
                 digging = upper;
                 break;
             }
-            if (ledge.matches(face) && !Mining.liquid(face.block()) && !nearLava(player, ledge)) {
+            if (ledge.matches(face) && !Mining.liquid(face.block()) && !pocket.nearLava(player, ledge)
+                    && (Mining.pick(player) != null || !WaterPocket.hardBlock(face.block()))) {
                 digging = ledge;
             }
         }
@@ -200,60 +254,8 @@ final class WaterEscape {
         return ledge.aim(player).move(true, true);
     }
 
-    private Controls breathe(Observation player) {
-        var up = Controls.look(player.yaw(), -90);
-        boolean recovering = player.air() > 0 && player.air() > lastAir;
-        lastAir = player.air();
-        if (recovering) {
-            riseBy = 0;
-            sidestepUntil = 0;
-            return up.move(false, true);
-        }
-        if (airPocket != null && player.tick() < pocketUntil && player.y() < airPocket.y() + 1.0
-                && airPocket.distance(player) > 0.42 && airPocket.distance(player) < 12) {
-            if (returnUntil == 0) {
-                returnUntil = player.tick() + 18 + (int) (airPocket.distance(player) * 9);
-            }
-            if (player.tick() < returnUntil) {
-                return airPocket.aim(player).move(true, true);
-            }
-        }
-        if (player.tick() < sidestepUntil) {
-            return Controls.look(player.yaw(), -15).move(true, true);
-        }
-        if (riseBy == 0 || player.y() > highY + 0.25) {
-            highY = player.y();
-            riseBy = player.tick() + (Mining.pick(player) == null ? 40 : 238);
-        }
-        var hit = player.view().crosshair();
-        boolean ceiling = Mining.aligned(player, up) && hit != null && hit.face().equals("down")
-                && hit.y() - player.eyeY() < 1.7 && !Mining.liquid(hit.block());
-        if (player.tick() >= riseBy || ceiling && (Mining.falling(hit.block())
-                || hit.block().equals("minecraft:bedrock") || nearLava(player, Pos.of(hit)))) {
-            riseBy = 0;
-            sidestepUntil = player.tick() + 16;
-            return Controls.look(player.yaw() + 90, -15).move(true, true);
-        }
-        var pick = Mining.pick(player);
-        if (ceiling && pick != null && Navigator.dryGround(hit.block())
-                && !hit.block().equals("minecraft:dirt") && !hit.block().endsWith("_leaves")) {
-            if (pick.slot() != player.selectedSlot()) {
-                return Crafting.equip(player, pick.slot()).move(false, true);
-            }
-            return up.move(false, true).mine();
-        }
-        return (ceiling ? Mining.breakBlock(player) : up).move(false, true);
-    }
-
-    private static boolean nearLava(Observation player, Pos target) {
-        for (var face : player.view().blocks()) {
-            if (face.block().equals("minecraft:lava")
-                    && Math.abs(face.x() - target.x()) + Math.abs(face.y() - target.y())
-                    + Math.abs(face.z() - target.z()) <= 2) {
-                return true;
-            }
-        }
-        return false;
+    private float nextHeading() {
+        return (heading + ((turnCount++ & 4) == 0 ? 90 : 270)) % 360;
     }
 
     private Controls inland(Observation player) {
@@ -302,7 +304,7 @@ final class WaterEscape {
         }
         if (shore == null) {
             rejected.values().removeIf(end -> end <= player.tick());
-            double best = 23;
+            double best = Double.POSITIVE_INFINITY;
             for (var face : player.view().blocks()) {
                 if (!face.face().equals("up") || !Navigator.dryGround(face.block())
                         || face.y() + 1 < player.y() - 0.2 || face.y() + 1 > player.y() + 1.7) {
@@ -310,8 +312,25 @@ final class WaterEscape {
                 }
                 Pos bank = Pos.of(face).offset(0, 1, 0);
                 double distance = bank.distance(player);
-                if (distance < best && distance > 0.5 && !rejected.containsKey(bank)) {
-                    best = distance;
+                if (distance >= 23 || distance <= 0.5 || rejected.containsKey(bank)) {
+                    continue;
+                }
+                boolean flooded = player.view().blocks().stream()
+                        .anyMatch(other -> bank.matches(other) && Mining.liquid(other.block()));
+                if (flooded) {
+                    continue;
+                }
+                double score = distance;
+                if (entryBank != null && player.tick() < entryBankUntil
+                        && Math.hypot(bank.x() - entryBank.x(), bank.z() - entryBank.z()) < 2.5) {
+                    score += 6.0;
+                }
+                double bankYaw = bank.aim(player).yaw();
+                if (Math.cos(Math.toRadians(bankYaw - entryYaw)) < -0.25) {
+                    score += 5.0;
+                }
+                if (score < best) {
+                    best = score;
                     shore = bank;
                     remaining = distance;
                     shoreUntil = player.tick() + 48;
@@ -323,9 +342,20 @@ final class WaterEscape {
                 }
                 if (++survey >= 6) {
                     survey = 0;
-                    searchAfter = player.tick() + 82;
+                    if (entryBank != null && player.tick() < entryBankUntil
+                            && !rejected.containsKey(entryBank)
+                            && entryBank.distance(player) > 0.5 && entryBank.distance(player) < 12
+                            && Math.abs(entryBank.y() - player.y()) <= 2.2) {
+                        shore = entryBank;
+                        remaining = entryBank.distance(player);
+                        shoreUntil = player.tick() + 48;
+                    } else {
+                        searchAfter = player.tick() + 82;
+                    }
                 }
-                return Controls.look(player.yaw() + 60, 16).move(false, true);
+                if (shore == null) {
+                    return Controls.look(player.yaw() + 60, 16).move(false, true);
+                }
             }
         }
         survey = 0;
