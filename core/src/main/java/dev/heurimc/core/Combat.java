@@ -15,6 +15,7 @@ final class Combat {
             "minecraft:silverfish", "minecraft:endermite", "minecraft:phantom", "minecraft:pillager",
             "minecraft:wither_skeleton", "minecraft:magma_cube", "minecraft:hoglin", "minecraft:piglin_brute",
             "minecraft:blaze", "minecraft:parched", "minecraft:frostbite");
+    private static final int VOLLEY_GUARD = 13;
     private float health = 20;
     private int scan;
     private int checkBehind;
@@ -88,6 +89,7 @@ final class Combat {
             if (HOSTILES.contains(entity.type()) && entity.distance(player) < switch (entity.type()) {
                 case "minecraft:creeper" -> 6;
                 case "minecraft:spider" -> 3;
+                case "minecraft:pillager" -> player.equipped("minecraft:shield") ? 12 : 8;
                 default -> ranged(entity.type()) ? 8 : 4;
             }) {
                 return true;
@@ -112,6 +114,11 @@ final class Combat {
             }
         }
         return false;
+    }
+
+    boolean interruptMenu(Observation player) {
+        return player.burning() || player.inLava() || player.health() < health || immediateThreat(player)
+                || archers.incoming(player) != null || archers.followUp(player) != null;
     }
 
     private boolean closeBlaze(Observation player) {
@@ -200,7 +207,7 @@ final class Combat {
         boolean trackArrows = guardArchers || nether && shield;
         boolean evadeArrows = !shield && player.dimension().equals("minecraft:overworld")
                 && player.y() > 58 && player.health() <= 8 && !player.inWater();
-        boolean shieldHit = (trackArrows || evadeArrows) && archers.observe(player);
+        boolean shieldHit = (trackArrows || evadeArrows) && archers.observe(player, struckAt);
         if (nether) {
             cover.observe(player, struckAt, shieldHit);
             if (player.tick() % 20 == 0) {
@@ -292,6 +299,7 @@ final class Combat {
                 case "minecraft:hoglin" -> player.tick() < alert ? 5.5 : 4.5;
                 case "minecraft:magma_cube" -> 5.4;
                 case "minecraft:enderman" -> 5.8;
+                case "minecraft:pillager" -> guardArchers ? 12 : 4.5;
                 case "minecraft:skeleton", "minecraft:stray", "minecraft:bogged" -> 9;
                 default -> 4.5;
             };
@@ -304,7 +312,7 @@ final class Combat {
             if (!HOSTILES.contains(entity.type()) && !retaliate) {
                 continue;
             }
-            if (nether && !ranged && entity.distance(player) < 4.5
+            if ((nether || guardArchers) && !ranged && entity.distance(player) < 4.5
                     && (melee == null || entity.distance(player) < melee.distance(player))) {
                 melee = entity;
             }
@@ -353,6 +361,9 @@ final class Combat {
             }
         }
         var incoming = trackArrows && creeper == null ? archers.incoming(player) : null;
+        if (guardArchers && incoming == null && creeper == null && (threat == null || melee != null)) {
+            incoming = archers.followUp(player);
+        }
         if (incoming != null) {
             drawingAt = null;
             var equip = arm(player);
@@ -360,7 +371,14 @@ final class Combat {
                 return equip;
             }
             guarding = player.tick();
-            return nether ? cover.shield(player, splitGuard(player, incoming, melee)) : incoming.interact().sneaking();
+            var guard = splitGuard(player, incoming, melee);
+            return nether ? cover.shield(player, guard) : guard.interact().sneaking();
+        }
+        // After a confirmed block, leave enough of the lull for a full meal. A new projectile still preempts it.
+        if (nether && shieldHit && !smallFireball && deflectUntil == player.tick() + VOLLEY_GUARD - 1
+                && nearbyBlazes >= 2 && nearest >= 5.5 && player.burning() && player.food() < 18
+                && player.health() <= 15 && Food.ready(player) > 0) {
+            deflectUntil = player.tick() + 8;
         }
         if (nether && (nearest > 3.1 || threat != null && threat.type().equals("minecraft:blaze")
                 || shield && (smallFireball || player.tick() < deflectUntil))) {
@@ -388,7 +406,8 @@ final class Combat {
             return lowerBow(player);
         }
         // Low hunger prevents regeneration. Make room for a meal instead of jumping into the pack.
-        if (nearbyBlazes >= 2 && shield && player.health() <= 13 && player.food() < 18
+        if (nearbyBlazes >= 2 && shield && (player.health() <= 13 || player.burning() && player.health() < 16)
+                && player.food() < 18
                 && player.tick() >= withdrawUntil + 60 && Food.ready(player) > 0) {
             withdrawUntil = player.tick() + 95;
         }
@@ -401,7 +420,8 @@ final class Combat {
                 var look = threat == null ? player.still().pitch(0) : threat.aim(player);
                 return equip != null ? equip : shield ? look.interact().sneaking() : look.sneaking();
             }
-            var screen = cover.screen(player, threat, !shield || deflectUntil > 0 && player.tick() - deflectUntil < 70);
+            var screen = cover.screen(player, threat, !shield || deflectUntil > 0 && player.tick() - deflectUntil < 70,
+                    player.tick() < withdrawUntil && player.food() < 18);
             if (screen != null) {
                 drawingAt = null;
                 return screen;
@@ -847,7 +867,7 @@ final class Combat {
                     && Math.abs(Math.IEEEremainder(aim.yaw() - volleyBearing.yaw(), 360)) < 65) {
                 fireGuard = aim;
             }
-            deflectUntil = now + 13;
+            deflectUntil = now + VOLLEY_GUARD;
         }
         if ((now < deflectUntil || expectVolley(player)) && player.equipped("minecraft:shield")) {
             drawUntil = 0;

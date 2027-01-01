@@ -14,6 +14,10 @@ final class ArcherGuard {
     private int blocked = -100;
     private int braceUntil;
     private int closeShotUntil = -100;
+    private SeenEntity pillager;
+    private int pillagerSeen = -200;
+    private int crossbowHit = -200;
+    private Pos hitAt;
     private Controls bearing;
     private Pos position;
     private int stationarySince;
@@ -28,13 +32,18 @@ final class ArcherGuard {
         };
     }
 
-    boolean observe(Observation player) {
+    boolean observe(Observation player, int struckAt) {
         int now = player.tick();
         int shooters = 0;
         double nearest = 18;
         for (var entity : player.view().entities()) {
             if (archer(entity.type()) && entity.distance(player) < 16) {
                 shooters++;
+                if (entity.type().equals("minecraft:pillager")
+                        && (pillagerSeen != now || entity.distance(player) < pillager.distance(player))) {
+                    pillager = entity;
+                    pillagerSeen = now;
+                }
             }
             if (now != observed + 1 || !entity.type().equals("minecraft:arrow")) {
                 continue;
@@ -73,6 +82,12 @@ final class ArcherGuard {
                 durability = stack.durability();
                 break;
             }
+        }
+        if ((shieldHit || now == struckAt) && player.dimension().equals("minecraft:overworld")
+                && player.equipped("minecraft:shield")
+                && (now - pillagerSeen <= 16 || followUp(player) != null)) {
+            crossbowHit = now;
+            hitAt = Pos.feet(player);
         }
         previous = player.view().entities();
         observed = now;
@@ -145,6 +160,17 @@ final class ArcherGuard {
         return player.tick() < braceUntil ? bearing : null;
     }
 
+    // Vines can hide the shooter throughout a reload. A fresh impact can renew the guard, a lodged arrow cannot.
+    Controls followUp(Observation player) {
+        int elapsed = player.tick() - crossbowHit;
+        if (pillager == null || elapsed < (player.health() <= 8 ? 32 : 40) || elapsed > 74
+                || player.tick() - pillagerSeen > 180 || pillager.distance(player) > 12
+                || hitAt == null || hitAt.distance(player) > 4 || Math.abs(hitAt.y() - player.y()) > 2 || player.inWater()) {
+            return null;
+        }
+        return pillager.aim(player);
+    }
+
     Controls dodge(Observation player) {
         if (incoming(player) == null || !player.onGround()) {
             return null;
@@ -181,7 +207,7 @@ final class ArcherGuard {
         if (now < closeShotUntil) {
             return true;
         }
-        boolean vulnerable = now < crowdedUntil || player.health() <= 8;
+        boolean vulnerable = now < crowdedUntil || player.health() <= 8 || now == pillagerSeen;
         int sinceBlock = now - blocked;
         // Leave time to raise the shield again before the next shot, even at melee range.
         if (now - Math.max(firstSeen, lastHit) > 54) {

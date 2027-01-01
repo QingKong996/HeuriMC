@@ -111,11 +111,11 @@ final class NetherCover {
         return support != null && player.tick() < buildUntil && player.onGround() && origin.equals(Pos.feet(player));
     }
 
-    Controls screen(Observation player, SeenEntity enemy, boolean lull) {
+    Controls screen(Observation player, SeenEntity enemy, boolean lull, boolean withdrawing) {
         int now = player.tick();
         if (support == null) {
             if (now < retry || !lull || enemy == null || !enemy.type().equals("minecraft:blaze")
-                    || !player.onGround() || player.health() >= 15
+                    || !player.onGround() || player.health() >= (withdrawing ? 16 : 15)
                     || player.count(Mining::filler) < 10) {
                 return null;
             }

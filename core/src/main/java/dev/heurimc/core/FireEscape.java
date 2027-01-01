@@ -10,18 +10,29 @@ final class FireEscape {
     private Pos flame;
     private int punchUntil;
     private int fireGoalUntil;
+    private int blazeUntil;
 
     Controls step(Observation player) {
         if (!player.dimension().equals(dimension)) {
             dimension = player.dimension();
             safe = previous = null;
             flame = null;
+            blazeUntil = 0;
             lava.reset();
         }
         if (player.dimension().equals("minecraft:the_nether")) {
             var rescue = lava.shaftEscape(player);
             if (rescue != null) {
                 return rescue;
+            }
+            if (player.equipped("minecraft:shield")) {
+                for (var entity : player.view().entities()) {
+                    if (entity.type().equals("minecraft:small_fireball") && entity.distance(player) < 23
+                            || entity.type().equals("minecraft:blaze") && entity.distance(player) < 13) {
+                        blazeUntil = player.tick() + 14;
+                        break;
+                    }
+                }
             }
             if (!player.inLava() && player.onGround()) {
                 var clear = extinguish(player);
@@ -99,8 +110,8 @@ final class FireEscape {
                     if (b.equals("minecraft:fire") || b.equals("minecraft:soul_fire")) {
                         Pos fp = Pos.of(face);
                         fires.add(fp);
-                        if (Math.abs(face.y() - feet.y()) <= 1
-                                && Math.hypot(face.x() + 0.5 - player.x(), face.z() + 0.5 - player.z()) < 1.25) {
+                        if (now < blazeUntil ? touching(player, fp) : Math.abs(face.y() - feet.y()) <= 1
+                                && fp.distance(player) < 1.25) {
                             inFire = true;
                         }
                     } else if (Mining.liquid(b)) {
@@ -178,12 +189,15 @@ final class FireEscape {
 
     private Controls extinguish(Observation player) {
         var hit = player.view().crosshair();
-        if (hit != null && fire(hit.block()) && Pos.of(hit).distance(player) < 2.5) {
+        boolean defending = player.tick() < blazeUntil;
+        if (hit != null && fire(hit.block()) && Pos.of(hit).distance(player) < 2.5
+                && (!defending || touching(player, Pos.of(hit)))) {
             flame = null;
             fireGoal = null;
             return player.still().mine().sneaking();
         }
-        if (flame != null && player.tick() < punchUntil && !Mining.aligned(player, flame.aim(player))) {
+        if (flame != null && player.tick() < punchUntil && (!defending || touching(player, flame))
+                && !Mining.aligned(player, flame.aim(player))) {
             return flame.aim(player).sneaking();
         }
         Pos previousFlame = flame;
@@ -193,7 +207,7 @@ final class FireEscape {
             if (fire(face.block()) && Math.abs(face.y() - player.y()) < 1.3) {
                 Pos pos = Pos.of(face);
                 double distance = pos.distance(player);
-                if (distance < nearest && !pos.equals(previousFlame)) {
+                if (distance < nearest && !pos.equals(previousFlame) && (!defending || touching(player, pos))) {
                     flame = pos;
                     nearest = distance;
                 }
@@ -204,6 +218,12 @@ final class FireEscape {
         }
         punchUntil = player.tick() + 3;
         return flame.aim(player).sneaking();
+    }
+
+    // Afterburn persists away from the flame. Turning to punch it interrupts shield use and cover placement.
+    private static boolean touching(Observation player, Pos fire) {
+        return fire.y() + 1 > player.y() && fire.y() < player.y() + 1.8
+                && Math.abs(fire.x() + 0.5 - player.x()) < 0.8 && Math.abs(fire.z() + 0.5 - player.z()) < 0.8;
     }
 
     private static boolean fire(String block) {

@@ -51,8 +51,11 @@ public final class SurvivalPolicy implements Policy {
             nether.observe(player);
             portal.inNether(player.tick());
         }
+        if (!player.menu().kind().equals("inventory") && combat.interruptMenu(player)) {
+            return Crafting.close(player);
+        }
         if (player.menu().kind().equals("chest")) {
-            return Combat.immediateThreat(player) ? Crafting.close(player) : supplies.chest(player);
+            return supplies.chest(player);
         }
         var menu = shop.menu(player);
         if (menu != null) {

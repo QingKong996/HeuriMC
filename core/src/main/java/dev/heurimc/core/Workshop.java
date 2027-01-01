@@ -25,9 +25,6 @@ final class Workshop {
     private record Failure(int until, int attempts, int occupied, boolean hadCursor) {}
 
     Controls menu(Observation player) {
-        if (!player.menu().kind().equals("inventory") && Combat.immediateThreat(player)) {
-            return Crafting.close(player);
-        }
         if (crafting.busy()) {
             var action = crafting.step(player);
             trackOutcome(player);
@@ -150,7 +147,10 @@ final class Workshop {
     }
 
     private boolean readyToCraft(Observation player, Recipe recipe) {
-        if (!Crafting.canCraft(player, recipe)) {
+        // Placing the only carried workbench frees its slot for the result.
+        boolean freesSlot = recipe.needsTable() && player.menu().kind().equals("inventory")
+                && !bench.known() && player.count(TABLE) == 1;
+        if (!Crafting.hasIngredients(player, recipe) || !freesSlot && !Crafting.hasSpace(player, recipe)) {
             return false;
         }
         var failure = failures.get(recipe);
