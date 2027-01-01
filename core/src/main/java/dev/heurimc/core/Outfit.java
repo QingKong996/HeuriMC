@@ -286,12 +286,15 @@ final class Outfit {
         }
         if (!diamondTool && player.y() <= -8 && player.y() >= -32 && !has(player, "_boots")
                 && player.count("minecraft:gold_ingot") + player.count("minecraft:raw_gold") < 4
-                && player.inventory().stream().anyMatch(s -> s.item().equals("minecraft:iron_pickaxe") && s.durability() > 24)
-                && (Food.ready(player) >= 8 || player.food() >= 18) && player.health() >= 14 && Backpack.occupied(player) < 35) {
+                && pick != null && pick.item().equals("minecraft:iron_pickaxe") && pick.durability() > 12
+                && (pick.durability() > 24 || stoneDurability >= 16)
+                && player.health() >= 14 && Backpack.occupied(player) < 35) {
+            // Mining reserves the last 24 iron uses for valuable ores, including these boots.
+            boolean supplied = Food.ready(player) >= 8 || player.food() >= 18;
             if (goldUntil == 0) {
-                goldUntil = player.tick() + 12500;
+                goldUntil = player.tick() + (supplied ? 12500 : 4800);
             }
-            if (player.tick() < goldUntil) {
+            if (player.tick() < goldUntil && (supplied || player.food() >= 14 && player.health() >= 17)) {
                 return gold.step(player);
             }
         }
@@ -307,8 +310,9 @@ final class Outfit {
             return null;
         }
         int now = player.tick();
+        boolean supplied = Food.ready(player) >= 14;
         if (armorUntil == 0) {
-            armorUntil = now + 16500;
+            armorUntil = now + (supplied ? 16500 : 4500);
         }
         int available = player.count("minecraft:raw_iron");
         int budget = Math.min(available, Smelting.capacity(player));
@@ -317,7 +321,9 @@ final class Outfit {
                 && !player.inWater() && (shop.hasFurnace(player) || player.count(Crafting::cobble) >= 8)) {
             return shop.smelt(player, "minecraft:raw_iron", budget >= needed ? needed : piece);
         }
-        if (now >= armorUntil || available >= needed || Food.ready(player) < 14
+        if (now >= armorUntil || available >= needed
+                || !supplied && (player.food() < 15 || player.health() < 17
+                || Smelting.capacity(player) < Math.max(1, piece) || available + spare >= 7)
                 || Mining.pickUses(player) <= 38 && player.count(Crafting::planks) < 4) {
             return null;
         }

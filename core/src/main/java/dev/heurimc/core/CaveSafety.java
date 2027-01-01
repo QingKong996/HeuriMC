@@ -429,6 +429,11 @@ final class CaveSafety {
 
     private Controls evacuateSand(Observation player, Pos feet, int tick) {
         if (buriedInFalling(player, feet)) {
+            // A mining tick releases forward and clears horizontalCollision, even at a blocked exit.
+            if (evacuateStall >= 8 && feet.equals(evacuateFrom) && tick < evacuateUntil) {
+                evacuateUntil = tick + 36;
+                return null;
+            }
             settling = feet;
             settleUntil = Math.max(settleUntil, tick + 28);
             evacuateFrom = feet;
