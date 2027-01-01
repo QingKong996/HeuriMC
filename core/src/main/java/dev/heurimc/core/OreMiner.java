@@ -35,6 +35,7 @@ final class OreMiner {
     private int scanLevel = Integer.MAX_VALUE;
     private int fallingUntil;
     private Passage bridge;
+    private Pos bridgeGap;
     private Pos swimBank;
     private int swimUntil;
     private int lastSwimTick = -100;
@@ -88,6 +89,7 @@ final class OreMiner {
                 mined = 0;
             }
             bridge = null;
+            bridgeGap = null;
             swimBank = null;
             relocate.reset();
             shaft.reset();
@@ -101,6 +103,7 @@ final class OreMiner {
     private Controls mine(Observation player, boolean visibleOnly) {
         if (player.inWater()) {
             bridge = null;
+            bridgeGap = null;
             Pos targetBank = relocate.swimTarget();
             if (targetBank != null) {
                 swimBank = targetBank;
@@ -158,15 +161,26 @@ final class OreMiner {
             shaft.follow(heading);
         }
         if (bridge != null) {
+            if (bridge.gap() != null) {
+                bridgeGap = bridge.gap();
+            }
             var action = bridge.advance(player);
+            if (bridge.gap() != null) {
+                bridgeGap = bridge.gap();
+            }
             if (action != null) {
                 return action;
             }
             boolean crossed = bridge.crossed(player);
+            Pos gap = bridgeGap;
             bridge = null;
+            bridgeGap = null;
             shaft.follow(heading);
             if (!crossed) {
                 return turn(player, feet);
+            }
+            if (gap != null) {
+                relocate.rememberBridgeFloor(gap, player.tick());
             }
             stalled = 0;
             emptyAhead = 0;

@@ -82,6 +82,13 @@ final class ShaftRelocate {
         return hit != null && bridgeFloors.getOrDefault(Pos.of(hit), 0) > player.tick();
     }
 
+    void rememberBridgeFloor(Pos floor, int tick) {
+        if (floor != null) {
+            bridgeFloors.values().removeIf(until -> until <= tick);
+            bridgeFloors.put(floor, tick + 1200);
+        }
+    }
+
     int movedHeading(Pos feet, int fallback) {
         if (startSpot == null || startSpot.equals(feet)) {
             return fallback;
@@ -448,7 +455,7 @@ final class ShaftRelocate {
         dz = best.z() - origin.z();
         clearPhase = 0;
         clearWait = 0;
-        stepDeadline = now + 95;
+        stepDeadline = now + 130;
         return true;
     }
 
