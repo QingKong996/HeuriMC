@@ -50,6 +50,7 @@ final class PortalBuilder {
     private final Navigator navigator = new Navigator();
     private final Explore explore = new Explore(false);
     private final Pillar scaffold = new Pillar();
+    private final Pillar recovery = new Pillar();
     private final Map<Pos, Integer> ground = new HashMap<>();
     private final Map<Pos, Integer> avoid = new HashMap<>();
     private final List<Pos> space = new ArrayList<>();
@@ -58,6 +59,7 @@ final class PortalBuilder {
     private int sweep;
     private int wanderUntil;
     private int deadline;
+    private int firstBlockBy;
     private int index;
     private int probe;
     private int waitUntil;
@@ -67,6 +69,7 @@ final class PortalBuilder {
     private int placing;
     private int lastCount;
     private boolean placedObsidian;
+    private boolean climbingBack;
     private int lightAttempts;
     private int canopyTicks;
 
@@ -87,13 +90,12 @@ final class PortalBuilder {
             var stand = site.stand();
             return stand.aim(player).move(stand.distance(player) > 0.45, false);
         }
-        if (placedObsidian && player.y() < site.stand().y() - 0.5) {
-            double depth = (player.x() - site.stand().x() - 0.5) * site.dx()
-                    + (player.z() - site.stand().z() - 0.5) * site.dz();
-            if (depth >= 1.35) {
-                return site.stand().aim(player).move(true, Explore.jump(player));
-            }
-            return scaffold.climb(player);
+        if (placedObsidian && player.onGround()) {
+            climbingBack = player.y() < site.stand().y() - 0.5;
+        }
+        if (climbingBack) {
+            enterUntil = 0;
+            return recovery.climb(player);
         }
         if (player.tick() < enterUntil) {
             return enter(player);
@@ -102,7 +104,8 @@ final class PortalBuilder {
             return player.still();
         }
         Pos stand = site.stand();
-        if (player.tick() > deadline && index == 0 && placing == 0 && !placedObsidian) {
+        if (!placedObsidian && player.tick() > firstBlockBy
+                && (placing == 0 || !frame.get(index).obsidian() || player.count(OBSIDIAN) == lastCount)) {
             return abandon(player);
         }
         if (stand.distance(player) > 0.21 || player.inWater()) {
@@ -198,6 +201,7 @@ final class PortalBuilder {
         if (site != null) {
             prepare();
             deadline = now + 550;
+            firstBlockBy = deadline;
             sweep = 0;
             navigator.reset();
             return site.stand().aim(player);
@@ -215,8 +219,11 @@ final class PortalBuilder {
         frame.clear();
         space.clear();
         index = 0;
+        placing = 0;
+        climbFrom = Integer.MIN_VALUE;
         probe = -1;
         placedObsidian = false;
+        climbingBack = false;
         lightAttempts = 0;
         for (int y = 0; y <= 5; y++) {
             space.add(site.at(0, y, 0));
@@ -315,10 +322,15 @@ final class PortalBuilder {
             return part.target().aim(player);
         }
         var aim = site.aim(player, part);
+        var hit = player.view().crosshair();
+        if (hit != null && Mining.vegetation(hit.block()) && hit.y() >= site.stand().y()
+                && Pos.of(hit).distance(player) < 3.7 && player.view().targeted() == null
+                && (Mining.aligned(player, aim) || Mining.aligned(player, part.target().aim(player)))) {
+            return player.still().mine();
+        }
         if (!Mining.aligned(player, aim)) {
             return aim;
         }
-        var hit = player.view().crosshair();
         if (part.support().matches(hit) && part.target().equals(Pos.adjacent(hit))) {
             var equip = Mining.equip(player, stack);
             if (equip != null) {
@@ -328,10 +340,6 @@ final class PortalBuilder {
             placing = player.tick();
             lastCount = player.count(OBSIDIAN);
             return player.still().interact();
-        }
-        if (hit != null && (Mining.vegetation(hit.block()) && space.contains(Pos.of(hit))
-                || hit.block().endsWith("_leaves") && Pos.of(hit).distance(player) < 3.5)) {
-            return player.still().mine();
         }
         if (player.tick() > deadline) {
             deadline = player.tick() + 125;
