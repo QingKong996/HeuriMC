@@ -6,6 +6,7 @@ import java.util.Map;
 final class Explore {
     private final Map<Pos, Integer> visits = new HashMap<>();
     private final Map<Pos, Integer> coarseVisits = new HashMap<>();
+    private final byte[] terrain = new byte[13 * 13];
     private final Navigator detour = new Navigator();
     private final boolean trees;
     private int detourUntil;
@@ -153,6 +154,7 @@ final class Explore {
             candidateFoliage = false;
             scan = 360;
         }
+        shoreline(player);
         if (scan > 0) {
             consider(player);
             double step = Math.clamp(player.view().horizontalFov() * 0.8, 12, 72);
@@ -161,7 +163,7 @@ final class Explore {
             if (scan == 0) {
                 heading = candidate;
                 if (trees && candidateFoliage && now >= crossCooldown && player.y() >= 58
-                        && player.air() >= 275 && waterInDirection(player, heading)) {
+                        && player.air() >= 275 && waterInDirection(player, heading, false)) {
                     startCrossing(player, heading, 360);
                 }
             }
@@ -174,7 +176,7 @@ final class Explore {
             stuck = 0;
             return Controls.look(heading, 25).move(false, player.inWater());
         }
-        if (player.onGround() && !player.inWater() && waterImmediatelyAhead(player, heading)) {
+        if (player.onGround() && !player.inWater() && waterInDirection(player, heading, true)) {
             avoidWaterYaw = heading;
             avoidWaterUntil = now + 180;
             waterTurns++;
@@ -289,7 +291,7 @@ final class Explore {
             if (coarseVisits.containsKey(coarseRegion(face.x(), face.z()))) {
                 score -= 9;
             }
-            if (!foliage && waterInDirection(player, yaw)) {
+            if (!foliage && waterInDirection(player, yaw, false)) {
                 score -= 18;
             }
             if (!foliage && player.tick() < avoidWaterUntil
@@ -309,79 +311,51 @@ final class Explore {
         }
     }
 
-    private static boolean waterImmediatelyAhead(Observation player, float yaw) {
-        double angle = Math.toRadians(yaw);
-        double sin = Math.sin(angle);
-        double cos = Math.cos(angle);
-        boolean nearWater = false;
-        int prevX = Integer.MIN_VALUE;
-        int prevZ = Integer.MIN_VALUE;
-        for (int step = 1; step <= 2; step++) {
-            int x = (int) Math.floor(player.x() - sin * step);
-            int z = (int) Math.floor(player.z() + cos * step);
-            if (x == prevX && z == prevZ) {
+    private void shoreline(Observation player) {
+        java.util.Arrays.fill(terrain, (byte) 0);
+        int px = (int) Math.floor(player.x());
+        int pz = (int) Math.floor(player.z());
+        for (var face : player.view().blocks()) {
+            int dx = face.x() - px, dz = face.z() - pz;
+            if (Math.abs(dx) > 6 || Math.abs(dz) > 6
+                    || face.y() < player.y() - 3 || face.y() > player.y() + 1) {
                 continue;
             }
-            prevX = x;
-            prevZ = z;
-            boolean dryStep = false;
-            boolean wetStep = false;
-            for (var face : player.view().blocks()) {
-                if (face.x() != x || face.z() != z
-                        || face.y() < player.y() - 3 || face.y() > player.y() + 1) {
-                    continue;
-                }
-                if (face.block().equals("minecraft:water")) {
-                    wetStep = true;
-                } else if (face.face().equals("up") && Navigator.dryGround(face.block())) {
-                    dryStep = true;
-                }
-            }
-            if (step == 1 && dryStep && !wetStep) {
-                return false;
-            }
-            if (wetStep && !dryStep) {
-                nearWater = true;
+            int index = (dx + 6) * 13 + dz + 6;
+            if (face.block().equals("minecraft:water")) {
+                terrain[index] |= 1;
+            } else if (face.face().equals("up") && Navigator.dryGround(face.block())) {
+                terrain[index] |= 2;
             }
         }
-        return nearWater && waterInDirection(player, yaw);
     }
 
-    private static boolean waterInDirection(Observation player, float yaw) {
+    private boolean waterInDirection(Observation player, float yaw, boolean immediate) {
         double angle = Math.toRadians(yaw);
-        double sin = Math.sin(angle);
-        double cos = Math.cos(angle);
+        double sin = Math.sin(angle), cos = Math.cos(angle);
+        double fx = player.x() - Math.floor(player.x()), fz = player.z() - Math.floor(player.z());
         int wetCells = 0;
-        int prevX = (int) Math.floor(player.x());
-        int prevZ = (int) Math.floor(player.z());
+        int previous = 6 * 13 + 6;
         for (int step = 1; step <= 6; step++) {
-            int x = (int) Math.floor(player.x() - sin * step);
-            int z = (int) Math.floor(player.z() + cos * step);
-            if (x == prevX && z == prevZ) {
+            int x = (int) Math.floor(fx - sin * step);
+            int z = (int) Math.floor(fz + cos * step);
+            int index = (x + 6) * 13 + z + 6;
+            if (index == previous) {
                 continue;
             }
-            prevX = x;
-            prevZ = z;
-            boolean dryStep = false;
-            boolean wetStep = false;
-            for (var face : player.view().blocks()) {
-                if (face.x() != x || face.z() != z
-                        || face.y() < player.y() - 3 || face.y() > player.y() + 1) {
-                    continue;
+            previous = index;
+            if (terrain[index] == 1) {
+                if (immediate && wetCells == 0 && step > 2) {
+                    return false;
                 }
-                if (face.block().equals("minecraft:water")) {
-                    wetStep = true;
-                } else if (face.face().equals("up") && Navigator.dryGround(face.block())) {
-                    dryStep = true;
+                if (++wetCells == 3) {
+                    return true;
                 }
-            }
-            if (wetStep && !dryStep) {
-                wetCells++;
-            } else if (dryStep && wetCells > 0 && wetCells < 3) {
+            } else if ((terrain[index] & 2) != 0 && (wetCells > 0 || immediate && step == 1 && terrain[index] == 2)) {
                 return false;
             }
         }
-        return wetCells >= 3;
+        return false;
     }
 
     private static Pos region(double x, double z) {
