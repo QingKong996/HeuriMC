@@ -1,16 +1,13 @@
 package dev.heurimc.core;
 
 final class LavaSeal {
-    private final Navigator detour = new Navigator();
     private Pos opening;
     private int watchUntil;
     private Pos support;
     private int sealUntil;
     private int reuse;
-    private Pos waypoint;
-    private int turnUntil;
-    private int side = 1;
     private int avoidUntil;
+    private int recheck;
     private Pos threat;
 
     void watch(Observation player, Controls controls) {
@@ -27,21 +24,20 @@ final class LavaSeal {
             support = anchor(player, opening);
             sealUntil = now + 12;
             watchUntil = 0;
-            turnAside(player, opening);
+            recheck = now + 18;
         }
-        if (support == null && player.onGround() && !player.inLava() && now >= avoidUntil) {
+        if (support == null && player.onGround() && !player.inLava() && now >= recheck) {
             Pos leak = nearbyLava(player);
             if (leak != null) {
+                recheck = now + 45;
                 Pos base = anchor(player, leak);
                 if (base != null && player.find(Mining::filler) != null) {
                     opening = leak;
                     support = base;
                     sealUntil = now + 14;
-                    turnAside(player, leak);
                 } else {
                     threat = leak;
                     avoidUntil = now + 18;
-                    turnAside(player, leak);
                 }
             }
         }
@@ -73,19 +69,15 @@ final class LavaSeal {
             }
             threat = null;
         }
-        if (waypoint != null && now < turnUntil && waypoint.distance(player) > 0.65) {
-            return detour.toward(player, waypoint.x() + 0.5, waypoint.z() + 0.5, 0.5);
-        }
-        waypoint = null;
         return null;
     }
 
     private Pos nearbyLava(Observation player) {
         Pos feet = Pos.feet(player);
         Pos closest = null;
-        double best = 3.2;
+        double best = 2.15;
         for (var face : player.view().blocks()) {
-            if (!face.block().equals("minecraft:lava") || face.y() <= feet.y() || face.y() > feet.y() + 2) {
+            if (!face.block().equals("minecraft:lava") || face.y() < feet.y() || face.y() > feet.y() + 2) {
                 continue;
             }
             Pos pos = Pos.of(face);
@@ -131,16 +123,4 @@ final class LavaSeal {
         return null;
     }
 
-    private void turnAside(Observation player, Pos pos) {
-        Pos here = Pos.feet(player);
-        int dx = Integer.compare(pos.x(), here.x());
-        int dz = Integer.compare(pos.z(), here.z());
-        if (dx == 0 && dz == 0) {
-            dx = 1;
-        }
-        waypoint = here.offset(-dz * side * 6, 0, dx * side * 6);
-        side = -side;
-        turnUntil = player.tick() + 450;
-        detour.reset();
-    }
 }
