@@ -53,7 +53,7 @@ final class Outfit {
         if (geared && obsidian) {
             return provisionsUntil == 0 ? shop.pack(player) : null;
         }
-        if (Food.ready(player) == 0 && player.food() <= 10 && player.y() < 50) {
+        if (underground && Food.ready(player) == 0 && player.food() <= 10) {
             underground = false;
             huntingStart = player.tick();
             huntingUntil = player.tick() + 3400;
@@ -142,6 +142,9 @@ final class Outfit {
             int elapsed = player.tick() - huntingStart;
             int goal = player.tick() < huntingUntil ? Food.MINE_POINTS
                     : elapsed < 9000 ? 36 : elapsed < 12000 && player.tick() % 24000 < 12000 ? 18 : 0;
+            if (player.food() <= 12 || player.health() < 12 && player.food() < 18) {
+                goal = Math.max(goal, 16);
+            }
             if (player.count(Food::raw) > 0 && Food.ready(player) < 40
                     && (shop.hasFurnace(player) || rock >= 8)) {
                 goal = Math.max(goal, Math.min(40, Food.portions(player) * 5));
@@ -205,14 +208,17 @@ final class Outfit {
         int raw = player.count(Food::raw);
         boolean furnace = shop.hasFurnace(player) || player.count(Crafting::cobble) >= 8;
         if (raw > 0 && furnace && (Food.ready(player) < 20 || Food.portions(player) * 5 >= goal)) {
+            int budget = Smelting.capacity(player);
+            if (budget == 0) {
+                return moreWood(player);
+            }
             if (!player.onGround()) {
                 return player.still();
             }
             if (!shop.hasFurnace(player) && !shop.hasTable(player)) {
                 return supply(player, Recipe.TABLE, 4);
             }
-            int budget = Smelting.capacity(player);
-            return budget > 0 ? cook(player, goal, budget) : moreWood(player);
+            return cook(player, goal, budget);
         }
         var pack = shop.pack(player);
         if (pack != null) {
