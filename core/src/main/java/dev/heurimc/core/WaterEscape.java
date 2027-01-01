@@ -29,6 +29,9 @@ final class WaterEscape {
     private int sidestepUntil;
     private float inlandYaw;
     private int inlandUntil;
+    private Pos airPocket;
+    private int pocketUntil;
+    private int returnUntil;
 
     static boolean needsAir(Observation player) {
         return player.inWater() && player.air() < 275;
@@ -48,6 +51,11 @@ final class WaterEscape {
             wet++;
             dry = 0;
             inlandUntil = 0;
+            if (player.air() >= 298) {
+                airPocket = Pos.feet(player);
+                pocketUntil = player.tick() + 170;
+                returnUntil = 0;
+            }
             if (needsAir(player)) {
                 return breathe(player);
             }
@@ -194,19 +202,28 @@ final class WaterEscape {
 
     private Controls breathe(Observation player) {
         var up = Controls.look(player.yaw(), -90);
-        boolean recovering = player.air() > lastAir;
+        boolean recovering = player.air() > 0 && player.air() > lastAir;
         lastAir = player.air();
         if (recovering) {
             riseBy = 0;
             sidestepUntil = 0;
             return up.move(false, true);
         }
+        if (airPocket != null && player.tick() < pocketUntil && player.y() < airPocket.y() + 1.0
+                && airPocket.distance(player) > 0.42 && airPocket.distance(player) < 12) {
+            if (returnUntil == 0) {
+                returnUntil = player.tick() + 18 + (int) (airPocket.distance(player) * 9);
+            }
+            if (player.tick() < returnUntil) {
+                return airPocket.aim(player).move(true, true);
+            }
+        }
         if (player.tick() < sidestepUntil) {
             return Controls.look(player.yaw(), -15).move(true, true);
         }
         if (riseBy == 0 || player.y() > highY + 0.25) {
             highY = player.y();
-            riseBy = player.tick() + (Mining.pick(player) == null ? 40 : 185);
+            riseBy = player.tick() + (Mining.pick(player) == null ? 40 : 238);
         }
         var hit = player.view().crosshair();
         boolean ceiling = Mining.aligned(player, up) && hit != null && hit.face().equals("down")
