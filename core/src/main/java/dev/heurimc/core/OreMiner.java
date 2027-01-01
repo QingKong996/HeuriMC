@@ -402,11 +402,12 @@ final class OreMiner {
         if (player.tick() - lastChaseTick > 45) {
             chase = 0;
         }
-        boolean cautious = cautiousIron(player);
-        if (cautious) {
+        boolean iron = "iron_ore".equals(ore) && player.y() < 55;
+        if (iron) {
             observeChamber(player, feet);
         }
-        boolean chamber = cautious && player.tick() < chamberUntil;
+        boolean chamber = iron && player.tick() < chamberUntil;
+        boolean cautious = chamber || iron && !player.equipped("minecraft:shield");
         if (target != null && player.tick() > deadline) {
             skip.put(target, player.tick() + 240);
             target = null;
@@ -611,10 +612,6 @@ final class OreMiner {
         return false;
     }
 
-    private boolean cautiousIron(Observation player) {
-        return "iron_ore".equals(ore) && !player.equipped("minecraft:shield") && player.y() < 55;
-    }
-
     // A strip tunnel can be long, but it has neither a wide skyline nor a deep floor.
     private void observeChamber(Observation player, Pos feet) {
         if (Math.abs(player.pitch()) >= 60 || player.view().blocks().size() < 10) {
@@ -643,14 +640,14 @@ final class OreMiner {
             return;
         }
         chamberUntil = player.tick() + 80;
-        if (dryWallAcross(player, front)) {
+        if (wallFaces(player, front) == 3) {
             return;
         }
         if (yaw == heading) {
             chamberFront = front;
             chamberAway = bias == 0 ? -1 : (heading + (bias > 0 ? 270 : 90)) % 360;
-        } else {
-            blocked.putIfAbsent(front, player.tick() + 240);
+        } else if (blocked.getOrDefault(front, 0) <= player.tick()) {
+            blocked.put(front, player.tick() + 240);
         }
     }
 
@@ -719,9 +716,11 @@ final class OreMiner {
         if (unsafeBank(front, player.tick())) {
             return turn(player, feet);
         }
-        if (chamber && front.equals(chamberFront) && blocked.getOrDefault(front, 0) <= player.tick()
-                && !dryWallAcross(player, front)) {
-            return avoidChamber(player, feet);
+        if (chamber && front.equals(chamberFront) && wallFaces(player, front) != 3) {
+            int away = chamberAway;
+            chamberFront = null;
+            chamberAway = -1;
+            return turn(player, feet, 240, away);
         }
         var hit = player.view().crosshair();
         if (hit != null && hit.block().equals("minecraft:snow") && hit.face().equals("up")
@@ -792,7 +791,7 @@ final class OreMiner {
                     && blocked.getOrDefault(front, 0) <= player.tick()
                     && !relocate.isBadSpot(front, player.tick())
                     && (ShaftRelocate.hasVisibleLanding(player, feet, heading)
-                    || dryWallAcross(player, ahead(front, heading)))) {
+                    || wallFaces(player, ahead(front, heading)) != 0)) {
                 bridge = new Passage();
                 bridge.start(player, front.x() + 0.5, front.z() + 0.5);
                 return player.still().sneaking();
@@ -854,45 +853,39 @@ final class OreMiner {
         return false;
     }
 
-    private static boolean dryWallAcross(Observation player, Pos bank) {
-        boolean wall = false;
+    // A single dry face can anchor a crossing. Only a full wall closes a cavern entrance.
+    private static int wallFaces(Observation player, Pos bank) {
+        int wall = 0;
         for (var face : player.view().blocks()) {
             if (Math.abs(face.x() - bank.x()) + Math.abs(face.z() - bank.z()) > 1
                     || face.y() < bank.y() - 3 || face.y() > bank.y() + 1) {
                 continue;
             }
             if (face.block().equals("minecraft:lava") || face.block().equals("minecraft:powder_snow")) {
-                return false;
+                return 0;
             }
             if (face.x() == bank.x() && face.z() == bank.z() && face.y() >= bank.y()
                     && Navigator.dryGround(face.block()) && !Mining.falling(face.block())
                     && !face.block().equals("minecraft:bedrock")) {
-                wall = true;
+                wall |= 1 << (face.y() - bank.y());
             }
         }
         return wall;
     }
 
-    private Controls avoidChamber(Observation player, Pos feet) {
-        int now = player.tick();
-        blocked.put(ahead(feet, heading), now + 240);
-        heading = choose(feet, now, chamberAway);
-        chamberFront = null;
-        chamberAway = -1;
-        stalled = 0;
-        emptyAhead = 0;
-        return Controls.look(heading, 0);
+    private Controls turn(Observation player, Pos feet) {
+        return turn(player, feet, 1200, -1);
     }
 
-    private Controls turn(Observation player, Pos feet) {
+    private Controls turn(Observation player, Pos feet, int delay, int prefer) {
         if (feet.equals(turnSpot)) {
             turnsAtFeet++;
         } else {
             turnSpot = feet;
             turnsAtFeet = 1;
         }
-        blocked.put(ahead(feet, heading), player.tick() + 1200);
-        heading = choose(feet, player.tick());
+        blocked.merge(ahead(feet, heading), player.tick() + delay, Math::max);
+        heading = choose(feet, player.tick(), prefer);
         stalled = 0;
         emptyAhead = 0;
         if (turnsAtFeet >= 4) {

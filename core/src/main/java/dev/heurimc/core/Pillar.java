@@ -18,6 +18,7 @@ final class Pillar {
     private final LavaSeal roof = new LavaSeal();
     private int sidesteps;
     private int bypassUntil;
+    private int cavernAfter;
     private Pos centerFrom;
     private int centering;
     private Pos bank;
@@ -432,11 +433,51 @@ final class Pillar {
             lastOverhead = ceiling;
             return Mining.breakBlock(player);
         }
+        if (!overhead && base.y() < 55 && player.tick() >= cavernAfter
+                && player.dimension().equals("minecraft:overworld") && Mining.pickUses(player) >= 32
+                && cavernAbove(player)) {
+            // Move under a rock roof while we still have walls on all sides of the shaft.
+            sidesteps = 5;
+            bypassUntil = player.tick() + 560;
+            cavernAfter = player.tick() + 850;
+            base = checked = lastOverhead = null;
+            return bypass(player);
+        }
         if (lastOverhead != null) {
             started = player.tick();
             lastOverhead = null;
         }
         return null;
+    }
+
+    private boolean cavernAbove(Observation player) {
+        int walls = 0;
+        int wide = 0;
+        int high = 0;
+        int dx = 0;
+        int dz = 0;
+        for (var face : player.view().blocks()) {
+            int x = face.x() - base.x(), z = face.z() - base.z();
+            int y = face.y() - base.y();
+            int radius = Math.abs(x) + Math.abs(z);
+            if (radius <= 1 && y <= 4 && Mining.liquid(face.block())) {
+                return false;
+            }
+            if (radius == 1 && y == 2 && Navigator.dryGround(face.block()) && !Mining.falling(face.block())) {
+                walls |= x > 0 ? 1 : x < 0 ? 2 : z > 0 ? 4 : 8;
+            }
+            if (radius >= 3 && y >= 4 && face.face().equals("down") && Navigator.dryGround(face.block())) {
+                wide++;
+                high = Math.max(high, y);
+                dx += x;
+                dz += z;
+            }
+        }
+        if (walls != 15 || wide < 6 || high < 8) {
+            return false;
+        }
+        heading = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 90 : 270) : (dz > 0 ? 180 : 0);
+        return true;
     }
 
     private static boolean unarmedOverhead(Observation player, Pos feet) {

@@ -164,7 +164,18 @@ final class Outfit {
         if (!shop.hasTable(player)) {
             return supply(player, Recipe.TABLE, 4);
         }
-        if (player.count("minecraft:stick") < 2) {
+        int stoneDurability = 0;
+        for (var stack : player.inventory()) {
+            if (stack.item().equals(STONE_PICK)) {
+                stoneDurability = Math.max(stoneDurability, stack.durability());
+            }
+        }
+        // A reserve of sticks is not worth leaving a deep tunnel with a usable pick.
+        boolean needPick = stoneDurability < 16 || !ironTool && ingots >= 3
+                || !diamondTool && player.count("minecraft:diamond") >= 3;
+        if (player.count("minecraft:stick") < 2 && (!underground || player.y() >= 55
+                || needPick || !has(player, "_sword") || needSword && ingots >= 2
+                || player.count(Crafting::planks) >= 2 || GatherWood.logs(player) > 0)) {
             return supply(player, Recipe.STICKS, 2);
         }
         if (!diamondTool && player.count("minecraft:diamond") >= 3) {
@@ -190,12 +201,6 @@ final class Outfit {
             }
         }
         int rock = player.count(Crafting::cobble);
-        int stoneDurability = 0;
-        for (var stack : player.inventory()) {
-            if (stack.item().equals(STONE_PICK)) {
-                stoneDurability = Math.max(stoneDurability, stack.durability());
-            }
-        }
         if (stoneDurability < 16 && (!ironTool || pick == null || pick.durability() <= 36)) {
             if (rock >= 3 && (pick == null || pick.durability() < 6
                     || rock >= 5 || has(player, "_sword"))) {
@@ -233,7 +238,7 @@ final class Outfit {
             // Coal can cover all smelting and still leave us short of boards for the first shield.
             if (!obsidian && player.y() >= 55 && !player.inWater() && Backpack.occupied(player) < 34
                     && (Smelting.capacity(player) < needed - ingots + 16
-                    || needShield && player.count(Crafting::planks) < 10) && player.health() >= 15) {
+                    || needShield && player.count(Crafting::planks) < 14) && player.health() >= 15) {
                 if (fuelUntil == 0) {
                     fuelUntil = player.tick() + 2400;
                 }
