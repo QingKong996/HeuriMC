@@ -58,6 +58,13 @@ final class Workshop {
     }
 
     Controls checkCamp(Observation player) {
+        var placement = bench.finishJump(player);
+        if (placement == null) {
+            placement = furnace.finishJump(player);
+        }
+        if (placement != null) {
+            return placement;
+        }
         if (resumeUntil <= player.tick() || !furnace.known() || camp.distance(player) > 3
                 || Math.abs(camp.y() - player.y()) > 1.2 || player.inWater() || player.burning()) {
             resumeUntil = 0;

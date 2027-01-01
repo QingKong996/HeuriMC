@@ -25,6 +25,8 @@ final class Station {
     private int alignedMisses;
     private int invalidSupports;
     private int liftTicks;
+    private int jumpUntil;
+    private Pos landing;
     private Pos supportOrigin;
     private int placedCount = -1;
 
@@ -255,7 +257,8 @@ final class Station {
                 if (cover.matches(cross) && groundCover(cross.block())) {
                     return player.still().mine();
                 }
-                if (Mining.aligned(player, aimCover) && cross != null && Mining.vegetation(cross.block())) {
+                if (Mining.aligned(player, aimCover) && cross != null && Mining.vegetation(cross.block())
+                        && !cover.offset(0, -1, 0).matches(cross)) {
                     return player.still().mine();
                 }
                 if (!Mining.aligned(player, aimCover)) {
@@ -269,13 +272,10 @@ final class Station {
             }
             cover = null;
         }
-        if (player.selectedSlot() != item.slot()) {
-            return Crafting.equip(player, item.slot());
-        }
         if (invalidSupports >= 6 && !player.inWater()) {
             base = null;
             if (++liftTicks <= 32) {
-                return lift.rise(player, item);
+                return rise(player, item);
             }
             liftTicks = 0;
             invalidSupports = 0;
@@ -294,7 +294,7 @@ final class Station {
                 return Pos.aim(player, cover.x() + 0.5, cover.y() + 0.06, cover.z() + 0.5);
             }
             if (nextLook >= 8 && !player.inWater()) {
-                return lift.rise(player, item);
+                return rise(player, item);
             }
             return scan(player);
         }
@@ -309,6 +309,9 @@ final class Station {
                 base = null;
                 invalidSupports++;
                 return player.still();
+            }
+            if (player.selectedSlot() != item.slot()) {
+                return Crafting.equip(player, item.slot());
             }
             station = new Pos(base.x(), base.y() + 1, base.z());
             acquired = player.tick();
@@ -327,6 +330,36 @@ final class Station {
             }
         }
         return aim;
+    }
+
+    private Controls rise(Observation player, Observation.Stack item) {
+        var action = lift.rise(player, item);
+        if (action.jump() && player.onGround() && action.pitch() > 85) {
+            landing = Pos.feet(player);
+            jumpUntil = player.tick() + 10;
+        }
+        return action;
+    }
+
+    Controls finishJump(Observation player) {
+        if (landing == null) {
+            return null;
+        }
+        var item = player.find(block::equals);
+        if (player.onGround() || player.inWater() || player.tick() > jumpUntil
+                || landing.distance(player) > 0.4 || item == null) {
+            landing = null;
+            return null;
+        }
+        var action = lift.rise(player, item);
+        if (action.use()) {
+            station = landing;
+            acquired = player.tick();
+            waitUntil = acquired + 5;
+            placedCount = player.count(block);
+            landing = null;
+        }
+        return action;
     }
 
     private void reject(Observation player, Pos pos) {
