@@ -111,6 +111,13 @@ public final class SurvivalPolicy implements Policy {
                 && !player.inWater() && !player.burning() && Mining.pick(player) == null);
         var defense = combat.defend(player, finishBreak || overworld && obsidian.digging(player));
         if (defense != null) {
+            // A cave scan is shorter than a meal. Keep using the selected food while looking around.
+            if (overworld && combat.scanning(player) && food.eating(player)) {
+                var meal = food.eat(player);
+                if (meal != null && meal.use()) {
+                    return defense.interact();
+                }
+            }
             return defense;
         }
         var camp = shop.checkCamp(player);

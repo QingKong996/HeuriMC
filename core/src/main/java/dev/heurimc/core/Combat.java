@@ -20,6 +20,7 @@ final class Combat {
     private float health = 20;
     private int scan;
     private int checkBehind;
+    private int rearTurn = -1;
     private int caveWatch;
     private int turns;
     private float facing;
@@ -291,7 +292,8 @@ final class Combat {
             // A creeper on a high shelf can remain in sight indefinitely through a gap.
             if (creeperRetreatUntil > 0 && player.tick() >= creeperRetreatUntil && player.tick() < creeperRetreatUntil + 62
                     && player.tick() >= meleeUntil && entity.type().equals("minecraft:creeper")
-                    && entity.distance(player) > 3.4 && entity.hitY() > player.eyeY() + 2
+                    && (entity.distance(player) > 3.4 && entity.hitY() > player.eyeY() + 2
+                    || cave && entity.distance(player) > 4.6 && entity.hitY() > player.eyeY() + 0.6)
                     && !entity.equals(player.view().targeted())) {
                 continue;
             }
@@ -516,7 +518,15 @@ final class Combat {
             withdrawUntil = player.tick() + 95;
         }
         if (nether && nearest > 3.2 && !deferScan && !immediateDanger(player)) {
-            if (cover.sheltered(player)) {
+            boolean sheltered = cover.sheltered(player);
+            // A single column can hide the first shooter while a second group still has a clear angle.
+            if (sheltered && shield && nearbyBlazes >= 2 && nearest >= 4.5 && nearest < 8
+                    && threat != null && threat.type().equals("minecraft:blaze") && player.health() <= 13
+                    && player.food() >= 18 && player.food() < 20 && Food.ready(player) > 0
+                    && holdingSword(player) && cover.reinforce(player, threat)) {
+                sheltered = false;
+            }
+            if (sheltered) {
                 if ((nearest >= 5.5 || nearest >= 4.5 && threat != null && threat.type().equals("minecraft:blaze"))
                         && player.food() < 20 && Food.ready(player) > 0) {
                     return null;
@@ -705,9 +715,12 @@ final class Combat {
                         return backFromSlope(player, aim);
                     }
                 }
-                if (player.tick() >= creeperRetreatUntil && nearest > 3.2 && aim.pitch() < -30
-                        && player.horizontalCollision() && player.onGround()) {
-                    if (++creeperStall >= 18) {
+                // On an upper ledge the creeper may never move or start its fuse at this distance.
+                boolean standoff = cave && !mixed && nearest >= 2.9 && nearest <= 3.2
+                        && !threat.equals(player.view().targeted()) && aim.pitch() < -12;
+                if (player.tick() >= creeperRetreatUntil && player.onGround()
+                        && (standoff || nearest > 3.2 && aim.pitch() < -30 && player.horizontalCollision())) {
+                    if (++creeperStall >= (standoff ? 36 : 18)) {
                         creeperRetreatUntil = player.tick() + 52;
                         creeperStall = 0;
                     }
@@ -796,6 +809,12 @@ final class Combat {
                     drawingAt = null;
                     var equip = arm(player);
                     return equip != null ? equip : cover.shield(player, threat.aim(player));
+                }
+                // Hold sword range during the swing cooldown instead of following knockback into the pack.
+                if (nearbyBlazes >= 3 && nearest < 4.5 && threat.type().equals("minecraft:blaze")
+                        && player.tick() - lastHit < 10 && !player.attackReady() && holdingSword(player)) {
+                    guarding = player.tick();
+                    return threat.aim(player).interact().sneaking();
                 }
                 if (player.tick() == releaseAfter - 8 && nearest > 10) {
                     return Controls.look(player.yaw() + 180, 8).interact().sneaking();
@@ -1012,6 +1031,10 @@ final class Combat {
                 && stack.item().endsWith("_sword"));
     }
 
+    boolean scanning(Observation player) {
+        return rearTurn == player.tick();
+    }
+
     private Controls checkRear(Observation player) {
         boolean underground = player.dimension().equals("minecraft:overworld") && player.y() < 55;
         if (!player.onGround() || player.inWater() || underground && immediateDanger(player)) {
@@ -1060,6 +1083,7 @@ final class Combat {
             }
         }
         int turn = --turns * 90;
+        rearTurn = player.tick();
         var look = Controls.look(facing + turn, sweepPitch).sneaking();
         if (underground && player.equipped("minecraft:shield") && prepareShield(player, look) == null) {
             guarding = player.tick();

@@ -3,7 +3,9 @@ package dev.heurimc.core;
 import dev.heurimc.core.Observation.SeenEntity;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 
 final class NetherCover {
     private final Map<Pos, Integer> footing = new HashMap<>();
@@ -13,7 +15,9 @@ final class NetherCover {
     private int buildUntil;
     private int retry;
     private int recoverUntil;
-    private float exposedYaw;
+    private float screenYaw;
+    private final Set<Pos> exits = new HashSet<>();
+    private boolean reinforced;
     private SeenEntity piglin;
     private int piglinSeen = -100;
     private int closeAt = -100;
@@ -251,6 +255,33 @@ final class NetherCover {
         return support != null && player.tick() < buildUntil && player.onGround() && origin.equals(Pos.feet(player));
     }
 
+    private Pos base(Observation player, SeenEntity enemy) {
+        double yaw = Math.toRadians(enemy.aim(player).yaw());
+        return new Pos((int) Math.floor(player.x() - 1.25 * Math.sin(yaw)), origin.y() - 1,
+                (int) Math.floor(player.z() + 1.25 * Math.cos(yaw)));
+    }
+
+    boolean reinforce(Observation player, SeenEntity enemy) {
+        if (reinforced || exits.size() < 2 || player.count(Mining::filler) < 10
+                || Math.abs(Math.IEEEremainder(enemy.aim(player).yaw() - screenYaw, 360)) < 45) {
+            return false;
+        }
+        for (var face : player.view().blocks()) {
+            if (face.y() == origin.y() || face.y() == origin.y() + 1) {
+                exits.remove(new Pos(face.x(), origin.y() - 1, face.z()));
+            }
+        }
+        var flank = base(player, enemy);
+        if (exits.size() < 2 || !exits.contains(flank)) {
+            return false;
+        }
+        // Cover one exposed side at most, leaving a separate observed way out.
+        reinforced = true;
+        support = flank;
+        buildUntil = player.tick() + 16;
+        return true;
+    }
+
     Controls screen(Observation player, SeenEntity enemy, boolean lull, boolean withdrawing) {
         int now = player.tick();
         if (support == null) {
@@ -263,10 +294,9 @@ final class NetherCover {
             if (Math.abs(player.y() - origin.y()) > 0.15) {
                 return null;
             }
-            double yaw = Math.toRadians(enemy.aim(player).yaw());
-            int x = (int) Math.floor(player.x() - 1.25 * Math.sin(yaw));
-            int z = (int) Math.floor(player.z() + 1.25 * Math.cos(yaw));
-            support = new Pos(x, origin.y() - 1, z);
+            support = base(player, enemy);
+            reinforced = false;
+            exits.clear();
             buildUntil = now + 21;
             retry = now + 40;
         }
@@ -288,15 +318,16 @@ final class NetherCover {
                 return null;
             }
             retry = now + 140;
-            exposedYaw = look.yaw() + 180;
+            screenYaw = look.yaw();
             recoverUntil = now + (player.food() < 18 && Food.ready(player) == 0 ? 24 : 90);
             return look;
         }
         var stack = player.find(Mining::filler);
-        // A landing block or the cage itself can form the bottom half of the screen.
+        // A fortress step or the cage itself can form the bottom half of the screen.
         boolean cage = hit != null && hit.block().equals("minecraft:spawner") && hit.y() == origin.y();
         if (support.y() < origin.y() && support.offset(0, 1, 0).matches(hit)
-                && (cage || Mining.filler(hit.block()) && Navigator.dryGround(hit.block()))
+                && (cage || hit.block().equals("minecraft:nether_bricks")
+                || Mining.filler(hit.block()) && Navigator.dryGround(hit.block()))
                 && player.view().targeted() == null && openFlank(player)) {
             support = Pos.of(hit);
             footing.remove(support);
@@ -315,13 +346,26 @@ final class NetherCover {
             }
             // A few centimetres of overlap with the player's body can reject the first block.
             if (Math.abs(support.x() + 0.5 - player.x()) < 0.82 && Math.abs(support.z() + 0.5 - player.z()) < 0.82) {
-                return look.retreat();
+                if (!reinforced) {
+                    return look.retreat();
+                }
+                support = null;
+                return null;
             }
             footing.remove(support.offset(0, 1, 0));
         }
         var equip = Mining.equip(player, stack);
         if (equip != null) {
             return equip.sneaking();
+        }
+        if (!reinforced && support.y() < origin.y()) {
+            for (var face : player.view().blocks()) {
+                if (face.y() == support.y() && !support.matches(face) && face.face().equals("up")
+                        && Math.abs(face.x() - origin.x()) + Math.abs(face.z() - origin.z()) == 1
+                        && Navigator.dryGround(face.block()) && !Mining.falling(face.block())) {
+                    exits.add(Pos.of(face));
+                }
+            }
         }
         support = support.offset(0, 1, 0);
         placeAfter = now + 3;
@@ -343,12 +387,12 @@ final class NetherCover {
     }
 
     boolean sheltered(Observation player) {
-        return player.tick() < recoverUntil && player.onGround() && origin.equals(Pos.feet(player))
+        return support == null && player.tick() < recoverUntil && player.onGround() && origin.equals(Pos.feet(player))
                 && player.health() < 16;
     }
 
     Controls watchOpening(Observation player) {
         return player.food() < 18 && Food.ready(player) == 0
-                ? Controls.look(exposedYaw, 32) : player.still().pitch(0);
+                ? Controls.look(screenYaw + 180, 32) : player.still().pitch(0);
     }
 }

@@ -29,6 +29,7 @@ final class Food {
     private int approachUntil;
     private int inspectUntil;
     private int eating;
+    private int lastBite = -2;
     private int initialFood;
     private int pursuit;
     private int collectUntil;
@@ -87,6 +88,10 @@ final class Food {
         return READY.contains(item) || raw(item);
     }
 
+    boolean eating(Observation player) {
+        return player.tick() == lastBite + 1 && player.food() <= initialFood && player.tick() <= eating;
+    }
+
     Controls eat(Observation player) {
         if (player.food() > initialFood || player.tick() > eating) {
             eating = 0;
@@ -120,6 +125,7 @@ final class Food {
             initialFood = player.food();
             eating = player.tick() + 45;
         }
+        lastBite = player.tick();
         if (player.dimension().equals("minecraft:overworld") && player.onGround() && !player.inWater()) {
             return Controls.look(player.yaw() + 18, 12).sneaking().interact();
         }
