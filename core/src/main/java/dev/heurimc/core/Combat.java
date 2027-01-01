@@ -386,6 +386,8 @@ final class Combat {
         SeenEntity creeper = null;
         boolean nearbyCreeper = false;
         SeenEntity bear = null;
+        SeenEntity nearbyWitch = null;
+        SeenEntity splashPotion = null;
         SeenEntity piglin = nether ? cover.guardPiglin(player) : null;
         SeenEntity melee = null;
         SeenEntity approaching = null;
@@ -438,6 +440,14 @@ final class Combat {
                         blazeCrossfire = true;
                     }
                 }
+            }
+            if (!nether && entity.type().equals("minecraft:witch") && entity.distance(player) < 9.0
+                    && (nearbyWitch == null || entity.distance(player) < nearbyWitch.distance(player))) {
+                nearbyWitch = entity;
+            }
+            if (!nether && entity.type().equals("minecraft:splash_potion") && entity.distance(player) < 6.0
+                    && (splashPotion == null || entity.distance(player) < splashPotion.distance(player))) {
+                splashPotion = entity;
             }
             if (entity.type().equals("minecraft:polar_bear") && entity.distance(player) < 10
                     && (bear == null || entity.distance(player) < bear.distance(player))) {
@@ -519,7 +529,8 @@ final class Combat {
                 case "minecraft:magma_cube" -> 5.4;
                 case "minecraft:enderman" -> 5.8;
                 case "minecraft:pillager" -> guardArchers ? 12 : 4.5;
-                case "minecraft:skeleton", "minecraft:stray", "minecraft:bogged", "minecraft:parched" -> 9;
+                case "minecraft:skeleton", "minecraft:stray", "minecraft:bogged", "minecraft:parched" ->
+                        guardArchers && player.health() <= 8 ? 13 : 9;
                 default -> 4.5;
             };
             if (!witch && entity.distance(player) > radius
@@ -874,6 +885,15 @@ final class Combat {
         }
         if (nearest <= 3 || threat == null || !ranged(threat.type())) {
             drawingAt = null;
+        }
+        if (!nether && !player.inWater() && creeper == null && !nearbyCreeper) {
+            if (nearbyWitch != null && (player.health() <= 10
+                    || nearbyWitch.distance(player) >= 3.5 && player.health() <= 14)) {
+                return flee(player, nearbyWitch, 90);
+            }
+            if (splashPotion != null && player.health() <= 12) {
+                return flee(player, splashPotion, 60);
+            }
         }
         if (threat == null) {
             if (!shield && !cave && !nether && !deferScan && player.onGround() && !player.inWater()
