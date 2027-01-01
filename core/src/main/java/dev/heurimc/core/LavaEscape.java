@@ -17,6 +17,10 @@ final class LavaEscape {
     private final Map<Pos, Integer> solidBlocks = new HashMap<>();
     private final Map<Pos, Integer> lavaCells = new HashMap<>();
     private final Map<Pos, Integer> failedPlaces = new HashMap<>();
+    private final Map<Pos, Integer> nearbySteps = new HashMap<>();
+    private Pos inflow;
+    private int inflowSeen;
+    private int spillUntil;
 
     private Pos bank;
     private boolean bankIsMagma;
@@ -56,6 +60,9 @@ final class LavaEscape {
         solidBlocks.clear();
         lavaCells.clear();
         failedPlaces.clear();
+        nearbySteps.clear();
+        inflow = null;
+        spillUntil = 0;
         bank = null;
         bankIsMagma = false;
         pendingWall = pendingPlace = null;
@@ -76,6 +83,21 @@ final class LavaEscape {
     Controls shaftEscape(Observation player) {
         var seal = shaft.guardShaft(player);
         if (player.inLava()) {
+            if (player.tick() < spillUntil && player.y() < inflow.y() - 2) {
+                spillUntil = 0;
+            }
+            if (player.onGround() && player.tick() >= spillUntil && seal == null && shaft.escapeBase(player) == null
+                    && inflow != null && player.tick() - inflowSeen <= 3
+                    && inflow.y() == Pos.feet(player).y() + 1 && inflow.distance(player) < 2) {
+                spillUntil = player.tick() + 100;
+                nearbySteps.forEach((step, until) -> {
+                    double distance = step.distance(player);
+                    if (until > player.tick() && distance > 0.8 && distance < 2.5) {
+                        dryBanks.put(step, player.tick() + 20);
+                    }
+                });
+                nearbySteps.clear();
+            }
             // A fast fall can put even the first in-lava eye position below the surface just seen.
             if (plungeSurface != null && player.tick() - plungeSeen <= 3 && plungeSurface.distance(player) < 1.3
                     && player.eyeY() < plungeSurface.y() + 1) {
@@ -85,6 +107,8 @@ final class LavaEscape {
             lastLavaTick = player.tick();
         } else if (player.onGround()) {
             plungeSurface = null;
+            spillUntil = 0;
+            rememberApproach(player);
         } else {
             var hit = player.view().crosshair();
             if (hit != null && hit.block().equals("minecraft:lava") && hit.face().equals("up")
@@ -143,6 +167,35 @@ final class LavaEscape {
         return action;
     }
 
+    // The first view inside a sideways spill can contain only the lava around the eyes.
+    private void rememberApproach(Observation player) {
+        int now = player.tick();
+        int y = Pos.feet(player).y();
+        if (now % 16 == 0) {
+            nearbySteps.values().removeIf(until -> until <= now);
+        }
+        double nearest = 2;
+        for (var face : player.view().blocks()) {
+            if (face.y() < y - 1 || face.y() > y + 1 || Math.abs(face.x() + 0.5 - player.x()) >= 2.5
+                    || Math.abs(face.z() + 0.5 - player.z()) >= 2.5) {
+                continue;
+            }
+            if (face.block().equals("minecraft:lava")) {
+                Pos source = Pos.of(face);
+                nearbySteps.remove(source);
+                nearbySteps.remove(source.offset(0, -1, 0));
+                nearbySteps.remove(source.offset(0, -2, 0));
+                if (face.y() == y + 1 && source.distance(player) < nearest) {
+                    inflow = source;
+                    inflowSeen = now;
+                    nearest = source.distance(player);
+                }
+            } else if (face.y() <= y && face.face().equals("up") && safeNonMagma(face.block())) {
+                nearbySteps.put(Pos.of(face), now + 20);
+            }
+        }
+    }
+
     void clearIdle(Observation player) {
         bank = null;
         bankIsMagma = false;
@@ -195,6 +248,12 @@ final class LavaEscape {
         lastY = player.y();
         lastStepTick = now;
         observe(player);
+        if (bank != null && !bankIsMagma && (!clearHeadroom(bank, now) || lavaCells.getOrDefault(bank, 0) > now
+                || now < spillUntil && player.inLava() && bank.y() + 1 <= player.y() && bank.distance(player) < 0.2)) {
+            dryBanks.remove(bank);
+            bank = null;
+            stuckTicks = 0;
+        }
         // A low ceiling or a higher lava layer may only appear while aiming at the wall.
         if (pendingPlace != null && !clearHeadroom(pendingPlace, now)) {
             pendingWall = pendingPlace = null;
@@ -226,6 +285,8 @@ final class LavaEscape {
 
         // In lava or airborne jump-apex right after lava
         boolean inLava = player.inLava();
+        boolean climbing = now < spillUntil && (!inLava || riseRate >= 0.005);
+        boolean avoidPlacement = climbing || now < spillUntil && lavaSurfaceY > player.y() + 0.1;
         if (pendingPlace != null) {
             if (isConfirmedSolid(player, pendingPlace)) {
                 dryBanks.put(pendingPlace, now + 80);
@@ -235,8 +296,8 @@ final class LavaEscape {
                 pendingWall = pendingPlace = null;
                 placeTries = 0;
                 totalPlaceFails = 0;
-            } else if (!allowItems || now > placeDeadline || placeTries >= 2
-                    || pendingPlace.distance(player) > 4.2 || overlapsPlayer(player, pendingPlace)) {
+            } else if (avoidPlacement || coversStep(pendingPlace, now) || !allowItems || now > placeDeadline
+                    || placeTries >= 2 || pendingPlace.distance(player) > 4.2 || overlapsPlayer(player, pendingPlace)) {
                 failedPlaces.put(pendingPlace, now + 60);
                 if (placeTries >= 2 || now > placeDeadline) {
                     if (++totalPlaceFails >= 2) {
@@ -278,12 +339,15 @@ final class LavaEscape {
 
         // If committed to a non-magma dry bank, swim & climb onto it (never interrupt mid-air apex!)
         if (bank != null && !bankIsMagma && now < bankUntil) {
-            if (inLava && player.horizontalCollision() && ++stuckTicks > 8) {
+            if (inLava && player.horizontalCollision() && !climbing && ++stuckTicks > 8) {
                 dryBanks.remove(bank);
                 bank = null;
                 stuckTicks = 0;
             } else {
-                if (!player.horizontalCollision()) {
+                if (climbing) {
+                    bankUntil = Math.max(bankUntil, now + 6);
+                }
+                if (!player.horizontalCollision() || climbing) {
                     stuckTicks = 0;
                 }
                 return climbToward(player, bank, inLava, false);
@@ -291,7 +355,7 @@ final class LavaEscape {
         }
 
         // 2. While in lava, try placing a wall-supported dry foothold right next to us when allowed
-        if (inLava && allowItems && !beside && now >= placeCooldownUntil && pickBlock(player) != null) {
+        if (inLava && allowItems && !beside && !avoidPlacement && now >= placeCooldownUntil && pickBlock(player) != null) {
             SeenFace candidate = bestWallFoothold(player);
             if (candidate != null) {
                 pendingWall = candidate.wall();
@@ -573,6 +637,10 @@ final class LavaEscape {
                     lavaSurfaceY = Math.max(lavaSurfaceY, pos.y());
                 }
                 dryBanks.remove(pos);
+                if (now < spillUntil) {
+                    dryBanks.remove(pos.offset(0, -1, 0));
+                    dryBanks.remove(pos.offset(0, -2, 0));
+                }
                 magmaBanks.remove(pos);
                 solidBlocks.remove(pos);
                 continue;
@@ -625,12 +693,23 @@ final class LavaEscape {
                 continue;
             }
             double d = p.distance(player);
+            if (now < spillUntil && map == dryBanks) {
+                if (p.y() > player.y() + 0.1 || d >= maxDist) {
+                    continue;
+                }
+                d += 1.5 * Math.cos(Math.toRadians(p.aim(player).yaw() - inflow.aim(player).yaw()));
+            }
             if (d < bestDist) {
                 bestDist = d;
                 best = p;
             }
         }
         return best;
+    }
+
+    private boolean coversStep(Pos place, int now) {
+        return now < spillUntil && (dryBanks.getOrDefault(place.offset(0, -1, 0), 0) > now
+                || dryBanks.getOrDefault(place.offset(0, -2, 0), 0) > now);
     }
 
     private SeenFace bestWallFoothold(Observation player) {
@@ -643,7 +722,7 @@ final class LavaEscape {
                 continue;
             }
             Pos place = sf.place();
-            if (place.y() != targetY || failedPlaces.getOrDefault(place, 0) > now) {
+            if (place.y() != targetY || failedPlaces.getOrDefault(place, 0) > now || coversStep(place, now)) {
                 continue;
             }
             if (solidBlocks.getOrDefault(place, 0) > now || overlapsPlayer(player, place) || !clearHeadroom(place, now)) {

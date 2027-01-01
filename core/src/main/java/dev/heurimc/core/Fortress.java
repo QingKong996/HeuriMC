@@ -263,7 +263,8 @@ final class Fortress {
                 || block.equals("minecraft:nether_portal")
                 || block.equals("minecraft:magma_block")
                 || block.equals("minecraft:fire") || block.equals("minecraft:soul_fire")) {
-            hazards.put(at, now + 40);
+            // A plug on one face of a lava pocket does not make its other walls safe to cut.
+            hazards.put(at, now + (block.equals("minecraft:lava") ? 280 : 40));
         } else {
             hazards.remove(at);
         }
@@ -989,9 +990,8 @@ final class Fortress {
                 && !supported(player, feet.offset(dx, 0, dz))) {
             return false;
         }
-        for (Pos danger : hazards.keySet()) {
-            if (danger.x() == floor.x() && danger.z() == floor.z()
-                    && danger.y() >= floor.y() - 2 && danger.y() <= floor.y() + 2) {
+        for (int dy = -2; dy <= 2; dy++) {
+            if (hazards.containsKey(floor.offset(0, dy, 0))) {
                 return false;
             }
         }
@@ -1056,7 +1056,10 @@ final class Fortress {
                     action = pillar.rise(player, stack);
                 }
             } else if (shaft != null && Mining.pick(player) != null) {
-                action = shaft.descend(player);
+                action = shaft.descend(player, this::exposedShaft);
+                if (action == null) {
+                    descendAfter = player.tick() + 240;
+                }
             }
             if (action != null && allowed(player, action)) {
                 return shaft != null ? action.sneaking() : action;
@@ -1067,6 +1070,24 @@ final class Fortress {
         heightAfter = player.tick() + (changed ? 5 : 120);
         navigator.reset();
         return player.still().sneaking();
+    }
+
+    private boolean exposedShaft(Pos floor) {
+        if (nearHazard(floor)) {
+            return true;
+        }
+        // A side stream above either half of the shaft can enter while we face the floor.
+        for (int dx = -2; dx <= 2; dx++) {
+            int width = 2 - Math.abs(dx);
+            for (int dz = -width; dz <= width; dz++) {
+                for (int dy = 1; dy <= 3; dy++) {
+                    if (hazards.containsKey(floor.offset(dx, dy, dz))) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     private boolean nearHazard(Pos at) {

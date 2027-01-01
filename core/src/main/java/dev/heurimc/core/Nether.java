@@ -411,6 +411,10 @@ final class Nether {
         return retreat.aim(player).move(true, false).sneaking();
     }
 
+    Controls sealBreach(Observation player) {
+        return seal.place(player);
+    }
+
     Controls step(Observation player) {
         var protection = seal.step(player);
         if (protection == null) {

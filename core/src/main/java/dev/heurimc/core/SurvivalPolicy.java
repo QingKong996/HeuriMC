@@ -111,6 +111,12 @@ public final class SurvivalPolicy implements Policy {
                 && (breakTicks < 88 || overworld && breakTicks < 360 && player.onGround()
                 && !player.inWater() && !player.burning() && Mining.pick(player) == null);
         var defense = combat.defend(player, finishBreak || overworld && obsidian.digging(player));
+        if (inNether && (defense == null || combat.scanning(player))) {
+            var seal = nether.sealBreach(player);
+            if (seal != null) {
+                return seal;
+            }
+        }
         boolean warden = overworld && player.y() < 55 && OreMiner.nearbyWarden(player) != null;
         if (defense != null && !(warden && combat.scanning(player))) {
             // A cave scan is shorter than a meal. Keep using the selected food while looking around.

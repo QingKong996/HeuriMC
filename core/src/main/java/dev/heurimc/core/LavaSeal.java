@@ -175,7 +175,7 @@ final class LavaSeal {
                 && player.dimension().equals("minecraft:the_nether")) {
             // A stream may advance to a sealable face while we are looking back from a retreat.
             var leak = nearbyLava(player);
-            if (leak != null && leak.y() == Pos.feet(player).y() && leak.distance(player) < 1.3
+            if (leak != null && leak.y() <= Pos.feet(player).y() + 1 && leak.distance(player) < 1.3
                     && (Math.abs(player.x() - leak.x() - 0.5) >= 0.81
                     || Math.abs(player.z() - leak.z() - 0.5) >= 0.81) && player.find(Mining::filler) != null) {
                 var base = anchor(player, leak);
@@ -231,7 +231,7 @@ final class LavaSeal {
         return null;
     }
 
-    private Controls place(Observation player) {
+    Controls place(Observation player) {
         int now = player.tick();
         if (support != null) {
             var block = player.find(Mining::filler);
@@ -251,14 +251,22 @@ final class LavaSeal {
                 var aim = Pos.aim(player, (support.x() + opening.x() + 1) * 0.5,
                         (support.y() + opening.y() + 1) * 0.5, (support.z() + opening.z() + 1) * 0.5);
                 var hit = player.view().crosshair();
-                boolean linedUp = support.matches(hit) && opening.equals(Pos.adjacent(hit))
+                boolean nether = player.dimension().equals("minecraft:the_nether");
+                boolean adjacent = support.matches(hit) && opening.equals(Pos.adjacent(hit))
+                        && (!nether || player.view().targeted() == null);
+                boolean linedUp = adjacent
                         || opening.matches(hit) && Mining.liquid(hit.block());
-                if (now < reuse || !Mining.aligned(player, aim) && !(shaftBase != null && linedUp)) {
+                // A horizontal spill may reach the player before a second aim adjustment.
+                boolean ready = nether && adjacent || shaftBase != null && linedUp;
+                if (now < reuse || !ready && !Mining.aligned(player, aim)) {
                     return aim.sneaking();
                 }
                 if (linedUp) {
                     reuse = now + 4;
-                    return aim.interact().sneaking();
+                    return (nether && adjacent ? player.still() : aim).interact().sneaking();
+                }
+                if (nether && player.view().targeted() != null && player.view().targeted().item() != null) {
+                    return aim.sneaking();
                 }
             }
             support = null;
