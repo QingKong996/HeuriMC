@@ -6,14 +6,17 @@ import json
 import logging
 import math
 import re
+import shutil
 import statistics
 import tempfile
 import zipfile
 from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import ExitStack
 from datetime import datetime
 from pathlib import Path
 
-from charts import render
+import orjson
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,10 +39,10 @@ def read(path):
 
 def frames(folder):
     zipped = folder / "trace.jsonl.gz"
-    stream = gzip.open(zipped, "rt", encoding="utf-8") if zipped.exists() else (folder / "trace.jsonl").open(encoding="utf-8")
+    stream = gzip.open(zipped, "rb") if zipped.exists() else (folder / "trace.jsonl").open("rb")
     with stream as trace:
         for tick, line in enumerate(trace):
-            frame = json.loads(line)
+            frame = orjson.loads(line)
             if frame["observation"]["tick"] != tick:
                 raise ValueError(f"Nonconsecutive observations in {folder}")
             yield frame
@@ -226,75 +229,101 @@ def totals(batch):
     }
 
 
-def record_tracks(folders, batch, destination):
-    trace_hashes = set()
+def record_episode(job):
+    episode, trial, objective, hash_trace, destination = job
+    if hash_trace:
+        trace = episode / "trace.jsonl.gz"
+        with (trace if trace.exists() else episode / "trace.jsonl").open("rb") as stream:
+            trial["traceSha256"] = hashlib.file_digest(stream, "sha256").hexdigest()
     with destination.open("w", encoding="utf-8", newline="") as output:
         writer = csv.writer(output, lineterminator="\n")
-        writer.writerow(("episode", "tick", "dx", "dz"))
+        count = 0
+        visible_faces = 0
+        entity_ticks = 0
+        minimum_health = trial["finalHealth"]
+        reached = {}
+        previous = None
+        expected = {change["tick"]: change for change in trial.get("transitions", [])}
+        for frame in frames(episode):
+            state = frame["observation"]
+            if (previous is None or previous["dimension"] != state["dimension"]
+                    or previous["inventory"] != state["inventory"]):
+                milestones(state, reached)
+            if previous is None:
+                if state["inventory"] or state["dimension"] != "minecraft:overworld":
+                    raise ValueError(f"Expected an empty inventory in the Overworld in {episode}")
+                start_x, start_z = state["x"], state["z"]
+            elif previous["dimension"] != state["dimension"]:
+                change = expected.pop(count, None)
+                if not change or change["from"] != previous["dimension"] or change["to"] != state["dimension"]:
+                    raise ValueError(f"Unverified dimension change at tick {count} in {episode}")
+                start_x += state["x"] - previous["x"]
+                start_z += state["z"] - previous["z"]
+            previous = state
+            if count + 1 == trial.get("dragonKillTick"):
+                if state["dimension"] != "minecraft:the_end":
+                    raise ValueError(f"Invalid dragon kill in {episode}")
+                reached["dragon_kill"] = count + 1
+            if count % 10 == 0 or count == trial["ticks"] - 1:
+                writer.writerow((trial["number"], count, round(state["x"] - start_x, 3),
+                                 round(state["z"] - start_z, 3)))
+            visible_faces += len(state["view"]["blocks"])
+            entity_ticks += bool(state["view"]["entities"])
+            minimum_health = min(minimum_health, state["health"])
+            count += 1
+        if count in expected:
+            last = read(episode / "summary.json")["last"]
+            change = expected.pop(count)
+            if not last or change["from"] != previous["dimension"] or change["to"] != last["dimension"]:
+                raise ValueError(f"Unverified final dimension change in {episode}")
+        if expected or count != trial["ticks"]:
+            raise ValueError(f"Incomplete trace in {episode}")
+        if objective != "survival":
+            last = read(episode / "summary.json")["last"]
+            if last:
+                milestones(last, reached)
+            if trial["status"] == "won":
+                if "dragon_kill" not in reached or previous["dimension"] != "minecraft:the_end":
+                    raise ValueError(f"Incomplete victory in {episode}")
+                reached["game_completion"] = count
+            trial["firstTick"] = reached
+        trial["meanVisibleFaces"] = round(visible_faces / count, 2)
+        trial["ticksWithVisibleEntities"] = entity_ticks
+        trial["minimumHealth"] = minimum_health
+    return trial
+
+
+def record_tracks(folders, batch, destination):
+    with tempfile.TemporaryDirectory(dir=destination.parent) as temp:
+        jobs = []
         for trial in batch["episodes"]:
             if trial["status"] == "error":
                 continue
             folder = folders[trial.get("batchId", batch["id"])]
             episode = folder / str(trial.get("sourceEpisode", trial["number"]))
-            if "sources" in batch:
-                trace = episode / "trace.jsonl.gz"
-                with (trace if trace.exists() else episode / "trace.jsonl").open("rb") as stream:
-                    digest = hashlib.file_digest(stream, "sha256").hexdigest()
-                if digest in trace_hashes:
-                    raise ValueError(f"Duplicate trajectory in {episode}")
-                trace_hashes.add(digest)
-                trial["traceSha256"] = digest
-            count = 0
-            visible_faces = 0
-            entity_ticks = 0
-            minimum_health = trial["finalHealth"]
-            reached = {}
-            previous = None
-            expected = {change["tick"]: change for change in trial.get("transitions", [])}
-            for frame in frames(episode):
-                state = frame["observation"]
-                milestones(state, reached)
-                if previous is None:
-                    if state["inventory"] or state["dimension"] != "minecraft:overworld":
-                        raise ValueError(f"Expected an empty inventory in the Overworld in {episode}")
-                    start_x, start_z = state["x"], state["z"]
-                elif previous["dimension"] != state["dimension"]:
-                    change = expected.pop(count, None)
-                    if not change or change["from"] != previous["dimension"] or change["to"] != state["dimension"]:
-                        raise ValueError(f"Unverified dimension change at tick {count} in {episode}")
-                    start_x += state["x"] - previous["x"]
-                    start_z += state["z"] - previous["z"]
-                previous = state
-                if count + 1 == trial.get("dragonKillTick"):
-                    if state["dimension"] != "minecraft:the_end":
-                        raise ValueError(f"Invalid dragon kill in {episode}")
-                    reached["dragon_kill"] = count + 1
-                if count % 10 == 0 or count == trial["ticks"] - 1:
-                    writer.writerow((trial["number"], count, round(state["x"] - start_x, 3),
-                                     round(state["z"] - start_z, 3)))
-                visible_faces += len(state["view"]["blocks"])
-                entity_ticks += bool(state["view"]["entities"])
-                minimum_health = min(minimum_health, state["health"])
-                count += 1
-            if count in expected:
-                last = read(episode / "summary.json")["last"]
-                change = expected.pop(count)
-                if not last or change["from"] != previous["dimension"] or change["to"] != last["dimension"]:
-                    raise ValueError(f"Unverified final dimension change in {episode}")
-            if expected or count != trial["ticks"]:
-                raise ValueError(f"Incomplete trace in {episode}")
-            if batch["objective"] != "survival":
-                last = read(episode / "summary.json")["last"]
-                if last:
-                    milestones(last, reached)
-                if trial["status"] == "won":
-                    if "dragon_kill" not in reached or previous["dimension"] != "minecraft:the_end":
-                        raise ValueError(f"Incomplete victory in {episode}")
-                    reached["game_completion"] = count
-                trial["firstTick"] = reached
-            trial["meanVisibleFaces"] = round(visible_faces / count, 2)
-            trial["ticksWithVisibleEntities"] = entity_ticks
-            trial["minimumHealth"] = minimum_health
+            part = Path(temp) / f"{trial['number']}.csv"
+            jobs.append((episode, trial, batch["objective"], "sources" in batch, part))
+        workers = min(batch["workers"], len(jobs), 4)
+        with ExitStack() as scope, destination.open("wb") as output:
+            output.write(b"episode,tick,dx,dz\n")
+            if workers > 1:
+                executor = scope.enter_context(ProcessPoolExecutor(max_workers=workers))
+                results = executor.map(record_episode, jobs)
+            else:
+                results = map(record_episode, jobs)
+            trace_hashes = set()
+            for index, (job, result) in enumerate(zip(jobs, results, strict=True), start=1):
+                episode, trial, _, hash_trace, part = job
+                if hash_trace:
+                    digest = result["traceSha256"]
+                    if digest in trace_hashes:
+                        raise ValueError(f"Duplicate trajectory in {episode}")
+                    trace_hashes.add(digest)
+                trial.update(result)
+                with part.open("rb") as track:
+                    shutil.copyfileobj(track, output)
+                if index % 10 == 0 or index == len(jobs):
+                    LOG.info("Verified %d/%d complete traces", index, len(jobs))
 
 
 def visible_counts(view):
@@ -357,6 +386,8 @@ def required_worlds(version):
 
 
 def record(batch_path, output, pair_paths=(), parallel_path=None, additional_batches=()):
+    from charts import render
+
     vision = read(ROOT / "simulation/build/reports/vision.json")
     version = vision["version"]
     if not re.fullmatch(r"\d+\.\d+\.\d+", version) or not vision["checks"]:
