@@ -38,6 +38,7 @@ final class Nether {
     private Pos retreat;
     private int dislodged;
     private int lastGround;
+    private int catchAfter;
     private double groundX, groundZ;
     private float health = 20;
 
@@ -122,7 +123,8 @@ final class Nether {
     Controls guard(Observation player, Controls action) {
         if (footing != null && !player.inLava() && !player.onGround() && player.tick() < dislodged
                 && player.y() >= footing.y() - 0.5 && footing.distance(player) > 0.22) {
-            return footing.aim(player).pitch(42).run();
+            var rescue = catchEdge(player);
+            return rescue != null ? rescue : footing.aim(player).pitch(42).run();
         }
         if (!player.onGround() || player.inLava() || action.sneak() || action.jump()) {
             return action;
@@ -137,6 +139,55 @@ final class Nether {
             return action;
         }
         return action.sneaking();
+    }
+
+    private Controls catchEdge(Observation player) {
+        double distance = footing.distance(player);
+        if (distance < 0.95 || distance > 4.3 || player.tick() < catchAfter
+                || fortress.firm(player, new Pos((int) Math.floor(player.x()), footing.y(), (int) Math.floor(player.z())))
+                || player.menu().cursor() != null || !player.menu().kind().equals("inventory")) {
+            return null;
+        }
+        var stack = player.find(Mining::filler);
+        for (var held : player.inventory()) {
+            if (held.slot() == player.selectedSlot() && Mining.filler(held.item())) {
+                stack = held;
+                break;
+            }
+        }
+        if (stack == null) {
+            return null;
+        }
+        if (stack.slot() != player.selectedSlot()) {
+            return stack.slot() < 9 ? footing.aim(player).pitch(52).run().select(stack.slot())
+                    : Crafting.equip(player, stack.slot());
+        }
+        Pos support = null;
+        Pos landing = null;
+        double best = distance;
+        for (var face : player.view().blocks()) {
+            if (face.y() != footing.y() - 1 || face.face().equals("up") || face.face().equals("down")
+                    || !Navigator.dryGround(face.block()) || Mining.falling(face.block())) {
+                continue;
+            }
+            var cell = Pos.adjacent(face);
+            if (cell.distance(player) < best && !fortress.firm(player, cell.offset(0, 1, 0))) {
+                support = Pos.of(face);
+                landing = cell;
+                best = cell.distance(player);
+            }
+        }
+        if (support == null) {
+            return null;
+        }
+        var aim = Pos.aim(player, (support.x() + landing.x() + 1) * 0.5, support.y() + 0.78,
+                (support.z() + landing.z() + 1) * 0.5);
+        var hit = player.view().crosshair();
+        if (support.matches(hit) && landing.equals(Pos.adjacent(hit))) {
+            catchAfter = player.tick() + 4;
+            return aim.interact().run();
+        }
+        return aim.run();
     }
 
     Controls step(Observation player) {
