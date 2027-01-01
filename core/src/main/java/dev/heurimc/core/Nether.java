@@ -43,6 +43,7 @@ final class Nether {
     private int lastGround;
     private int catchAfter;
     private double groundX, groundZ;
+    private double lastX, lastZ, driftX, driftZ;
     private float health = 20;
 
     Nether(Combat combat, Workshop shop) {
@@ -88,11 +89,18 @@ final class Nether {
             }
         }
         fortress.observe(player);
+        driftX = player.x() - lastX;
+        driftZ = player.z() - lastZ;
+        lastX = player.x();
+        lastZ = player.z();
         if (player.onGround() && !player.inLava()) {
             var feet = Pos.feet(player);
             lastGround = player.tick();
             groundX = player.x();
             groundZ = player.z();
+            if (footing == null) {
+                footing = feet;
+            }
             if (fortress.firm(player, feet) || feet.distance(player) < 0.195) {
                 footing = feet;
                 overhang = 0;
@@ -148,14 +156,20 @@ final class Nether {
 
     Controls guard(Observation player, Controls action) {
         if (footing != null && !player.inLava() && !player.onGround() && player.tick() < dislodged
-                && player.y() >= footing.y() - 0.5 && footing.distance(player) > 0.22) {
+                && player.y() >= footing.y() - 16 && player.tick() - lastGround <= 23) {
             var below = new Pos((int) Math.floor(player.x()), footing.y(), (int) Math.floor(player.z()));
-            if (fortress.firm(player, below) && player.equipped("minecraft:shield")
-                    && (action.use() || action.attack() || action.hotbar() >= 0 || action.click() != null)) {
+            boolean overGround = player.y() >= footing.y() - 0.05 && fortress.firm(player, below);
+            if (overGround && (footing.distance(player) <= 0.22 || player.equipped("minecraft:shield")
+                    && (action.use() || action.attack() || action.hotbar() >= 0 || action.click() != null))) {
                 return action;
             }
-            var rescue = catchEdge(player);
-            return rescue != null ? rescue : footing.aim(player).pitch(42).run();
+            if (!overGround && (footing.distance(player) > 0.54 || player.y() < footing.y() - 0.35)) {
+                var rescue = catchEdge(player);
+                if (rescue != null) {
+                    return rescue;
+                }
+            }
+            return footing.aim(player).pitch(48).run();
         }
         if (!player.onGround() || player.inLava() || action.sneak() || action.jump()) {
             return action;
@@ -173,10 +187,8 @@ final class Nether {
     }
 
     private Controls catchEdge(Observation player) {
-        double distance = footing.distance(player);
-        if (distance < 0.95 || distance > 4.3 || player.tick() < catchAfter
-                || fortress.firm(player, new Pos((int) Math.floor(player.x()), footing.y(), (int) Math.floor(player.z())))
-                || player.menu().cursor() != null || !player.menu().kind().equals("inventory")) {
+        if (player.tick() < catchAfter || player.menu().cursor() != null
+                || !player.menu().kind().equals("inventory")) {
             return null;
         }
         var stack = player.find(Mining::filler);
@@ -189,36 +201,46 @@ final class Nether {
         if (stack == null) {
             return null;
         }
-        if (stack.slot() != player.selectedSlot()) {
-            return stack.slot() < 9 ? footing.aim(player).pitch(52).run().select(stack.slot())
-                    : Crafting.equip(player, stack.slot());
-        }
         Pos support = null;
         Pos landing = null;
-        double best = distance;
+        double best = 1.55;
         for (var face : player.view().blocks()) {
-            if (face.y() != footing.y() - 1 || face.face().equals("up") || face.face().equals("down")
+            double above = player.y() - (face.y() + 1);
+            if (above < -0.001 || above > 2.45 || face.face().equals("up") || face.face().equals("down")
                     || !Navigator.dryGround(face.block()) || Mining.falling(face.block())) {
                 continue;
             }
             var cell = Pos.adjacent(face);
-            if (cell.distance(player) < best && !fortress.firm(player, cell.offset(0, 1, 0))) {
+            double horizontal = Math.hypot(cell.x() + 0.5 - player.x() - driftX,
+                    cell.z() + 0.5 - player.z() - driftZ);
+            double score = horizontal + 0.18 * above;
+            if (score >= best || fortress.firm(player, cell.offset(0, 1, 0))) {
+                continue;
+            }
+            double reach = Math.hypot(Math.hypot((face.x() + cell.x() + 1) * 0.5 - player.x(),
+                    (face.z() + cell.z() + 1) * 0.5 - player.z()), player.eyeY() - face.y() - 0.64);
+            if (reach < 4.42) {
                 support = Pos.of(face);
                 landing = cell;
-                best = cell.distance(player);
+                best = score;
             }
         }
+        var anchor = Pos.aim(player, groundX, player.y() - 1, groundZ);
         if (support == null) {
-            return null;
+            var steer = anchor.pitch(56).run();
+            if (stack.slot() == player.selectedSlot()) {
+                return steer;
+            }
+            return stack.slot() < 9 ? steer.select(stack.slot()) : Crafting.equip(player, stack.slot());
         }
-        var aim = Pos.aim(player, (support.x() + landing.x() + 1) * 0.5, support.y() + 0.78,
+        var aim = Pos.aim(player, (support.x() + landing.x() + 1) * 0.5, support.y() + 0.64,
                 (support.z() + landing.z() + 1) * 0.5);
-        var hit = player.view().crosshair();
-        if (support.matches(hit) && landing.equals(Pos.adjacent(hit))) {
-            catchAfter = player.tick() + 4;
-            return aim.interact().run();
+        if (stack.slot() != player.selectedSlot()) {
+            return stack.slot() < 9 ? aim.run().select(stack.slot()) : Crafting.equip(player, stack.slot());
         }
-        return aim.run();
+        // A falling player can pass the next visible wall face before another observation.
+        catchAfter = player.tick() + 2;
+        return aim.run().interact();
     }
 
     private Controls leaveEdge(Observation player) {
