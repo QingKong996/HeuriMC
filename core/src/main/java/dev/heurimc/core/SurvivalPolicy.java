@@ -123,6 +123,10 @@ public final class SurvivalPolicy implements Policy {
                 if (fill != null) {
                     return fill;
                 }
+                var climb = bucket.upstream(player);
+                if (climb != null) {
+                    return climb;
+                }
             }
             if (bucket.justFilled(player) && player.onGround() && !player.inWater()) {
                 water.leaveBank(player, player.yaw() + 180);
