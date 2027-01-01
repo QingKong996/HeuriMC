@@ -27,6 +27,7 @@ final class OreMiner {
     private int wetUntil;
     private int scanLevel = Integer.MAX_VALUE;
     private int fallingUntil;
+    private Passage bridge;
 
     OreMiner(int depth) {
         this(depth, null, null);
@@ -44,6 +45,7 @@ final class OreMiner {
 
     Controls step(Observation player, boolean visibleOnly) {
         if (player.inWater()) {
+            bridge = null;
             wetUntil = player.tick() + 240;
             shaft.follow(heading);
             return Controls.look(heading, -8).move(true, true);
@@ -51,6 +53,20 @@ final class OreMiner {
         var feet = Pos.feet(player);
         if (!player.onGround()) {
             return player.still();
+        }
+        if (bridge != null) {
+            var action = bridge.advance(player);
+            if (action != null) {
+                return action;
+            }
+            boolean crossed = bridge.crossed(player);
+            bridge = null;
+            shaft.follow(heading);
+            if (!crossed) {
+                return turn(player, feet);
+            }
+            stalled = 0;
+            scan = 4;
         }
         if (player.pitch() > 35 && overDrop(player, feet)) {
             for (var face : player.view().blocks()) {
@@ -216,10 +232,16 @@ final class OreMiner {
                 heading = choose(feet, player.tick());
             }
         }
+        Pos front = ahead(feet, heading);
         if (stalled > 140 || Explore.unsafe(player, heading)) {
+            if (!hazardAhead(player, front) && player.count(Mining::filler) >= 3
+                    && blocked.getOrDefault(front, 0) <= player.tick()) {
+                bridge = new Passage();
+                bridge.start(player, front.x() + 0.5, front.z() + 0.5);
+                return player.still().sneaking();
+            }
             return turn(player, feet);
         }
-        Pos front = ahead(feet, heading);
         Pos upper = front.offset(0, 1, 0);
         var hit = player.view().crosshair();
         if (front.matches(hit) || upper.matches(hit)) {
@@ -277,6 +299,16 @@ final class OreMiner {
             case 270 -> feet.offset(1, 0, 0);
             default -> throw new IllegalArgumentException("Expected a cardinal direction");
         };
+    }
+
+    private static boolean hazardAhead(Observation player, Pos front) {
+        for (var face : player.view().blocks()) {
+            if (face.x() == front.x() && face.z() == front.z() && face.y() >= front.y() - 1
+                    && (Mining.liquid(face.block()) || face.block().equals("minecraft:powder_snow"))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private Controls turn(Observation player, Pos feet) {

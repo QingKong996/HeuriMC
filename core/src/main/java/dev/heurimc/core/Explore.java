@@ -17,12 +17,21 @@ final class Explore {
     private int walkTicks;
     private double lastX;
     private double lastZ;
+    private Pos area;
+    private int searching;
+    private Pos opening;
+    private int cutUntil;
+    private int cutDirection;
 
     Explore(boolean trees) {
         this.trees = trees;
     }
 
     Controls step(Observation player) {
+        var escape = clearPath(player);
+        if (escape != null) {
+            return escape;
+        }
         if (player.tick() < detourUntil) {
             return detour.wander(player);
         }
@@ -70,6 +79,48 @@ final class Explore {
             return detour.wander(player);
         }
         return Controls.look(heading, 38).move(true, jump(player));
+    }
+
+    private Controls clearPath(Observation player) {
+        if (!player.onGround() || player.inWater()) {
+            return null;
+        }
+        var feet = Pos.feet(player);
+        if (area == null || area.distance(player) > 6 || Math.abs(area.y() - feet.y()) > 2) {
+            area = feet;
+            searching = 0;
+            opening = null;
+        }
+        if (opening == null && ++searching >= 140) {
+            searching = 90;
+            double angle = Math.toRadians(90 * (cutDirection++ % 4));
+            opening = feet.offset((int) -Math.round(Math.sin(angle)), 0, (int) Math.round(Math.cos(angle)));
+            cutUntil = player.tick() + 42;
+        }
+        if (opening == null) {
+            return null;
+        }
+        if (player.tick() >= cutUntil || opening.distance(player) > 2.4 || opening.distance(player) < 0.45) {
+            opening = null;
+            return null;
+        }
+        var hit = player.view().crosshair();
+        var look = opening.offset(0, -1, 0).aim(player);
+        if (hit != null && hit.x() == opening.x() && hit.z() == opening.z()) {
+            if (Mining.vegetation(hit.block()) && hit.y() >= feet.y() - 1
+                    && (hit.y() >= feet.y() || Pos.of(hit).distance(player) > 0.9)) {
+                return player.still().mine().sneaking();
+            }
+            if (hit.y() < feet.y() && hit.y() >= feet.y() - 3 && Navigator.dryGround(hit.block())
+                    && hit.face().equals("up") && !player.horizontalCollision()) {
+                return look.move(true, false);
+            }
+        }
+        if (!Mining.aligned(player, look)) {
+            return look.sneaking();
+        }
+        opening = null;
+        return null;
     }
 
     private void consider(Observation player) {

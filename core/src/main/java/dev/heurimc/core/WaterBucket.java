@@ -9,9 +9,6 @@ final class WaterBucket {
     private final Pillar pillar = new Pillar();
     private final Navigator navigator = new Navigator();
     private final Explore explore = new Explore(false);
-    private Pos lastArea;
-    private int stalled;
-    private int climbUntil;
     private Pos focus;
     private int timeout;
     private int used = -10;
@@ -100,17 +97,6 @@ final class WaterBucket {
 
     Controls seek(Observation player) {
         if (!player.inWater()) {
-            if (lastArea == null || lastArea.distance(player) >= 4 || Math.abs(player.y() - lastArea.y()) >= 3) {
-                lastArea = Pos.feet(player);
-                stalled = 0;
-            } else if (++stalled > 170 && player.onGround() && player.find(Mining::filler) != null) {
-                climbUntil = player.tick() + 65;
-                destination = null;
-                stalled = 0;
-            }
-            if (player.tick() < climbUntil) {
-                return pillar.climb(player);
-            }
             var ascend = pillar.surface(player);
             if (ascend != null) {
                 destination = null;
