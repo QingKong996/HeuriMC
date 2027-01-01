@@ -704,11 +704,12 @@ final class Combat {
                 return response;
             }
         }
-        if (nether && shieldHit && piglin != null && piglin.distance(player) < 4.0) {
+        if (nether && (shieldHit || struckAt == player.tick()) && piglin != null && piglin.distance(player) < 4.0) {
+            int weight = struckAt == player.tick() ? 2 : 1;
             if (player.tick() - lastPiglinBlock > 100) {
-                piglinBlocks = 1;
+                piglinBlocks = weight;
             } else {
-                piglinBlocks++;
+                piglinBlocks += weight;
             }
             lastPiglinBlock = player.tick();
         }
