@@ -142,6 +142,9 @@ final class Pearls {
 
     private Pos camp;
     private int campUntil;
+    private final Map<Pos, Integer> shelters = new HashMap<>();
+    private int returnUntil;
+    private boolean checkCover;
     private Roof roof;
     private int buildAfter;
 
@@ -304,13 +307,31 @@ final class Pearls {
             }
         }
         if (camp != null) {
-            if (now >= campUntil || camp.distance(player) > 9 || Math.abs(camp.y() - player.y()) > 1.2) {
+            if (now >= campUntil || camp.distance(player) > 9 || Math.abs(camp.y() - player.y()) > 1.2
+                    || camp.distance(player) > 0.35 && now >= returnUntil) {
+                if (now >= returnUntil && camp.distance(player) > 0.35) {
+                    shelters.remove(camp);
+                }
                 camp = null;
             } else if (armed) {
                 if (camp.distance(player) > 0.35) {
                     return travel(player, camp.x() + 0.5, camp.z() + 0.5, 0.22);
                 }
-                if (enderman != null && (healthy || enderman.hit().distance(player) <= REACH) && now >= huntAfter) {
+                if (checkCover) {
+                    if (player.pitch() > -85) {
+                        return Controls.look(player.yaw(), -90).sneaking();
+                    }
+                    var ceiling = player.view().crosshair();
+                    if (!camp.offset(0, 2, 0).matches(ceiling) || !Navigator.dryGround(ceiling.block())) {
+                        shelters.remove(camp);
+                        camp = null;
+                        return sweep(player);
+                    }
+                    checkCover = false;
+                }
+                returnUntil = now + 100;
+                if (enderman != null && Math.abs(enderman.hit().hitY() - player.eyeY()) < 4
+                        && (healthy || enderman.hit().distance(player) <= REACH) && now >= huntAfter) {
                     return hunt(player, enderman);
                 }
                 return Controls.look(player.yaw() + 43, 7).sneaking();
@@ -330,8 +351,16 @@ final class Pearls {
                     stack.slot() == 38 && stack.item().endsWith("_chestplate"));
             double range = enderman.hit().distance(player);
             double height = Math.abs(enderman.hit().hitY() - player.eyeY());
-            boolean level = height < 5 || range < 15 && height < 8;
-            if (searching && level && range > 28 && navigator.gap() == null
+            boolean level = height < 4;
+            if (searching && level && range > REACH && range <= 32 && navigator.gap() == null) {
+                var cover = shelters.keySet().stream()
+                        .filter(site -> site.distance(player) < 7 && Math.abs(site.y() - player.y()) < 0.6)
+                        .min(Comparator.comparingDouble(site -> site.distance(player))).orElse(null);
+                if (cover != null) {
+                    return shelter(player, cover);
+                }
+            }
+            if (searching && level && range > 28 && onLand(player)
                     && pursue(enderman.mark(), range, 125)) {
                 return travel(player, enderman.hit().hitX(), enderman.hit().hitZ(), 23);
             }
@@ -345,7 +374,7 @@ final class Pearls {
                     return travel(player, site.x() + 0.5, site.z() + 0.5, 0.26);
                 }
             }
-            if (armored && health >= 17 && (searching || range <= 7)
+            if (armored && health >= 17 && range <= (searching ? 4 : 7)
                     && level && onLand(player) && safeArena(player)
                     && (player.equipped("minecraft:shield") || range <= REACH)) {
                 return hunt(player, enderman);
@@ -380,10 +409,25 @@ final class Pearls {
                 return equip;
             }
         }
+        if (route.forward() && !route.use() && !route.attack() && !search.descending()) {
+            // A bridge step can otherwise hold a downward gaze on an enderman below.
+            for (var entity : player.view().entities()) {
+                if (!ENDERMAN.equals(entity.type()) || entity.distance(player) > 26) {
+                    continue;
+                }
+                var aim = entity.aim(player);
+                if (Math.cos(Math.toRadians(aim.yaw() - route.yaw())) > 0.985
+                        && Math.abs(aim.pitch() - route.pitch()) < 17) {
+                    route = route.pitch(aim.pitch() < 53 ? 78 : 22);
+                    break;
+                }
+            }
+        }
         return guard(player, route, search.descending());
     }
 
     private void observe(Observation player) {
+        shelters.values().removeIf(until -> until <= now);
         retry.values().removeIf(until -> until <= now);
         hazards.values().removeIf(until -> until <= now);
         blocked.values().removeIf(until -> until <= now);
@@ -548,6 +592,9 @@ final class Pearls {
 
     private Controls shelter(Observation player, Pos center) {
         camp = center;
+        shelters.put(center, now + 12000);
+        returnUntil = now + 100;
+        checkCover = true;
         campUntil = now + 340;
         buildAfter = now + 480;
         roof = null;
@@ -562,7 +609,8 @@ final class Pearls {
     }
 
     private static int roofBlocks(Observation player) {
-        return player.count(Mining::filler) + player.count(Pearls::canopy)
+        return player.count(Mining::filler) - Math.min(5, player.count(Crafting::cobble))
+                + player.count(Pearls::canopy)
                 + Math.max(0, player.count(Crafting::planks) - 12);
     }
 
@@ -572,11 +620,12 @@ final class Pearls {
         if (stack == null) {
             stack = player.find(Pearls::canopy);
         }
-        if (stack == null) {
-            stack = player.find(Mining::filler);
-        }
         if (stack == null && player.count(Crafting::planks) > 12) {
             stack = player.find(Crafting::planks);
+        }
+        if (stack == null) {
+            boolean reserve = player.count(Crafting::cobble) <= 5;
+            stack = player.find(item -> Mining.filler(item) && (!reserve || !Crafting.cobble(item)));
         }
         if (now >= plan.until || plan.stalled++ >= 22 || plan.origin.distance(player) > 0.8
                 || stack == null || health < 14 || player.burning()) {
@@ -1019,10 +1068,17 @@ final class Pearls {
         int stone = player.count(Crafting::cobble);
         int planks = player.count(Crafting::planks);
         boolean table = shop.hasTable(player);
-        boolean sword = player.find(item -> item.endsWith("_sword")) != null;
+        int swordUses = 0;
+        for (var stack : player.inventory()) {
+            if (stack.slot() < 36 && stack.item().endsWith("_sword")) {
+                swordUses += stack.durability();
+            }
+        }
+        boolean sword = swordUses > 0;
 
         Recipe result = null;
-        if (!sword && (stone >= 2 || player.count("minecraft:iron_ingot") >= 2)) {
+        if ((!sword || swordUses < 16 && Mining.pickUses(player) >= 35)
+                && (stone >= 2 || player.count("minecraft:iron_ingot") >= 2)) {
             result = sticks == 0 ? Recipe.STICKS
                     : player.count("minecraft:iron_ingot") >= 2 ? Recipe.IRON_SWORD : Recipe.STONE_SWORD;
         } else if (Mining.pickUses(player) < 35 && (stone >= 3 || planks >= 3)) {
@@ -1195,6 +1251,12 @@ final class Pearls {
     private boolean unsafe(Observation player, Pos pos) {
         if (blocked.containsKey(pos)) {
             return true;
+        }
+        for (var site : shelters.keySet()) {
+            if (site.y() + 2 == pos.y() && Math.abs(site.x() - pos.x()) <= 1
+                    && Math.abs(site.z() - pos.z()) <= 1) {
+                return true;
+            }
         }
         for (var hazard : hazards.keySet()) {
             int distance = Math.abs(hazard.x() - pos.x())
