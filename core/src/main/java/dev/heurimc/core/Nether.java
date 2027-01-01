@@ -30,6 +30,7 @@ final class Nether {
     private int dislodged;
     private int lastGround;
     private int catchAfter;
+    private int restockAfter;
     private double groundX, groundZ;
     private double lastX, lastZ, driftX, driftZ;
     private float health = 20;
@@ -316,6 +317,12 @@ final class Nether {
             return home.step(player, fortress);
         }
         boolean hunt = !enoughRods;
+        if (player.tick() >= restockAfter && !pearls.committed(player) && !fortress.moving(player)
+                && fortress.needsBoards(player) && !player.burning() && !Combat.immediateThreat(player)
+                && Crafting.canCraft(player, Recipe.PLANKS)) {
+            restockAfter = player.tick() + 24;
+            return shop.craft(player, Recipe.PLANKS).sneaking();
+        }
         if (!pearls.committed(player) && fortress.close(player, hunt)
                 && !(hunt && fortress.scouting(player) && pearls.opportunity(player))) {
             return fortress.step(player, hunt);

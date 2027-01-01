@@ -46,6 +46,10 @@ final class Passage {
     }
 
     Controls advance(Observation player) {
+        return advance(player, null);
+    }
+
+    Controls advance(Observation player, Observation.Stack spare) {
         if (player.inWater() || player.inLava() || player.tick() > until
                 || start.distance(player) > 1.6 || player.y() - start.y() > 0.55
                 || start.y() - player.y() > drop + 0.55) {
@@ -114,7 +118,7 @@ final class Passage {
             }
         }
         if (step == Step.EDGE) {
-            return extend(player, floor);
+            return extend(player, floor, spare);
         }
         if (crossed(player)) {
             return null;
@@ -123,7 +127,7 @@ final class Passage {
         return drop > 0 ? action : action.sneaking();
     }
 
-    private Controls extend(Observation player, Pos floor) {
+    private Controls extend(Observation player, Pos floor, Observation.Stack spare) {
         boolean nether = player.dimension().equals("minecraft:the_nether");
         var material = nether ? player.find(item -> Mining.filler(item) && !Crafting.cobble(item)
                 && !item.equals("minecraft:netherrack") && !item.equals("minecraft:dirt")) : null;
@@ -139,7 +143,9 @@ final class Passage {
         if (material == null) {
             material = player.find(Mining::filler);
         }
-        if (material == null) {
+        if (spare != null) {
+            material = spare;
+        } else if (material == null) {
             return null;
         }
         double progress = (player.x() - start.x() - 0.5) * dx + (player.z() - start.z() - 0.5) * dz;

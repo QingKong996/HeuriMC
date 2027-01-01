@@ -457,6 +457,35 @@ final class Fortress {
         return search(player, here, null, SEARCH_Y);
     }
 
+    boolean needsBoards(Observation player) {
+        var here = Pos.feet(player);
+        return blocks(player) <= RESERVE + 1 && GatherWood.logs(player) > 0 && here.distance(player) < 0.32
+                && firm(player, here) && !unsafe(here);
+    }
+
+    private Pos cornerBank(Observation player, Pos here) {
+        int now = player.tick();
+        for (int[] side : STEPS) {
+            if (supported(player, here.offset(side[0], 0, side[1]))) {
+                return null;
+            }
+        }
+        for (int[] side : STEPS) {
+            Pos gap = here.offset(side[0], 0, side[1]);
+            if (unsafe(gap) || blocked(gap, now) || blocked(gap.offset(0, 1, 0), now)
+                    || blockedSteps.getOrDefault(gap, 0) > now) {
+                continue;
+            }
+            for (int sign = -1; sign <= 1; sign += 2) {
+                Pos bank = gap.offset(sign * side[1], 0, sign * side[0]);
+                if (firm(player, bank) && supported(player, bank) && blockedSteps.getOrDefault(bank, 0) <= now) {
+                    return gap;
+                }
+            }
+        }
+        return null;
+    }
+
     private Pos nearbyBank(Observation player, Pos here) {
         boolean bridge = built.containsKey(here.offset(0, -1, 0));
         Pos aheadColumn = offset(here, primaryDir, 1);
@@ -538,7 +567,8 @@ final class Fortress {
         Pos choice = null;
         boolean walking = false;
 
-        Pos toward = target != null ? target : nearbyBank(player, here);
+        Pos corner = target == null && blocks(player) <= RESERVE + 10 ? cornerBank(player, here) : null;
+        Pos toward = target != null ? target : corner != null ? corner : nearbyBank(player, here);
         int goalDx = toward != null ? toward.x() - here.x() : STEPS[primaryDir][0];
         int goalDz = toward != null ? toward.z() - here.z() : STEPS[primaryDir][1];
         double goalLen = Math.hypot(goalDx, goalDz);
@@ -553,7 +583,7 @@ final class Fortress {
             if (blockedSteps.getOrDefault(candidate, 0) > now) {
                 continue;
             }
-            int score = i == heading ? 6 : 0;
+            int score = column.equals(corner) ? 150 : i == heading ? 6 : 0;
             if (goalLen > 0.5) {
                 double align = (STEPS[i][0] * goalDx + STEPS[i][1] * goalDz) / goalLen;
                 score += (int) Math.round(align * 22);
@@ -623,7 +653,8 @@ final class Fortress {
             return survey(player);
         }
         boolean tunnel = target == null && !walking && (blocked(choice, now) || blocked(choice.offset(0, 1, 0), now));
-        if ((!walking || here.y() > targetY + 12) && Math.abs(here.y() - targetY) > (tunnel ? 3 : 6)) {
+        if (corner == null && (!walking || here.y() > targetY + 12)
+                && Math.abs(here.y() - targetY) > (tunnel ? 3 : 6)) {
             var action = adjust(player, targetY - here.y(), RESERVE);
             if (action != null) {
                 return action;
@@ -712,7 +743,7 @@ final class Fortress {
                     return spare;
                 }
             }
-            var action = passage.advance(player);
+            var action = passage.advance(player, gap && player.count(Mining::filler) <= RESERVE ? spare(player) : null);
             if (action != null && (gap || passage.gap() == null
                     || canBridge(player, Pos.feet(player).offset(0, -1, 0), passage.gap()))) {
                 var hit = player.view().crosshair();
@@ -812,7 +843,8 @@ final class Fortress {
                 return false;
             }
         }
-        if (goal != null && (goal.kind() == Kind.BRICKS || goal.kind() == Kind.SPAWNER)
+        if (supported(player, feet.offset(dz, 0, dx)) || supported(player, feet.offset(-dz, 0, -dx))
+                || goal != null && (goal.kind() == Kind.BRICKS || goal.kind() == Kind.SPAWNER)
                 || stuckSwaps >= 1 || filler >= 20 && from.y() >= 38) {
             return true;
         }
