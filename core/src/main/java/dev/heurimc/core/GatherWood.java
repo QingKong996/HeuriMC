@@ -12,6 +12,10 @@ final class GatherWood {
     private int mining;
     private int pickupUntil;
     private int stuck;
+    private int leafStuck;
+    private int leafLookUntil;
+    private Pos clearingLeaf;
+    private int clearLeafUntil;
     private int initialLogs;
     private int chasing;
     private int ignoreDrops;
@@ -20,6 +24,11 @@ final class GatherWood {
     private Pos probe;
     private int withoutWood;
     private int lastStock;
+    private int lastActiveTick = -100;
+    private double bestTargetDist = Double.POSITIVE_INFINITY;
+    private int lastTargetProgress;
+    private Pos lastTree;
+    private int treeLookUntil;
 
     static boolean log(String item) {
         return item.endsWith("_log");
@@ -30,29 +39,67 @@ final class GatherWood {
     }
 
     boolean swimmingToTree(Observation player) {
-        return target != null && target.distance(player) < 10 && player.tick() < deadline
-                && player.air() >= 275 && logs(player) <= initialLogs;
+        if (player.tick() - lastActiveTick > 6 || player.air() < 275 || player.y() < 58) {
+            return false;
+        }
+        if (target != null && target.distance(player) < 28 && player.tick() < deadline
+                && logs(player) <= initialLogs && player.tick() - lastTargetProgress < 95) {
+            return true;
+        }
+        return explore.crossingWater(player);
     }
 
     Controls step(Observation player) {
+        lastActiveTick = player.tick();
         if (player.inWater() && player.air() < 200) {
             if (target != null) {
-                forget(player);
+                forget(player, true);
             }
             return explore.step(player);
         }
-        if (target != null && (player.tick() >= deadline || logs(player) > initialLogs)) {
-            forget(player);
+        if (clearingLeaf != null) {
+            if (player.tick() < clearLeafUntil && !player.inWater() && clearingLeaf.distance(player) <= 3.1) {
+                var cross = player.view().crosshair();
+                if (cross != null && cross.block().endsWith("_leaves")
+                        && Pos.of(cross).distance(player) <= 3.1) {
+                    return player.still().mine();
+                }
+                var aimLeaf = clearingLeaf.aim(player);
+                if (!Mining.aligned(player, aimLeaf)) {
+                    return aimLeaf;
+                }
+            }
+            clearingLeaf = null;
+            leafStuck = 0;
+        }
+        if (player.tick() < leafLookUntil) {
+            var clearLeaf = clearBlockingLeaves(player, player.yaw());
+            if (clearLeaf != null) {
+                leafLookUntil = 0;
+                return clearLeaf;
+            }
+        }
+        if (target != null && logs(player) > initialLogs) {
+            lastTree = target;
+            forget(player, false);
+        } else if (target != null && (player.tick() >= deadline
+                || mining == 0 && player.tick() - lastTargetProgress > 120)) {
+            forget(player, true);
         }
         for (var entity : player.view().entities()) {
             if (entity.item() != null && log(entity.item()) && player.tick() >= ignoreDrops) {
-                if (++chasing > 55) {
-                    chasing = 0;
-                    ignoreDrops = player.tick() + 140;
-                    break;
-                }
                 var look = Pos.aim(player, entity.hitX(), entity.hitY(), entity.hitZ());
                 if (!Explore.unsafe(player, look.yaw())) {
+                    leafStuck = player.horizontalCollision() ? leafStuck + 1 : 0;
+                    var clearLeaf = clearBlockingLeaves(player, look.yaw());
+                    if (clearLeaf != null) {
+                        return clearLeaf;
+                    }
+                    if (++chasing > 55) {
+                        chasing = 0;
+                        ignoreDrops = player.tick() + 140;
+                        break;
+                    }
                     var obstruction = player.view().crosshair();
                     if (player.horizontalCollision() && obstruction != null && obstruction.block().endsWith("_leaves")) {
                         return look.mine();
@@ -65,6 +112,9 @@ final class GatherWood {
         chasing = 0;
         int stock = logs(player);
         if (stock != lastStock) {
+            if (stock > lastStock && lastTree != null && lastTree.distance(player) < 6.5) {
+                treeLookUntil = player.tick() + 6;
+            }
             lastStock = stock;
             withoutWood = 0;
         }
@@ -73,7 +123,7 @@ final class GatherWood {
             var below = inspectCanopy(player);
             if (below != null) {
                 if (target != null) {
-                    forget(player);
+                    forget(player, false);
                 }
                 return below;
             }
@@ -82,13 +132,26 @@ final class GatherWood {
             find(player);
         }
         if (target == null) {
+            leafStuck = 0;
+            if (lastTree != null && player.tick() < treeLookUntil && lastTree.distance(player) < 5.5
+                    && player.onGround() && !player.inWater()) {
+                return Pos.aim(player, lastTree.x() + 0.5, lastTree.y() + 2.5, lastTree.z() + 0.5);
+            }
             return explore.step(player);
         }
         double distance = target.distance(player);
+        if (distance + 0.4 < bestTargetDist || mining > 0) {
+            bestTargetDist = Math.min(bestTargetDist, distance);
+            lastTargetProgress = player.tick();
+        }
         var cross = player.view().crosshair();
         var aim = target.aim(player);
         if (target.matches(cross) && log(cross.block())) {
             mining++;
+            leafStuck = 0;
+            if (mining >= 15) {
+                lastTree = target;
+            }
             return aim.move(distance > 1.65, player.inWater() && !player.onGround()).mine();
         }
         if (mining >= 45 && pickupUntil == 0) {
@@ -96,17 +159,23 @@ final class GatherWood {
         }
         if (pickupUntil > 0) {
             if (player.tick() < pickupUntil) {
+                leafStuck = player.horizontalCollision() ? leafStuck + 1 : 0;
+                var clearLeaf = clearBlockingLeaves(player, aim.yaw());
+                if (clearLeaf != null) {
+                    return clearLeaf;
+                }
                 return aim.move(distance > 0.42, Explore.jump(player));
             }
-            forget(player);
+            forget(player, false);
             return explore.step(player);
         }
         stuck = player.horizontalCollision() ? stuck + 1 : Math.max(0, stuck - 1);
+        leafStuck = player.horizontalCollision() ? leafStuck + 1 : 0;
         if (Explore.unsafe(player, aim.yaw()) || stuck > 75) {
-            forget(player);
+            forget(player, true);
             return explore.step(player);
         }
-        if (distance > 3.2 && !player.inWater() && !Explore.support(player, aim.yaw())) {
+        if (distance > 3.2 && player.onGround() && !player.inWater() && !Explore.support(player, aim.yaw())) {
             return navigator.toward(player, target.x() + 0.5, target.z() + 0.5, 2.5);
         }
         if (cross != null && Math.abs(aim.pitch() - player.pitch()) < 5
@@ -114,6 +183,8 @@ final class GatherWood {
             if (log(cross.block())) {
                 target = Pos.of(cross);
                 mining = 0;
+                bestTargetDist = target.distance(player);
+                lastTargetProgress = player.tick();
                 return target.aim(player);
             }
             if (cross.block().endsWith("_leaves") || cross.block().endsWith("_grass")
@@ -125,7 +196,58 @@ final class GatherWood {
                 return aim.mine();
             }
         }
+        var clearLeaf = clearBlockingLeaves(player, aim.yaw());
+        if (clearLeaf != null) {
+            return clearLeaf;
+        }
         return aim.move(distance > 0.9, Explore.jump(player));
+    }
+
+    private Controls clearBlockingLeaves(Observation player, float moveYaw) {
+        if (player.inWater() || (!player.horizontalCollision() || leafStuck < 4) && player.tick() >= leafLookUntil) {
+            return null;
+        }
+        var feet = Pos.feet(player);
+        Pos best = null;
+        double bestCost = Double.POSITIVE_INFINITY;
+        for (var face : player.view().blocks()) {
+            if (!face.block().endsWith("_leaves")) {
+                continue;
+            }
+            Pos pos = Pos.of(face);
+            if (pos.y() < feet.y() || pos.y() > feet.y() + 2) {
+                continue;
+            }
+            double dist = pos.distance(player);
+            if (dist > 2.6) {
+                continue;
+            }
+            boolean overhead = pos.x() == feet.x() && pos.z() == feet.z() && pos.y() == feet.y() + 2;
+            boolean ahead = Math.cos(Math.toRadians(pos.aim(player).yaw() - moveYaw)) > 0.50;
+            if (!overhead && !ahead) {
+                continue;
+            }
+            double cost = (overhead ? -2.0 : 0.0) + dist + Math.abs(pos.y() - (feet.y() + 1.5)) * 0.4;
+            if (cost < bestCost) {
+                bestCost = cost;
+                best = pos;
+            }
+        }
+        if (best == null) {
+            if (player.horizontalCollision() && (leafStuck == 8 || leafStuck == 16)) {
+                leafLookUntil = player.tick() + 3;
+                return Controls.look(moveYaw, -75);
+            }
+            return null;
+        }
+        clearingLeaf = best;
+        clearLeafUntil = player.tick() + 18;
+        leafLookUntil = 0;
+        var cross = player.view().crosshair();
+        if (cross != null && cross.block().endsWith("_leaves") && Pos.of(cross).distance(player) <= 3.1) {
+            return player.still().mine();
+        }
+        return best.aim(player);
     }
 
     private Controls inspectCanopy(Observation player) {
@@ -183,22 +305,33 @@ final class GatherWood {
             double height = Math.abs(pos.y() + 0.5 - player.eyeY());
             double distance = pos.distance(player);
             double cost = distance + height * 1.25;
-            if (cost < best && !avoid.containsKey(pos) && height < 4 + distance * 0.6) {
+            if (cost < best && !avoid.containsKey(pos) && height < 4.5 + distance * 0.6) {
                 best = cost;
                 target = pos;
             }
         }
         if (target != null) {
             initialLogs = logs(player);
-            deadline = player.tick() + 235 + (int) (target.distance(player) * 9);
+            bestTargetDist = target.distance(player);
+            lastTargetProgress = player.tick();
+            deadline = player.tick() + 235 + (int) (target.distance(player) * 12);
         }
     }
 
-    private void forget(Observation player) {
-        avoid.put(target, player.tick() + 240);
+    private void forget(Observation player, boolean failed) {
+        if (target != null) {
+            int duration = failed ? 420 : 60;
+            avoid.put(target, player.tick() + duration);
+            if (failed && mining == 0) {
+                avoid.put(target.offset(0, 1, 0), player.tick() + duration);
+                avoid.put(target.offset(0, -1, 0), player.tick() + duration);
+            }
+        }
         target = null;
         mining = 0;
         pickupUntil = 0;
         stuck = 0;
+        leafStuck = 0;
+        bestTargetDist = Double.POSITIVE_INFINITY;
     }
 }
