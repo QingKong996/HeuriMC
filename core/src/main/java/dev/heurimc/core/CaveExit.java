@@ -12,6 +12,14 @@ final class CaveExit {
     private int dir;
     private int stage; // 0=headroom, 1=lower, 2=upper, 3=climb
     private Pos stepBase;
+    private Pos prevStep;
+    private Pos evadeFrom;
+    private Pos evadeTo;
+    private Pos lastEvadeCol;
+    private int evadeUntil;
+    private int evadeCount;
+    private int waitSettleUntil;
+    private int lipDigTicks;
     private int stepStart;
     private int digTicks;
     private int stageDigTicks;
@@ -113,8 +121,41 @@ final class CaveExit {
         if (feet.y() > startY + climbed && player.onGround()) {
             climbed = feet.y() - startY;
             dirTries = 0;
+            evadeCount = 0;
+        }
+        if (evadeFrom != null) {
+            if (feet.x() == evadeFrom.x() && feet.z() == evadeFrom.z()) {
+                if (now >= evadeUntil || evadeTo == null) {
+                    evadeFrom = null;
+                    evadeTo = null;
+                    rotateDir(feet, now);
+                    return player.still();
+                }
+                var look = Pos.aim(player, evadeTo.x() + 0.5, player.eyeY(), evadeTo.z() + 0.5);
+                boolean jump = evadeTo.y() > feet.y() && player.onGround();
+                return Controls.look(look.yaw(), 28).move(true, jump);
+            }
+            if (now < waitSettleUntil) {
+                var watch = Pos.aim(player, evadeFrom.x() + 0.5, feet.y() + 1.2, evadeFrom.z() + 0.5);
+                return watch.sneaking();
+            }
+            boolean repeat = evadeCount >= 2;
+            evadeFrom = null;
+            evadeTo = null;
+            beginStep(feet, now);
+            if (repeat) {
+                evadeCount = 0;
+                rotateDir(feet, now);
+                return player.still();
+            }
         }
         if (stepBase == null || player.onGround() && !stepBase.equals(feet)) {
+            if (player.onGround() && stepBase != null && !stepBase.equals(feet)
+                    && (lastEvadeCol == null || stepBase.x() != lastEvadeCol.x() || stepBase.z() != lastEvadeCol.z())
+                    && Math.abs(stepBase.x() - feet.x()) + Math.abs(stepBase.z() - feet.z()) == 1
+                    && Math.abs(stepBase.y() - feet.y()) <= 2) {
+                prevStep = stepBase;
+            }
             beginStep(feet, now);
             if (climbed == 0 && lastSoft != null && now - lastSoftTick < 450 && lastSoft.distance(player) < 18) {
                 int rdx = lastSoft.x() - feet.x(), rdz = lastSoft.z() - feet.z();
@@ -181,6 +222,13 @@ final class CaveExit {
                 rotateDir(stepBase, now);
                 return player.still();
             }
+            boolean fallingOverhead = stageBlock != null && Mining.falling(stageBlock)
+                    || fallingAbove(player, stepBase, stepBase.y() + 2, stepBase.y() + 8);
+            if (fallingOverhead && startEvacuate(player, stepBase, now)) {
+                resetDig();
+                var look = Pos.aim(player, evadeTo.x() + 0.5, player.eyeY(), evadeTo.z() + 0.5);
+                return Controls.look(look.yaw(), 28).move(true, evadeTo.y() > feet.y() && player.onGround());
+            }
             openSkyHere = !hasSolidRoof(player, stepBase);
             if (player.pitch() <= -78 && openSkyHere && canPillarSafely(player, stepBase)) {
                 pillarMode = true;
@@ -203,7 +251,18 @@ final class CaveExit {
             }
             if (lower.matches(cross)) {
                 openSkyHere = false;
+                waitSettleUntil = 0;
                 return dig(player, cross.block());
+            }
+            if (stageBlock != null && (Mining.falling(stageBlock)
+                    || fallingAbove(player, lower, lower.y() + 1, lower.y() + 7))) {
+                waitSettleUntil = now + 18;
+                digTicks = 0;
+                stageBlock = null;
+                return aim;
+            }
+            if (now < waitSettleUntil) {
+                return aim;
             }
             resetDig();
             stage = 2;
@@ -219,6 +278,7 @@ final class CaveExit {
             }
             if (upper.matches(cross)) {
                 openSkyHere = false;
+                waitSettleUntil = 0;
                 return dig(player, cross.block());
             }
             if (lower.matches(cross) && breakable(cross.block())) {
@@ -226,9 +286,48 @@ final class CaveExit {
                 stage = 1;
                 return player.still().mine();
             }
+            if (stageBlock != null && (Mining.falling(stageBlock)
+                    || fallingAbove(player, upper, upper.y() + 1, upper.y() + 7))) {
+                waitSettleUntil = now + 18;
+                digTicks = 0;
+                stageBlock = null;
+                stage = 1;
+                return lower.aim(player);
+            }
             resetDig();
             stage = 3;
+            lipDigTicks = 0;
             stepStart = now;
+        }
+        if (now < waitSettleUntil) {
+            return lower.aim(player).sneaking();
+        }
+        Pos lip = unfixedGravityLip(player, stepBlock, stepBase.y() + 2, stepBase.y() + 5);
+        if (lip != null && player.onGround()) {
+            var aimLip = Pos.aim(player, lip.x() + 0.5, lip.y() + 0.05, lip.z() + 0.5).sneaking();
+            if (!Mining.aligned(player, aimLip)) {
+                if (now - stepStart > 35) {
+                    rotateDir(stepBase, now);
+                    return player.still();
+                }
+                return aimLip;
+            }
+            if (lip.matches(cross) && Mining.falling(cross.block())) {
+                if (++lipDigTicks > 45) {
+                    rotateDir(stepBase, now);
+                    return player.still();
+                }
+                stepStart = now;
+                return aimLip.mine();
+            }
+            if (lipDigTicks == 0) {
+                rotateDir(stepBase, now);
+                return player.still();
+            }
+            waitSettleUntil = now + 20;
+            stage = 1;
+            lipDigTicks = 0;
+            return lower.aim(player).sneaking();
         }
         if (now - stepStart > 35) {
             rotateDir(stepBase, now);
@@ -271,15 +370,101 @@ final class CaveExit {
 
     private Controls dig(Observation player, String block) {
         if (!block.equals(stageBlock)) {
-            resetDig();
+            digTicks = 0;
+            if (stageBlock == null || !Mining.falling(block)) {
+                stageDigTicks = 0;
+            }
             stageBlock = block;
         }
         int limit = breakLimit(block);
-        if (!breakable(block) || ++digTicks > limit || ++stageDigTicks > limit * 2) {
+        int stageLimit = Mining.falling(block) ? limit * 4 : limit * 2;
+        if (!breakable(block) || ++digTicks > limit || ++stageDigTicks > stageLimit) {
             rotateDir(stepBase, player.tick());
             return player.still();
         }
         return player.still().mine();
+    }
+
+    private boolean startEvacuate(Observation player, Pos feet, int now) {
+        Pos retreat = chooseRetreat(player, feet);
+        if (retreat == null) {
+            return false;
+        }
+        if (lastEvadeCol != null && lastEvadeCol.x() == feet.x() && lastEvadeCol.z() == feet.z()) {
+            evadeCount++;
+        } else {
+            lastEvadeCol = feet;
+            evadeCount = 1;
+        }
+        evadeFrom = feet;
+        evadeTo = retreat;
+        evadeUntil = now + 30;
+        waitSettleUntil = now + 26;
+        return true;
+    }
+
+    private Pos chooseRetreat(Observation player, Pos feet) {
+        if (prevStep != null && Math.abs(prevStep.x() - feet.x()) + Math.abs(prevStep.z() - feet.z()) == 1
+                && prevStep.y() <= feet.y() && prevStep.y() >= feet.y() - 2
+                && !hasSolidAt(player, prevStep) && !hasSolidAt(player, prevStep.offset(0, 1, 0))
+                && !lavaAt(player, prevStep)) {
+            return prevStep;
+        }
+        int back = (dir + 2) % 4;
+        for (int i = 0; i < 4; i++) {
+            int d = (back + i) % 4;
+            int rx = DIRS[d][0], rz = DIRS[d][1];
+            for (int dy : new int[]{0, -1, -2}) {
+                Pos cand = feet.offset(rx, dy, rz);
+                if (hasSolidAt(player, cand.offset(0, -1, 0))
+                        && !hasSolidAt(player, cand) && !hasSolidAt(player, cand.offset(0, 1, 0))
+                        && !lavaAt(player, cand)
+                        && !fallingAbove(player, cand, cand.y() + 2, cand.y() + 6)) {
+                    return cand;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static boolean fallingAbove(Observation player, Pos col, int minY, int maxY) {
+        var cross = player.view().crosshair();
+        if (cross != null && cross.x() == col.x() && cross.z() == col.z()
+                && cross.y() >= minY && cross.y() <= maxY && Mining.falling(cross.block())) {
+            return true;
+        }
+        for (var face : player.view().blocks()) {
+            if (face.x() == col.x() && face.z() == col.z()
+                    && face.y() >= minY && face.y() <= maxY && Mining.falling(face.block())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Pos unfixedGravityLip(Observation player, Pos col, int minY, int maxY) {
+        Pos lowest = null;
+        for (var face : player.view().blocks()) {
+            if (face.x() == col.x() && face.z() == col.z()
+                    && face.y() >= minY && face.y() <= maxY
+                    && face.face().equals("down") && Mining.falling(face.block())) {
+                if (lowest == null || face.y() < lowest.y()) {
+                    lowest = Pos.of(face);
+                }
+            }
+        }
+        return lowest;
+    }
+
+    private static boolean lavaAt(Observation player, Pos pos) {
+        for (var face : player.view().blocks()) {
+            if ((face.block().equals("minecraft:lava") || face.block().equals("minecraft:magma_block"))
+                    && Math.abs(face.x() - pos.x()) <= 1 && Math.abs(face.z() - pos.z()) <= 1
+                    && face.y() >= pos.y() - 1 && face.y() <= pos.y() + 2) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void resetDig() {
@@ -296,6 +481,8 @@ final class CaveExit {
         stepBase = feet;
         stepStart = now;
         stage = 0;
+        waitSettleUntil = 0;
+        lipDigTicks = 0;
         resetDig();
     }
 
@@ -312,6 +499,14 @@ final class CaveExit {
         descendingPillar = false;
         dropDirs = 0;
         stepBase = null;
+        prevStep = null;
+        evadeFrom = null;
+        evadeTo = null;
+        lastEvadeCol = null;
+        evadeUntil = 0;
+        evadeCount = 0;
+        waitSettleUntil = 0;
+        lipDigTicks = 0;
         resetDig();
         checkAfter = nextCheck;
         confinedTicks = 0;
