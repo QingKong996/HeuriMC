@@ -10,6 +10,7 @@ public final class SurvivalPolicy implements Policy {
     private final WaterEscape water = new WaterEscape();
     private final WaterLanding landing = new WaterLanding();
     private final FireEscape fire = new FireEscape();
+    private final CaveSafety cave = new CaveSafety();
     private final WaterBucket bucket = new WaterBucket();
     private final Obsidian obsidian = new Obsidian();
     private final Pillar pillar = new Pillar();
@@ -22,7 +23,11 @@ public final class SurvivalPolicy implements Policy {
     @Override
     public Controls decide(Observation player) {
         var action = act(player);
-        return player.dimension().equals("minecraft:the_nether") ? nether.guard(player, action) : action;
+        return switch (player.dimension()) {
+            case "minecraft:the_nether" -> nether.guard(player, action);
+            case "minecraft:overworld" -> cave.guard(player, action);
+            default -> action;
+        };
     }
 
     private Controls act(Observation player) {
@@ -37,7 +42,7 @@ public final class SurvivalPolicy implements Policy {
             portal.inNether(player.tick());
         }
         if (player.menu().kind().equals("chest")) {
-            return supplies.chest(player);
+            return Combat.immediateThreat(player) ? Crafting.close(player) : supplies.chest(player);
         }
         var menu = shop.menu(player);
         if (menu != null) {
@@ -80,6 +85,10 @@ public final class SurvivalPolicy implements Policy {
         var defense = combat.defend(player);
         if (defense != null) {
             return defense;
+        }
+        var camp = shop.checkCamp(player);
+        if (camp != null) {
+            return camp;
         }
         if (overworld) {
             var flowing = obsidian.tend(player);

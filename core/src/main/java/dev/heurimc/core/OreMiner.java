@@ -105,7 +105,8 @@ final class OreMiner {
                     continue;
                 }
                 double distance = Math.hypot(entity.hitX() - player.x(), entity.hitZ() - player.z());
-                return aim.move(distance > 0.48, entity.hitY() > player.y() + 1.6).sneaking();
+                boolean jump = distance < 0.8 && entity.hitY() > player.y() + 1.6;
+                return aim.move(distance > 0.48, jump).sneaking();
             }
         }
         chase = 0;
@@ -163,7 +164,7 @@ final class OreMiner {
         }
         if (feet.y() > depth && player.tick() >= nextDescent && player.tick() >= wetUntil) {
             if (++descentTicks <= 185) {
-                return shaft.descend(player);
+                return shaft.descend(player).sneaking();
             }
             nextDescent = player.tick() + 320;
         }
@@ -196,7 +197,7 @@ final class OreMiner {
         if (pick == null || pick.item().equals("minecraft:wooden_pickaxe")) {
             return;
         }
-        double nearest = ore.equals("gravel") ? 4.2 : 18;
+        double nearest = ore.equals("gravel") ? 4.2 : player.equipped("minecraft:shield") ? 14 : 7;
         skip.values().removeIf(tick -> tick <= player.tick());
         for (var face : player.view().blocks()) {
             if (!face.block().endsWith(ore)) {

@@ -17,10 +17,17 @@ final class Workshop {
     private Recipe requested;
     private boolean searched;
     private int cleanupStall;
+    private int watchAfter;
+    private int survey;
+    private int resumeUntil;
+    private Pos camp;
 
     private record Failure(int until, int attempts, int occupied, boolean hadCursor) {}
 
     Controls menu(Observation player) {
+        if (!player.menu().kind().equals("inventory") && Combat.immediateThreat(player)) {
+            return Crafting.close(player);
+        }
         if (crafting.busy()) {
             var action = crafting.step(player);
             trackOutcome(player);
@@ -30,10 +37,37 @@ final class Workshop {
         }
         return switch (player.menu().kind()) {
             case "crafting_table" -> useBench(player);
-            case "furnace" -> smelting.step(player);
+            case "furnace" -> tendFurnace(player);
             case "inventory" -> cleanupInventory(player);
             default -> Crafting.close(player);
         };
+    }
+
+    private Controls tendFurnace(Observation player) {
+        resumeUntil = 0;
+        var action = smelting.step(player);
+        if (player.tick() >= watchAfter && player.menu().lit() && player.menu().cursor() == null
+                && player.menu().at(0) != null && action.click() == null) {
+            camp = Pos.feet(player);
+            survey = 4;
+            resumeUntil = player.tick() + 110;
+            watchAfter = player.tick() + 32;
+            return Crafting.close(player);
+        }
+        return action;
+    }
+
+    Controls checkCamp(Observation player) {
+        if (resumeUntil <= player.tick() || !furnace.known() || camp.distance(player) > 3
+                || Math.abs(camp.y() - player.y()) > 1.2 || player.inWater() || player.burning()) {
+            resumeUntil = 0;
+            return null;
+        }
+        if (survey > 0) {
+            survey--;
+            return Controls.look(player.yaw() + 90, 10);
+        }
+        return furnace.open(player);
     }
 
     private Controls cleanupInventory(Observation player) {
@@ -166,6 +200,7 @@ final class Workshop {
             return craft(player, Recipe.FURNACE);
         }
         smelting.plan(player, item, amount);
+        watchAfter = player.tick() + 25;
         return furnace.underground(player);
     }
 
