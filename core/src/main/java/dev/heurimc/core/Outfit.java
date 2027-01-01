@@ -435,19 +435,31 @@ final class Outfit {
             return null;
         }
         int now = player.tick();
-        if (now >= nextCamp && Food.ready(player) < 15 && player.count(Food::raw) > 0
-                && player.count("minecraft:furnace") > 0 && Mining.pick(player) != null
-                && Smelting.capacity(player) > 0) {
-            campUntil = now + 1000;
-            nextCamp = now + 2400;
+        boolean nether = player.dimension().equals("minecraft:the_nether");
+        if (campUntil == 0 && now >= nextCamp && Food.ready(player) < (nether ? 40 : 15)
+                && player.count(Food::raw) > 0 && !player.burning() && Mining.pick(player) != null
+                && (!nether || !Combat.immediateThreat(player) && player.view().blocks().stream()
+                .noneMatch(face -> face.block().equals("minecraft:nether_portal")))) {
+            boolean furnace = shop.hasFurnace(player);
+            int cost = furnace || shop.hasTable(player) ? 0 : 4;
+            if ((furnace || nether && player.count(Crafting::cobble) >= 11 && Backpack.occupied(player) <= 33)
+                    && player.count(Crafting::planks) >= cost && Smelting.capacity(player, cost) > 0) {
+                campUntil = now + (nether ? 2050 : 1000);
+                nextCamp = campUntil + 1400;
+            }
         }
         if (campUntil == 0) {
             return player.dimension().equals("minecraft:overworld") && player.y() >= 58 && Food.portions(player) < 4
                     ? food.hunt(player, 8, false) : null;
         }
-        if (now < campUntil && shop.hasFurnace(player)) {
+        if (now < campUntil && !player.burning()) {
             int limit = Math.min(Smelting.capacity(player), (campUntil - now) / 200);
-            var meal = cook(player, 30, limit);
+            if (nether && limit > 0 && !shop.hasFurnace(player) && !shop.hasTable(player)
+                    && player.count(Crafting::planks) >= 4) {
+                return shop.craft(player, Recipe.TABLE);
+            }
+            var meal = shop.hasFurnace(player) || nether && shop.hasTable(player) && player.count(Crafting::cobble) >= 8
+                    ? cook(player, nether ? 72 : 30, limit) : null;
             if (meal != null) {
                 return meal;
             }

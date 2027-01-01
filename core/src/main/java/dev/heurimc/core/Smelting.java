@@ -21,9 +21,13 @@ final class Smelting {
     }
 
     static int capacity(Observation player) {
+        return capacity(player, 0);
+    }
+
+    static int capacity(Observation player, int construction) {
         boolean shield = player.equipped("minecraft:shield")
                 || player.count("minecraft:shield") > 0;
-        int reserve = shield ? 8 : 14;
+        int reserve = construction + (shield ? player.dimension().equals("minecraft:the_nether") ? 4 : 8 : 14);
         int planks = Math.max(0, player.count(Smelting::wood) - reserve);
         return player.count(Smelting::coal) * 8 + planks * 3 / 2;
     }
