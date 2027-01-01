@@ -9,6 +9,7 @@ final class LavaSeal {
     private int avoidUntil;
     private int recheck;
     private Pos threat;
+    private int retreatAfter;
 
     void watch(Observation player, Controls controls) {
         var hit = player.view().crosshair();
@@ -35,9 +36,10 @@ final class LavaSeal {
                     opening = leak;
                     support = base;
                     sealUntil = now + 14;
-                } else {
+                } else if (now >= retreatAfter || threat == null || !threat.equals(leak)) {
                     threat = leak;
                     avoidUntil = now + 18;
+                    retreatAfter = now + 230;
                 }
             }
         }

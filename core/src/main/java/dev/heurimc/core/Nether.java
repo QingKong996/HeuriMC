@@ -35,6 +35,7 @@ final class Nether {
     private int trailStuck;
     private Pos footing;
     private int overhang;
+    private Pos retreat;
     private int dislodged;
     private int lastGround;
     private float health = 20;
@@ -67,10 +68,15 @@ final class Nether {
             if (fortress.firm(player, feet) || feet.distance(player) < 0.195) {
                 footing = feet;
                 overhang = 0;
+                retreat = null;
             } else {
                 overhang++;
+                if (overhang > 22 && retreat == null) {
+                    retreat = ledge(player, feet);
+                }
             }
-        } else if (health > player.health() && player.tick() - lastGround < 5 && !player.inLava()) {
+        }
+        if (health > player.health() && player.tick() - lastGround < 5 && !player.inLava()) {
             dislodged = player.tick() + 28;
         }
         health = player.health();
@@ -90,10 +96,28 @@ final class Nether {
         }
     }
 
+    private Pos ledge(Observation player, Pos feet) {
+        if (footing != null && footing.y() == feet.y() && footing.distance(player) < 1.16
+                && !footing.equals(feet)) {
+            return footing;
+        }
+        for (var face : player.view().blocks()) {
+            if (face.y() == feet.y() - 1 && Navigator.dryGround(face.block()) && !Mining.falling(face.block())
+                    && Math.abs(face.x() + 0.5 - player.x()) <= 0.81
+                    && Math.abs(face.z() + 0.5 - player.z()) <= 0.81) {
+                var support = Pos.of(face).offset(0, 1, 0);
+                if (!support.equals(feet)) {
+                    return support;
+                }
+            }
+        }
+        return null;
+    }
+
     Controls guard(Observation player, Controls action) {
         if (footing != null && !player.inLava() && !player.onGround() && player.tick() < dislodged
                 && player.y() >= footing.y() - 0.5 && footing.distance(player) > 0.4) {
-            return footing.aim(player).move(true, false);
+            return footing.aim(player).run();
         }
         if (!player.onGround() || player.inLava() || action.sneak() || action.jump()) {
             return action;
@@ -111,13 +135,11 @@ final class Nether {
     }
 
     Controls step(Observation player) {
-        if (player.onGround() && overhang > 22 && footing != null && footing.distance(player) < 1.1
-                && footing.distance(player) > 0.3 && Pos.feet(player).y() == footing.y()
+        if (player.onGround() && retreat != null && retreat.distance(player) < 1.16
+                && retreat.distance(player) > 0.3 && Pos.feet(player).y() == retreat.y()
                 && !inside(player) && player.tick() >= clearAfter) {
-            if (fortress.firm(player, Pos.feet(player).offset(0, -1, 0))) {
-                return Controls.look(footing.aim(player).yaw() + 180, 62).move(true, false);
-            }
-            return footing.aim(player).move(true, false).sneaking();
+            fortress.backtrack(player, retreat);
+            return retreat.aim(player).move(true, false).sneaking();
         }
         var protection = seal.step(player);
         var action = protection != null ? protection : progress(player);
@@ -247,7 +269,7 @@ final class Nether {
                 return pillar.climb(player);
             }
             if ((dy <= -2 || dy == -1 && distance < 0.5) && Mining.pick(player) != null) {
-                return shaft.descend(player);
+                return shaft.descend(player).sneaking();
             }
         }
         return navigator.toward(player, next.x() + 0.5, next.z() + 0.5, 0.4);

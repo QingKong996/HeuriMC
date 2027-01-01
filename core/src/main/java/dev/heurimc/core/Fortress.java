@@ -71,6 +71,8 @@ final class Fortress {
     private int heightAfter;
     private int jumpUntil;
     private int bricksCooldown;
+    private Pos lastProgress;
+    private int climbAfter;
 
     Fortress(Combat combat) {
         this.combat = combat;
@@ -78,12 +80,7 @@ final class Fortress {
 
     void observe(Observation player) {
         int now = player.tick();
-        pickUses = 0;
-        for (var stack : player.inventory()) {
-            if (stack.slot() < 36 && stack.item().endsWith("_pickaxe")) {
-                pickUses += stack.durability();
-            }
-        }
+        pickUses = Mining.pickUses(player);
         if (player.count(ROD) != rods) {
             leads.keySet().removeIf(region -> region.kind() == Kind.DROP);
             rods = player.count(ROD);
@@ -118,6 +115,18 @@ final class Fortress {
     boolean firm(Observation player, Pos feet) {
         return surfaces.getOrDefault(feet, 0) > player.tick() + 60
                 && !hazards.containsKey(feet.offset(0, -1, 0));
+    }
+
+    void backtrack(Observation player, Pos footing) {
+        if (next != null && !next.equals(footing)) {
+            blockedSteps.put(next, player.tick() + 420);
+        }
+        safe = footing;
+        passage = null;
+        walkUntil = 0;
+        recoverUntil = player.tick() + 18;
+        survey = player.tick();
+        navigator.reset();
     }
 
     private void see(BlockFace face, int now) {
@@ -242,6 +251,17 @@ final class Fortress {
             return pursue(player, here);
         }
 
+        if (lastProgress == null || lastProgress.distance(player) > 3.8 || lastProgress.y() != here.y()) {
+            lastProgress = here;
+            climbAfter = now + 480;
+        }
+        if (now >= climbAfter && here.y() - player.y() > 0.07) {
+            var rise = adjust(player, 1, RESERVE);
+            if (rise != null) {
+                climbAfter = now + 300;
+                return rise;
+            }
+        }
         if (now >= survey) {
             return survey(player);
         }
@@ -411,7 +431,7 @@ final class Fortress {
             blockedSteps.clear();
             return survey(player);
         }
-        if (!walking && Math.abs(here.y() - targetY) > 6) {
+        if ((!walking || here.y() > targetY + 12) && Math.abs(here.y() - targetY) > 6) {
             var action = adjust(player, targetY - here.y(), RESERVE);
             if (action != null) {
                 return action;
@@ -590,12 +610,12 @@ final class Fortress {
                 action = shaft.descend(player);
             }
             if (action != null && allowed(player, action)) {
-                return action;
+                return shaft != null ? action.sneaking() : action;
             }
         }
         pillar = null;
         shaft = null;
-        heightAfter = player.tick() + (changed && goal != null ? 1 : 120);
+        heightAfter = player.tick() + (changed ? 5 : 120);
         navigator.reset();
         return player.still().sneaking();
     }
