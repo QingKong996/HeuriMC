@@ -55,6 +55,7 @@ final class Nether {
                 gate = pos;
             }
         }
+        fortress.observe(player);
         if (returning) {
             return;
         }
@@ -69,7 +70,22 @@ final class Nether {
                 }
             }
         }
-        fortress.observe(player);
+    }
+
+    Controls guard(Observation player, Controls action) {
+        if (!player.onGround() || player.inLava() || action.sneak() || action.jump()) {
+            return action;
+        }
+        var here = Pos.feet(player);
+        double angle = Math.toRadians(action.yaw());
+        double step = action.forward() ? 0.65 : action.backward() ? -0.65 : 0;
+        int x = (int) Math.floor(player.x() - step * Math.sin(angle));
+        int z = (int) Math.floor(player.z() + step * Math.cos(angle));
+        var next = new Pos(x, here.y(), z);
+        if (fortress.firm(player, next) || step != 0 && fortress.firm(player, next.offset(0, -1, 0))) {
+            return action;
+        }
+        return action.sneaking();
     }
 
     Controls step(Observation player) {

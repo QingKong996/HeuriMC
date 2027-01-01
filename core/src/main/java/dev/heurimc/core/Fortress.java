@@ -107,6 +107,16 @@ final class Fortress {
         for (var entity : player.view().entities()) {
             remember(entity, now);
         }
+        if (player.onGround() && !player.inLava()) {
+            var here = Pos.feet(player);
+            if (Math.abs(here.x() + 0.5 - player.x()) < 0.2 && Math.abs(here.z() + 0.5 - player.z()) < 0.2) {
+                surfaces.put(here, now + 120);
+            }
+        }
+    }
+
+    boolean firm(Observation player, Pos feet) {
+        return surfaces.getOrDefault(feet, 0) > player.tick() + 60 && !unsafe(feet);
     }
 
     private void see(BlockFace face, int now) {

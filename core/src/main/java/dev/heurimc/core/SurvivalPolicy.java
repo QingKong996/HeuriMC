@@ -21,6 +21,11 @@ public final class SurvivalPolicy implements Policy {
 
     @Override
     public Controls decide(Observation player) {
+        var action = act(player);
+        return player.dimension().equals("minecraft:the_nether") ? nether.guard(player, action) : action;
+    }
+
+    private Controls act(Observation player) {
         if (player.tick() == 0) {
             backpack.remember(player);
             seekingStronghold = player.dimension().equals("minecraft:overworld")
