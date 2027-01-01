@@ -199,8 +199,8 @@ final class WaterEscape {
             rejectShore(player);
         }
         if (wet > 80 && blocked >= 20 && digging == null && player.tick() >= checkAbove) {
-            clearAbove = player.tick() + 110;
-            checkAbove = clearAbove + 45;
+            clearAbove = player.tick() + 260;
+            checkAbove = clearAbove + 90;
         }
         if (player.tick() < clearAbove && player.inWater()) {
             var up = Controls.look(player.yaw(), -90);
@@ -209,6 +209,7 @@ final class WaterEscape {
             }
             var ceiling = player.view().crosshair();
             if (ceiling != null && ceiling.y() - player.eyeY() < 1.3 && !Mining.liquid(ceiling.block())
+                    && !ceiling.block().equals("minecraft:bedrock") && !ceiling.block().endsWith("obsidian")
                     && !pocket.nearLava(player, Pos.of(ceiling))
                     && (Mining.pick(player) != null || !WaterPocket.hardBlock(ceiling.block()))) {
                 boolean lift = !(player.onGround() && ceiling.y() - player.eyeY() <= 4.0);

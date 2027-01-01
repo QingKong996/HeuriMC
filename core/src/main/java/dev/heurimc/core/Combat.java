@@ -167,8 +167,9 @@ final class Combat {
         for (var entity : player.view().entities()) {
             if (entity.type().endsWith("fireball") || !ranged(entity.type())
                     && HOSTILES.contains(entity.type()) && entity.distance(player) < 4.5
-                    || player.tick() < alert && entity.type().equals("minecraft:enderman")
+                    || player.tick() < alert && (entity.type().equals("minecraft:enderman")
                     && entity.distance(player) < 5.8
+                    || entity.type().equals("minecraft:wolf") && entity.distance(player) < 4.5)
                     || entity.distance(player) < 3 && (HOSTILES.contains(entity.type())
                     || entity.type().equals("minecraft:enderman") || entity.type().equals("minecraft:piglin"))) {
                 return true;
@@ -223,6 +224,17 @@ final class Combat {
         if (player.tick() < escapeUntil) {
             if (player.inWater()) {
                 if (!shield && player.air() >= 210 && (fleeingArcher || player.health() < 10)) {
+                    colliding = player.horizontalCollision() ? colliding + 1 : 0;
+                    if (escapeOrigin == null || escapeOrigin.distance(player) > 0.8) {
+                        escapeOrigin = Pos.feet(player);
+                        escapeProgressTick = player.tick();
+                    }
+                    if (colliding >= 5 || player.tick() - escapeProgressTick >= 16) {
+                        int[] turns = {90, -90, 135, -135, 180};
+                        escapeYaw = away + turns[escapeTurns++ % turns.length];
+                        escapeProgressTick = player.tick();
+                        colliding = 0;
+                    }
                     return Controls.look(escapeYaw, 10).move(true, true);
                 }
             } else {
@@ -430,7 +442,8 @@ final class Combat {
                 continue;
             }
             boolean retaliate = player.tick() < alert && (entity.type().equals("minecraft:polar_bear")
-                    || entity.type().equals("minecraft:enderman"));
+                    || entity.type().equals("minecraft:enderman")
+                    || entity.type().equals("minecraft:wolf"));
             if (!HOSTILES.contains(entity.type()) && !retaliate) {
                 continue;
             }
@@ -455,9 +468,15 @@ final class Combat {
                 return player.still().click(player.menu().inventorySlot(spare.slot()), 0, Controls.Input.QUICK_MOVE);
             }
         }
-        if (bear != null && !player.inWater() && (threat == null || threat == bear)
-                && (!player.equipped("minecraft:shield") || bear.distance(player) > 3.6 && player.tick() >= alert)) {
-            return flee(player, bear, 40);
+        if (bear != null && (threat == null || threat == bear)) {
+            if (!player.inWater()
+                    && (!player.equipped("minecraft:shield") || bear.distance(player) > 3.6 && player.tick() >= alert)) {
+                return flee(player, bear, 40);
+            }
+            if (player.inWater() && player.air() >= 210 && bear.distance(player) >= 3.6
+                    && bear.distance(player) < 8 && (player.health() <= 10 || player.tick() < alert)) {
+                return flee(player, bear, 32);
+            }
         }
         if (cave && shield && nearbyCreeper && archers.recent(player) && player.tick() >= mixedGuardUntil + 40) {
             mixedGuardUntil = player.tick() + 16;
@@ -1133,13 +1152,15 @@ final class Combat {
                 }
             }
         }
-        if (nearest != null && nearest.distance(player) < (bears > 1 ? 3.6 : 2.6)) {
+        double guardRange = player.inWater() || player.health() <= 10 || bears > 1 ? 3.6 : 2.6;
+        if (nearest != null && nearest.distance(player) < guardRange) {
             escapeUntil = now;
             if (now < alert) {
                 return null;
             }
-            if (now >= bearUntil + 40 || now - bearSeen > 20) {
-                bearUntil = now + 34;
+            if (now >= bearUntil + 40 || now - bearSeen > 20
+                    || player.inWater() || player.health() <= 10 || nearest.distance(player) < 2.2) {
+                bearUntil = Math.max(bearUntil, now + 34);
             }
             closeBear = nearest;
             bearSeen = now;

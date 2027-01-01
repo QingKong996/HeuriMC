@@ -126,8 +126,34 @@ final class PortalBuilder {
             return abandon(player);
         }
         if (stand.distance(player) > 0.21 || player.inWater()) {
-            if (stand.distance(player) < 0.9 && player.onGround() && !player.inWater()
+            if (placedObsidian && player.onGround() && !player.inWater() && stand.distance(player) < 1.8
                     && player.y() <= stand.y() + 0.5) {
+                var hit = player.view().crosshair();
+                if (hit != null && player.view().targeted() == null
+                        && (stand.matches(hit) || stand.offset(0, 1, 0).matches(hit))
+                        && !OBSIDIAN.equals(hit.block()) && !Mining.liquid(hit.block())
+                        && !hit.block().equals("minecraft:bedrock")) {
+                    return Mining.breakBlock(player);
+                }
+                if (player.horizontalCollision()) {
+                    Pos blocker = null;
+                    for (var face : player.view().blocks()) {
+                        if ((stand.matches(face) || stand.offset(0, 1, 0).matches(face))
+                                && !OBSIDIAN.equals(face.block()) && !Mining.liquid(face.block())
+                                && !Mining.vegetation(face.block()) && !face.block().equals("minecraft:bedrock")) {
+                            blocker = Pos.of(face);
+                            if (stand.matches(face)) {
+                                break;
+                            }
+                        }
+                    }
+                    if (blocker != null) {
+                        return blocker.aim(player).sneaking();
+                    }
+                }
+            }
+            if (stand.distance(player) < 0.9 && player.onGround() && !player.inWater()
+                    && player.y() <= stand.y() + 0.5 && !player.horizontalCollision()) {
                 return stand.aim(player).move(true, false).sneaking();
             }
             return navigator.toward(player, stand.x() + 0.5, stand.z() + 0.5, 0.18);
@@ -459,6 +485,24 @@ final class PortalBuilder {
                 && Pos.of(hit).distance(player) < 3.7 && player.view().targeted() == null
                 && (Mining.aligned(player, aim) || Mining.aligned(player, part.target().aim(player)))) {
             return player.still().mine();
+        }
+        if (hit != null && !part.support().matches(hit) && !OBSIDIAN.equals(hit.block())
+                && !Mining.liquid(hit.block()) && !hit.block().equals("minecraft:bedrock")
+                && !Pos.feet(player).offset(0, -1, 0).matches(hit) && player.view().targeted() == null
+                && hit.y() >= site.stand().y() && Pos.of(hit).distance(player) < 3.9
+                && (Mining.aligned(player, aim) || Mining.aligned(player, part.target().aim(player)))
+                && (GatherWood.log(hit.block()) || hit.block().endsWith("_leaves")
+                || player.tick() > deadline - 50 && Mining.pickUses(player) > 3)) {
+            boolean placedPart = false;
+            for (int i = 0; i < index; i++) {
+                if (frame.get(i).target().matches(hit)) {
+                    placedPart = true;
+                    break;
+                }
+            }
+            if (!placedPart) {
+                return Mining.breakBlock(player);
+            }
         }
         if (!Mining.aligned(player, aim)) {
             return aim;
