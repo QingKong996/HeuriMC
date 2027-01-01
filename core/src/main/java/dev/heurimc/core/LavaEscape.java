@@ -40,8 +40,14 @@ final class LavaEscape {
     private int eatUntil;
     private int eatFoodBefore;
     private float eatHpBefore;
+    private LavaSeal shaft = new LavaSeal();
+    private Pillar lift;
+    private int liftAfter;
 
     void reset() {
+        shaft = new LavaSeal();
+        lift = null;
+        liftAfter = 0;
         dryBanks.clear();
         magmaBanks.clear();
         wallFaces.clear();
@@ -62,6 +68,61 @@ final class LavaEscape {
         stuckTicks = 0;
         magmaHoldUntil = 0;
         eatUntil = 0;
+    }
+
+    Controls shaftEscape(Observation player) {
+        var seal = shaft.guardShaft(player);
+        if (player.inLava()) {
+            lastLavaTick = player.tick();
+        }
+        if (seal != null) {
+            return seal;
+        }
+        var base = shaft.escapeBase(player);
+        if (base == null) {
+            lift = null;
+            return null;
+        }
+        var block = player.find(Mining::filler);
+        if (block == null || player.onGround() && player.y() >= base.y() + 1.95) {
+            shaft.endShaftEscape();
+            lift = null;
+            return null;
+        }
+        if (player.inLava()) {
+            lift = null;
+            // Stay over the witnessed floor while rising through the flow.
+            if (base.distance(player) > 0.2) {
+                return base.aim(player).pitch(75).move(true, true);
+            }
+            var down = Controls.look(player.yaw(), 90).move(false, true);
+            if (block.slot() != player.selectedSlot()) {
+                return Crafting.equip(player, block.slot()).move(false, true);
+            }
+            var hit = player.view().crosshair();
+            if (player.y() >= base.y() + 1.01 && player.y() < base.y() + 1.9
+                    && player.tick() >= liftAfter && Mining.aligned(player, down) && hit != null
+                    && (base.offset(0, -1, 0).matches(hit) && hit.face().equals("up")
+                    || hit.block().equals("minecraft:lava") && hit.x() == base.x() && hit.z() == base.z())) {
+                liftAfter = player.tick() + 4;
+                return down.interact();
+            }
+            return down;
+        }
+        if (lift == null) {
+            if (!player.onGround()) {
+                return player.still();
+            }
+            lift = new Pillar();
+        }
+        var action = lift.rise(player, block);
+        if (action.attack()) {
+            // Leave a low roof intact to avoid opening a second leak.
+            shaft.endShaftEscape();
+            lift = null;
+            return null;
+        }
+        return action;
     }
 
     void clearIdle(Observation player) {

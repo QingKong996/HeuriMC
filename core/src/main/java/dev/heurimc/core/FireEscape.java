@@ -18,10 +18,16 @@ final class FireEscape {
             flame = null;
             lava.reset();
         }
-        if (!player.inLava() && player.onGround() && player.dimension().equals("minecraft:the_nether")) {
-            var clear = extinguish(player);
-            if (clear != null) {
-                return clear;
+        if (player.dimension().equals("minecraft:the_nether")) {
+            var rescue = lava.shaftEscape(player);
+            if (rescue != null) {
+                return rescue;
+            }
+            if (!player.inLava() && player.onGround()) {
+                var clear = extinguish(player);
+                if (clear != null) {
+                    return clear;
+                }
             }
         }
         if (!player.inLava() && !player.burning() && !lava.active(player)) {

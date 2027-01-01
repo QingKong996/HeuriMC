@@ -14,6 +14,107 @@ final class LavaSeal {
     private int recheck;
     private Pos threat;
     private int retreatAfter;
+    private Pos lastFloor;
+    private int floorUntil;
+    private Pos shaftBase;
+    private Pos rear;
+    private Pos rearWall;
+    private int lookUntil;
+    private int escapeUntil;
+
+    Pos escapeBase(Observation player) {
+        return player.tick() < escapeUntil ? shaftBase : null;
+    }
+
+    void endShaftEscape() {
+        shaftBase = null;
+        support = null;
+        lookUntil = escapeUntil = 0;
+    }
+
+    // Watch the other half of a two-column shaft as the floor drops out of view.
+    Controls guardShaft(Observation player) {
+        int now = player.tick();
+        if (now >= escapeUntil && now >= lookUntil) {
+            shaftBase = null;
+            var hit = player.view().crosshair();
+            if (player.onGround() && !player.inLava() && hit != null && hit.face().equals("up")
+                    && hit.y() == Pos.feet(player).y() - 1 && Pos.of(hit).distance(player) < 0.82
+                    && Navigator.dryGround(hit.block())) {
+                lastFloor = Pos.of(hit);
+                floorUntil = now + 7;
+            }
+            if (lastFloor == null || now >= floorUntil || !Pos.feet(player).equals(lastFloor)) {
+                return null;
+            }
+            var below = lastFloor.offset(0, -1, 0);
+            if (player.view().blocks().stream().noneMatch(face -> below.matches(face)
+                    && face.face().equals("up") && Navigator.dryGround(face.block()) && !Mining.falling(face.block()))) {
+                return null;
+            }
+            for (var face : player.view().blocks()) {
+                if (face.y() != lastFloor.y() - 1 || !face.face().equals("up")
+                        || !Navigator.dryGround(face.block()) || Pos.of(face).distance(player) > 0.88
+                        || Math.abs(face.x() - lastFloor.x()) + Math.abs(face.z() - lastFloor.z()) != 1) {
+                    continue;
+                }
+                Pos other = Pos.of(face).offset(0, 2, 0);
+                Pos wall = anchor(player, other);
+                if (wall != null && wall.y() == other.y()) {
+                    shaftBase = lastFloor;
+                    rear = other;
+                    rearWall = wall;
+                    lookUntil = now + 7;
+                    lastFloor = null;
+                    break;
+                }
+            }
+        }
+        if (shaftBase == null || shaftBase.distance(player) > 0.65 || player.y() < shaftBase.y() - 0.1) {
+            endShaftEscape();
+            return null;
+        }
+        if (now >= escapeUntil) {
+            if (!player.inLava() && !flowBehind(player)) {
+                return !player.onGround() ? rear.aim(player).pitch(12).sneaking() : null;
+            }
+            escapeUntil = now + 65;
+            lookUntil = 0;
+            opening = rear;
+            support = rearWall;
+            sealUntil = now + 12;
+        }
+        if (support == null || now >= sealUntil || sealed(player, rear)) {
+            support = null;
+            return null;
+        }
+        var block = player.find(Mining::filler);
+        if (block == null) {
+            return null;
+        }
+        // Clear the placement cell while looking back at the leak.
+        if (Math.abs(player.x() - rear.x() - 0.5) < 0.81 && Math.abs(player.z() - rear.z() - 0.5) < 0.81) {
+            var back = rear.aim(player).pitch(12).retreat();
+            if (block.slot() < 9 && block.slot() != player.selectedSlot()) {
+                back = back.select(block.slot());
+            }
+            return player.inLava() ? back : back.sneaking();
+        }
+        return place(player);
+    }
+
+    private boolean flowBehind(Observation player) {
+        int dx = rear.x() - shaftBase.x();
+        int dz = rear.z() - shaftBase.z();
+        for (var face : player.view().blocks()) {
+            if (face.block().equals("minecraft:lava") && face.y() >= rear.y() && face.y() <= rear.y() + 2
+                    && (face.x() == rear.x() && face.z() == rear.z()
+                    || face.x() == rear.x() + dx && face.z() == rear.z() + dz)) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     boolean reopens(Observation player, Controls action) {
         var hit = player.view().crosshair();
@@ -113,12 +214,13 @@ final class LavaSeal {
                 }
                 var aim = Pos.aim(player, (support.x() + opening.x() + 1) * 0.5,
                         (support.y() + opening.y() + 1) * 0.5, (support.z() + opening.z() + 1) * 0.5);
-                if (now < reuse || !Mining.aligned(player, aim)) {
+                var hit = player.view().crosshair();
+                boolean linedUp = support.matches(hit) && opening.equals(Pos.adjacent(hit))
+                        || opening.matches(hit) && Mining.liquid(hit.block());
+                if (now < reuse || !Mining.aligned(player, aim) && !(shaftBase != null && linedUp)) {
                     return aim.sneaking();
                 }
-                var hit = player.view().crosshair();
-                if (support.matches(hit) && opening.equals(Pos.adjacent(hit))
-                        || opening.matches(hit) && Mining.liquid(hit.block())) {
+                if (linedUp) {
                     reuse = now + 4;
                     return aim.interact().sneaking();
                 }
