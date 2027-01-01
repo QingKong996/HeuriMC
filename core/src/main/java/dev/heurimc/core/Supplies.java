@@ -1,6 +1,7 @@
 package dev.heurimc.core;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
@@ -16,8 +17,14 @@ final class Supplies {
     private final Workshop shop;
     private final Navigator navigator = new Navigator();
     private final Map<Pos, Integer> skip = new HashMap<>();
+    private final Map<Pos, Pos> failedFrom = new HashMap<>();
+    private final Set<Pos> openedChests = new HashSet<>();
     private Pos target;
     private int until;
+    private Pos anchorPos;
+    private double bestDist = Double.POSITIVE_INFINITY;
+    private int stallTicks;
+    private int noProgressTicks;
     private int opened = -100;
     private int nextEquip;
     private int collecting;
@@ -158,24 +165,33 @@ final class Supplies {
             return shop.craft(player, Crafting.Recipe.WHEAT);
         }
         if (target != null && (now >= until || target.distance(player) > 48)) {
-            skip.put(target, now + 240);
-            target = null;
+            abandonTarget(player, now);
         }
         if (target == null) {
             double best = 44;
             skip.values().removeIf(end -> end <= now);
+            failedFrom.keySet().retainAll(skip.keySet());
             for (var face : player.view().blocks()) {
                 boolean food = HAY.equals(face.block()) || face.block().equals("minecraft:melon");
                 if (!CHEST.equals(face.block()) && !(hungry && food)) {
                     continue;
                 }
                 Pos pos = Pos.of(face);
+                if (skip.containsKey(pos) && !canRetry(player, pos)) {
+                    continue;
+                }
                 double distance = Math.hypot(pos.distance(player), pos.y() - player.y());
-                if (distance < best && !skip.containsKey(pos)) {
+                if (distance < best) {
                     best = distance;
                     target = pos;
                     until = now + 165 + (int) (distance * 14);
                 }
+            }
+            if (target != null) {
+                anchorPos = Pos.feet(player);
+                bestDist = best;
+                stallTicks = 0;
+                noProgressTicks = 0;
             }
         }
         if (target == null) {
@@ -184,8 +200,13 @@ final class Supplies {
         var hit = player.view().crosshair();
         if (target.matches(hit)) {
             if (CHEST.equals(hit.block())) {
+                openedChests.add(target);
+                failedFrom.remove(target);
                 skip.put(target, now + 36000);
+                navigator.reset();
                 target = null;
+                anchorPos = null;
+                bestDist = Double.POSITIVE_INFINITY;
                 opened = now;
                 return player.still().interact();
             }
@@ -194,15 +215,69 @@ final class Supplies {
                 return Mining.breakBlock(player);
             }
         }
-        if (target.distance(player) > 3.4) {
-            return navigator.toward(player, target.x() + 0.5, target.z() + 0.5, 2.5);
+        double reach = Math.hypot(target.distance(player), target.y() + 0.5 - player.eyeY());
+        if (navigator.gap() != null || target.distance(player) > 3.4 || reach > 4.2) {
+            if (navigator.gap() == null && target.distance(player) <= 2.55 && reach > 4.2) {
+                abandonTarget(player, now);
+                return materials(player);
+            }
+            var move = navigator.toward(player, target.x() + 0.5, target.z() + 0.5, 2.5);
+            double dist3d = Math.hypot(target.distance(player), target.y() - player.y());
+            boolean active = move.attack() || move.use() || navigator.gap() != null;
+            if (anchorPos == null || anchorPos.distance(player) >= 0.45
+                    || Math.abs(anchorPos.y() - player.y()) >= 0.8 || active) {
+                anchorPos = Pos.feet(player);
+                stallTicks = 0;
+            } else {
+                stallTicks++;
+            }
+            if (dist3d + 0.35 < bestDist || active) {
+                bestDist = Math.min(bestDist, dist3d);
+                noProgressTicks = 0;
+            } else {
+                noProgressTicks++;
+            }
+            int stallLimit = Math.abs(target.y() - player.y()) >= 3 ? 24 : 95;
+            if (!active && (stallTicks >= stallLimit || noProgressTicks >= 110)) {
+                abandonTarget(player, now);
+                return materials(player);
+            }
+            return move;
         }
         var aim = target.aim(player);
         if (Mining.aligned(player, aim)) {
-            skip.put(target, now + 160);
-            target = null;
+            abandonTarget(player, now);
         }
         return aim;
+    }
+
+    private void abandonTarget(Observation player, int now) {
+        if (target != null) {
+            skip.put(target, now + 1200);
+            failedFrom.put(target, Pos.feet(player));
+            target = null;
+        }
+        navigator.reset();
+        anchorPos = null;
+        bestDist = Double.POSITIVE_INFINITY;
+        stallTicks = 0;
+        noProgressTicks = 0;
+    }
+
+    private boolean canRetry(Observation player, Pos pos) {
+        if (openedChests.contains(pos)) {
+            return false;
+        }
+        Pos from = failedFrom.get(pos);
+        if (from == null) {
+            return false;
+        }
+        if (from.distance(player) < 2.0 && Math.abs(player.y() - from.y()) < 2.0) {
+            return false;
+        }
+        double reach = Math.hypot(pos.distance(player), pos.y() + 0.5 - player.eyeY());
+        return reach <= 4.1
+                || Math.abs(pos.y() - player.y()) <= 2 && Math.abs(player.y() - from.y()) >= 2;
     }
 
     private Controls materials(Observation player) {
@@ -210,14 +285,17 @@ final class Supplies {
         if (player.inWater() || !player.onGround() || Backpack.occupied(player) >= 34) {
             return null;
         }
-        boolean fuel = player.count("minecraft:coal") < 5 && Mining.pick(player) != null
+        var pick = Mining.pick(player);
+        int uses = Mining.pickUses(player);
+        boolean fuel = player.count("minecraft:coal") < 5 && pick != null && uses > 6
                 && player.count("minecraft:diamond_pickaxe") == 0;
         var sword = ready >= 15 && wanted(player, "minecraft:string")
                 ? player.find(item -> item.endsWith("_sword")) : null;
         boolean gravel = ready >= 15 && player.count("minecraft:feather") > 0 && wanted(player, "minecraft:gravel");
         boolean extras = player.y() < 34 && player.equipped("minecraft:iron_chestplate")
                 && player.count("minecraft:obsidian") == 0 && player.count("minecraft:water_bucket") > 0;
-        boolean iron = extras && player.count("minecraft:raw_iron") + player.count("minecraft:iron_ingot") < 13;
+        boolean iron = extras && pick != null && !pick.item().equals("minecraft:wooden_pickaxe") && uses > 12
+                && player.count("minecraft:raw_iron") + player.count("minecraft:iron_ingot") < 13;
         boolean gold = extras && !occupied(player, 36)
                 && player.count("minecraft:raw_gold") + player.count("minecraft:gold_ingot") < 4
                 && player.inventory().stream().anyMatch(s -> s.durability() > 9
