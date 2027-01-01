@@ -38,6 +38,7 @@ final class Nether {
     private Pos retreat;
     private int dislodged;
     private int lastGround;
+    private double groundX, groundZ;
     private float health = 20;
 
     Nether(Combat combat, Workshop shop) {
@@ -65,6 +66,8 @@ final class Nether {
         if (player.onGround() && !player.inLava()) {
             var feet = Pos.feet(player);
             lastGround = player.tick();
+            groundX = player.x();
+            groundZ = player.z();
             if (fortress.firm(player, feet) || feet.distance(player) < 0.195) {
                 footing = feet;
                 overhang = 0;
@@ -76,7 +79,9 @@ final class Nether {
                 }
             }
         }
-        if (health > player.health() && player.tick() - lastGround < 5 && !player.inLava()) {
+        boolean pushed = player.tick() - lastGround == 1 && !player.onGround()
+                && Math.hypot(player.x() - groundX, player.z() - groundZ) > 0.28;
+        if ((health > player.health() || pushed) && player.tick() - lastGround < 5 && !player.inLava()) {
             dislodged = player.tick() + 28;
         }
         health = player.health();
@@ -116,8 +121,8 @@ final class Nether {
 
     Controls guard(Observation player, Controls action) {
         if (footing != null && !player.inLava() && !player.onGround() && player.tick() < dislodged
-                && player.y() >= footing.y() - 0.5 && footing.distance(player) > 0.4) {
-            return footing.aim(player).run();
+                && player.y() >= footing.y() - 0.5 && footing.distance(player) > 0.22) {
+            return footing.aim(player).pitch(42).run();
         }
         if (!player.onGround() || player.inLava() || action.sneak() || action.jump()) {
             return action;
