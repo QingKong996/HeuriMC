@@ -34,7 +34,7 @@ final class PortalBuilder {
                     return false;
                 }
             }
-            return true;
+            return ground.contains(at(0, 0, 1));
         }
 
         Controls aim(Observation player, Part part) {
@@ -86,6 +86,14 @@ final class PortalBuilder {
         if (player.tick() < leaveUntil) {
             var stand = site.stand();
             return stand.aim(player).move(stand.distance(player) > 0.45, false);
+        }
+        if (placedObsidian && player.y() < site.stand().y() - 0.5) {
+            double depth = (player.x() - site.stand().x() - 0.5) * site.dx()
+                    + (player.z() - site.stand().z() - 0.5) * site.dz();
+            if (depth >= 1.35) {
+                return site.stand().aim(player).move(true, Explore.jump(player));
+            }
+            return scaffold.climb(player);
         }
         if (player.tick() < enterUntil) {
             return enter(player);
@@ -396,7 +404,7 @@ final class PortalBuilder {
         if (distance <= 0.28 && player.y() >= opening.y() - 0.05) {
             return player.still();
         }
-        boolean jump = player.onGround() && player.y() < opening.y() - 0.1 && distance < 2.5;
+        boolean jump = player.onGround() && player.y() < opening.y() - 0.1 && distance < 1.65;
         return opening.aim(player).move(distance > 0.18, jump);
     }
 }
