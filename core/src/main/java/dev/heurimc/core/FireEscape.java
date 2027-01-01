@@ -1,14 +1,10 @@
 package dev.heurimc.core;
 
 final class FireEscape {
-    private Pos bank;
+    private final LavaEscape lava = new LavaEscape();
     private Pos safe;
     private Pos previous;
     private String dimension;
-    private float escapeYaw;
-    private int steerUntil;
-    private int stuckTicks;
-    private int until;
     private int used = -10;
     private Pos fireGoal;
     private Pos flame;
@@ -18,9 +14,9 @@ final class FireEscape {
     Controls step(Observation player) {
         if (!player.dimension().equals(dimension)) {
             dimension = player.dimension();
-            safe = previous = bank = null;
+            safe = previous = null;
             flame = null;
-            steerUntil = 0;
+            lava.reset();
         }
         if (!player.inLava() && player.onGround() && player.dimension().equals("minecraft:the_nether")) {
             var clear = extinguish(player);
@@ -28,9 +24,8 @@ final class FireEscape {
                 return clear;
             }
         }
-        if (!player.inLava() && !player.burning()) {
-            bank = null;
-            stuckTicks = 0;
+        if (!player.inLava() && !player.burning() && !lava.active(player)) {
+            lava.clearIdle(player);
             fireGoal = null;
             fireGoalUntil = 0;
             if (player.onGround() && !player.inWater() && (safe == null || safe.distance(player) > 2.1)) {
@@ -47,7 +42,8 @@ final class FireEscape {
             }
         }
         var bucket = player.find("minecraft:water_bucket"::equals);
-        if (bucket != null && player.dimension().equals("minecraft:overworld")) {
+        boolean overworldWater = bucket != null && player.dimension().equals("minecraft:overworld");
+        if (overworldWater) {
             if (bucket.slot() != player.selectedSlot()) {
                 return Crafting.equip(player, bucket.slot()).move(false, player.inLava());
             }
@@ -62,6 +58,18 @@ final class FireEscape {
             }
             if (player.onGround() && !player.inLava()) {
                 return Controls.look(player.yaw(), 90);
+            }
+            if (player.inLava()) {
+                var wallAim = waterPourTarget(player);
+                if (wallAim != null) {
+                    return wallAim.move(false, true);
+                }
+            }
+        }
+        if (lava.active(player)) {
+            var escape = lava.step(player, safe, previous, !overworldWater);
+            if (escape != null) {
+                return escape;
             }
         }
         if (!player.inLava()) {
@@ -134,48 +142,32 @@ final class FireEscape {
             }
             return null;
         }
-        if (bank == null || player.tick() >= until || bank.distance(player) < 0.35) {
-            double best = 7;
-            bank = null;
-            for (var face : player.view().blocks()) {
-                if (!face.face().equals("up") || Mining.liquid(face.block()) || face.block().endsWith("fire")
-                        || face.block().equals("minecraft:magma_block") || face.y() > player.y() + 1.2
-                        || face.y() < player.y() - 1.6) {
-                    continue;
+        return null;
+    }
+
+    private static Controls waterPourTarget(Observation player) {
+        double bestScore = Double.POSITIVE_INFINITY;
+        Controls bestAim = null;
+        int footY = (int) Math.floor(player.y());
+        for (var face : player.view().blocks()) {
+            if (Mining.liquid(face.block()) || fire(face.block())) {
+                continue;
+            }
+            Pos adj = Pos.adjacent(face);
+            double d = adj.distance(player);
+            if (d < 1.6 && Math.abs(adj.y() - player.y()) < 1.3) {
+                Pos w = Pos.of(face);
+                boolean side = !face.face().equals("up") && !face.face().equals("down");
+                double aimY = side && w.y() == footY && player.eyeY() > w.y() + 0.9
+                        ? w.y() + 0.94 : (w.y() + adj.y() + 1) * 0.5;
+                double score = d + (w.y() > footY ? 0.0 : 0.4);
+                if (score < bestScore) {
+                    bestScore = score;
+                    bestAim = Pos.aim(player, (w.x() + adj.x() + 1) * 0.5, aimY, (w.z() + adj.z() + 1) * 0.5);
                 }
-                Pos pos = Pos.of(face);
-                if (pos.distance(player) < best) {
-                    bank = pos;
-                    best = pos.distance(player);
-                    until = player.tick() + 28;
-                }
             }
         }
-        if (bank != null) {
-            if (player.horizontalCollision() && ++stuckTicks > 6) {
-                bank = null;
-                stuckTicks = 0;
-            } else {
-                return bank.aim(player).move(true, true);
-            }
-        }
-        if (player.horizontalCollision()) {
-            stuckTicks++;
-        } else {
-            stuckTicks = 0;
-        }
-        if (player.tick() >= steerUntil || stuckTicks >= 4) {
-            Pos toward = safe != null && safe.distance(player) > 1.25 ? safe : previous;
-            if (stuckTicks < 4 && toward != null && toward.distance(player) > 0.55 && toward.distance(player) < 10) {
-                escapeYaw = toward.aim(player).yaw();
-                previous = safe = null;
-            } else {
-                escapeYaw = (escapeYaw + 90) % 360;
-            }
-            stuckTicks = 0;
-            steerUntil = player.tick() + 18;
-        }
-        return Controls.look(escapeYaw, 22).move(true, true);
+        return bestAim;
     }
 
     private Controls extinguish(Observation player) {
