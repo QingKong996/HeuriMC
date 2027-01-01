@@ -453,6 +453,16 @@ final class Combat {
             if (incoming == null && threat == null && spider == null) {
                 incoming = checkOverhead(player);
             }
+            if (incoming == null && cave && !deferScan && drawingAt == null && !nearbyCreeper && melee == null
+                    && player.tick() - lastHit > 45 && archers.ledgeReload(player) && !immediateDanger(player)
+                    && player.view().entities().stream().noneMatch(entity -> HOSTILES.contains(entity.type())
+                    && !entity.type().equals("minecraft:skeleton") && entity.distance(player) < 8)) {
+                var meal = archers.reloadMeal(player);
+                if (meal != null) {
+                    return meal;
+                }
+                incoming = archers.backFromLedge(player);
+            }
         }
         if (incoming != null) {
             drawingAt = null;
@@ -462,6 +472,10 @@ final class Combat {
             }
             guarding = player.tick();
             var guard = splitGuard(player, incoming, melee);
+            if (guardArchers && player.inWater() && melee == null && !nearbyCreeper
+                    && archers.skeletonShot(player) != null) {
+                return guard.move(false, true).interact();
+            }
             return nether ? cover.shield(player, guard) : guard.interact().sneaking();
         }
         // At sword range the first shot can hit the shield between observations.
@@ -1318,7 +1332,10 @@ final class Combat {
             }
             deflectUntil = now + VOLLEY_GUARD;
         }
-        if ((now < deflectUntil || expectVolley(player)) && player.equipped("minecraft:shield")) {
+        // Stay on an incoming ghast fireball through its last few ticks, even if a blaze is due to fire.
+        boolean intercept = now < guardUntil && projectile != null && now - ballSeen <= 4 && ballRange < 9
+                && (incoming == null || incoming.distance(player) > 6);
+        if (!intercept && (now < deflectUntil || expectVolley(player)) && player.equipped("minecraft:shield")) {
             drawUntil = 0;
             var guard = volleyGuard(player, threat);
             var equip = arm(player);

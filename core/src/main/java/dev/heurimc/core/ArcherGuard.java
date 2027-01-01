@@ -15,6 +15,13 @@ final class ArcherGuard {
     private SeenEntity skeleton;
     private int skeletonSeen = -100;
     private Pos skeletonBlock;
+    private int surfaceAt = -100;
+    private boolean ledge;
+    private int mealAt = -100;
+    private int lastBite = -100;
+    private String mealItem;
+    private int checkFloor;
+    private Pos footing;
     private int braceUntil;
     private int closeShotUntil = -100;
     private SeenEntity pillager;
@@ -37,6 +44,9 @@ final class ArcherGuard {
 
     boolean observe(Observation player, int struckAt, boolean guarded) {
         int now = player.tick();
+        if (player.inWater() && player.air() >= 290 && player.dimension().equals("minecraft:overworld")) {
+            surfaceAt = now;
+        }
         int shooters = 0;
         double nearest = 18;
         for (var entity : player.view().entities()) {
@@ -85,9 +95,18 @@ final class ArcherGuard {
             if (stack.slot() == 40 && stack.item().equals("minecraft:shield")) {
                 shieldHit = now == observed + 1 && durability > stack.durability();
                 if (shieldHit && recent(player)) {
+                    boolean repeated = skeletonBlock != null && now - blocked >= 40 && now - blocked <= 75
+                            && skeletonBlock.distance(player) < 1.2 && skeletonBlock.y() == Pos.feet(player).y();
                     blocked = now;
                     skeletonBlock = guarded && now - skeletonSeen <= 8 && now >= crowdedUntil && now - pillagerSeen > 16
                             ? Pos.feet(player) : null;
+                    ledge = skeletonBlock != null && player.dimension().equals("minecraft:overworld")
+                            && player.y() < 55 && player.onGround() && !player.inWater()
+                            && skeleton.hitY() < player.y() - 1 && skeleton.distance(player) > 3
+                            && (repeated || position != null && position.y() == skeletonBlock.y()
+                            && position.distance(player) < 1.2 && now - Math.max(firstSeen, stationarySince) >= 50);
+                    footing = null;
+                    checkFloor = 0;
                 }
                 durability = stack.durability();
                 break;
@@ -116,11 +135,22 @@ final class ArcherGuard {
             if (travel < 0.6) {
                 return null;
             }
-            if (travel <= 3 && old.distance(player) - range > travel * 0.7) {
+            if (travel <= 3 && old.distance(player) - range > travel * 0.7
+                    && !(ledge && player.tick() - blocked < 43 && stillVisible(player, old))) {
                 source = old;
             }
         }
         return source;
+    }
+
+    private static boolean stillVisible(Observation player, SeenEntity old) {
+        for (var arrow : player.view().entities()) {
+            if (arrow.type().equals("minecraft:arrow") && Math.abs(old.hitY() - arrow.hitY()) < 0.25
+                    && Math.hypot(old.hitX() - arrow.hitX(), old.hitZ() - arrow.hitZ()) < 0.25) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean newCloseShot(Observation player, SeenEntity arrow) {
@@ -193,13 +223,116 @@ final class ArcherGuard {
         return Controls.look(yaw, blast.pitch());
     }
 
+    boolean ledgeReload(Observation player) {
+        int now = player.tick();
+        boolean finishing = mealAt >= blocked && now == lastBite + 1 && now - mealAt <= 32;
+        return ledge && now - blocked >= 3 && now - blocked < 48 && now >= crowdedUntil
+                && now >= closeShotUntil && now - pillagerSeen > 16 && (finishing || now - skeletonSeen <= 8)
+                && player.onGround() && !player.inWater() && !player.inLava() && !player.burning()
+                && skeletonBlock.y() == Pos.feet(player).y() && skeletonBlock.distance(player) < 1.3
+                && skeleton.hitY() < player.y() - 1 && skeleton.distance(player) > 3
+                && !skeleton.equals(player.view().targeted());
+    }
+
+    Controls reloadMeal(Observation player) {
+        int now = player.tick();
+        if (player.health() > 8 || player.food() >= 18 || now - blocked > 42
+                || !player.menu().kind().equals("inventory") || player.menu().cursor() != null) {
+            return null;
+        }
+        // A slot switch and a full meal must fit before the shield needs to come back up.
+        if (mealAt < blocked) {
+            if (now - blocked > 9 || skeletonSeen != now) {
+                return null;
+            }
+            var food = player.find(item -> Food.edible(item) && !Food.raw(item) && !item.equals("minecraft:golden_apple"));
+            if (food == null) {
+                return null;
+            }
+            mealAt = now;
+            mealItem = food.item();
+            if (food.slot() != player.selectedSlot()) {
+                mealAt++;
+                lastBite = now;
+                return Crafting.equip(player, food.slot()).sneaking();
+            }
+        } else if (now != lastBite + 1 || now - mealAt >= 32 || player.inventory().stream().noneMatch(stack ->
+                stack.slot() == player.selectedSlot() && stack.item().equals(mealItem))) {
+            return null;
+        }
+        lastBite = now;
+        return skeleton.aim(player).interact().sneaking();
+    }
+
+    Controls backFromLedge(Observation player) {
+        int now = player.tick();
+        var aim = skeleton.aim(player);
+        // Switching off food can consume the entire input tick before the downward look.
+        if (now == lastBite + 1) {
+            return aim;
+        }
+        if (checkFloor == 0) {
+            checkFloor = now;
+            return aim.pitch(78);
+        }
+        if (now - checkFloor > 24 || player.horizontalCollision()) {
+            return null;
+        }
+        if (now == checkFloor + 1) {
+            for (var face : player.view().blocks()) {
+                if (face.y() != skeletonBlock.y() - 1 || !face.face().equals("up")
+                        || !Navigator.dryGround(face.block()) || Mining.falling(face.block())) {
+                    continue;
+                }
+                var tile = Pos.of(face);
+                if (tile.distance(player) >= 0.2 && tile.distance(player) <= 0.81
+                        && Math.abs(Math.IEEEremainder(tile.aim(player).yaw() + 180 - aim.yaw(), 360)) <= 45) {
+                    footing = tile;
+                    break;
+                }
+            }
+        }
+        if (footing == null || footing.distance(player) > 0.81) {
+            return null;
+        }
+        if (footing.distance(player) < 0.2) {
+            // Let navigation use the new footing instead of walking straight back to the lip.
+            passed = skeleton;
+            passUntil = Math.min(now + 20, blocked + 48);
+            footing = null;
+            return aim;
+        }
+        for (var face : player.view().blocks()) {
+            if (face.x() == footing.x() && face.z() == footing.z()
+                    && (face.y() == footing.y() + 1 || face.y() == footing.y() + 2)) {
+                return null;
+            }
+        }
+        float toward = footing.aim(player).yaw();
+        if (Math.abs(Math.IEEEremainder(toward + 180 - aim.yaw(), 360)) > 45 || Explore.unsafe(player, toward)) {
+            return null;
+        }
+        return Controls.look(toward + 180, aim.pitch()).retreat();
+    }
+
     // A shooter below a ledge can fire again during the stalled-target bypass.
     Controls skeletonShot(Observation player) {
-        int elapsed = player.tick() - blocked;
-        if (skeletonBlock == null || elapsed < 48 || elapsed > 66 || player.health() > 8 || player.tick() < crowdedUntil
+        int now = player.tick();
+        int elapsed = now - blocked;
+        if (skeletonBlock == null || player.health() > 8 || now < crowdedUntil || player.inLava()
                 || !player.dimension().equals("minecraft:overworld") || !player.equipped("minecraft:shield")
-                || !player.onGround() || player.inWater() || player.inLava() || skeletonBlock.distance(player) > 2.5
+                || skeletonBlock.distance(player) > 2.5
                 || Math.abs(skeletonBlock.y() - player.y()) > 1.5 || skeleton.distance(player) > 10) {
+            return null;
+        }
+        // A missed arrow leaves no durability signal. Cover one more reload only after a renewed sighting.
+        boolean second = ledge && skeletonSeen >= blocked + 48 && elapsed >= 108 && elapsed <= 126
+                && skeletonBlock.distance(player) < 1.3 && skeleton.distance(player) > 3;
+        if (!second && (elapsed < 48 || elapsed > 66)) {
+            return null;
+        }
+        if ((!player.onGround() || player.inWater())
+                && (second || now - surfaceAt > 12 || player.air() < 290 || now - skeletonSeen > 40)) {
             return null;
         }
         return skeleton.aim(player);
