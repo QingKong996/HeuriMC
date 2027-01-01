@@ -14,6 +14,8 @@ final class CaveExit {
     private Pos stepBase;
     private int stepStart;
     private int digTicks;
+    private int stageDigTicks;
+    private String stageBlock;
     private int climbed;
     private int startY;
     private int lastTick = -100;
@@ -143,11 +145,7 @@ final class CaveExit {
                 return aim;
             }
             if (headroom.matches(cross) && breakable(cross.block())) {
-                if (++digTicks > breakLimit(cross.block())) {
-                    rotateDir(stepBase, now);
-                    return player.still();
-                }
-                return player.still().mine();
+                return dig(player, cross.block());
             }
             if (headroom.matches(cross) && !breakable(cross.block())) {
                 rotateDir(stepBase, now);
@@ -159,7 +157,7 @@ final class CaveExit {
                 pillarTicks = 0;
                 return player.still();
             }
-            digTicks = 0;
+            resetDig();
             stage = 1;
         }
         if (stage == 1) {
@@ -173,13 +171,9 @@ final class CaveExit {
             }
             if (lower.matches(cross)) {
                 openSkyHere = false;
-                if (!breakable(cross.block()) || ++digTicks > breakLimit(cross.block())) {
-                    rotateDir(stepBase, now);
-                    return player.still();
-                }
-                return player.still().mine();
+                return dig(player, cross.block());
             }
-            digTicks = 0;
+            resetDig();
             stage = 2;
         }
         if (stage == 2) {
@@ -193,17 +187,14 @@ final class CaveExit {
             }
             if (upper.matches(cross)) {
                 openSkyHere = false;
-                if (!breakable(cross.block()) || ++digTicks > breakLimit(cross.block())) {
-                    rotateDir(stepBase, now);
-                    return player.still();
-                }
-                return player.still().mine();
+                return dig(player, cross.block());
             }
             if (lower.matches(cross) && breakable(cross.block())) {
+                resetDig();
                 stage = 1;
                 return player.still().mine();
             }
-            digTicks = 0;
+            resetDig();
             stage = 3;
             stepStart = now;
         }
@@ -240,11 +231,30 @@ final class CaveExit {
         return Controls.look(yaw, 38).move(true, false).sneaking();
     }
 
+    private Controls dig(Observation player, String block) {
+        if (!block.equals(stageBlock)) {
+            resetDig();
+            stageBlock = block;
+        }
+        int limit = breakLimit(block);
+        if (!breakable(block) || ++digTicks > limit || ++stageDigTicks > limit * 2) {
+            rotateDir(stepBase, player.tick());
+            return player.still();
+        }
+        return player.still().mine();
+    }
+
+    private void resetDig() {
+        digTicks = 0;
+        stageDigTicks = 0;
+        stageBlock = null;
+    }
+
     private void beginStep(Pos feet, int now) {
         stepBase = feet;
         stepStart = now;
         stage = 0;
-        digTicks = 0;
+        resetDig();
     }
 
     private void rotateDir(Pos feet, int now) {
@@ -258,7 +268,7 @@ final class CaveExit {
         checkingRoof = false;
         pillarMode = false;
         stepBase = null;
-        digTicks = 0;
+        resetDig();
         checkAfter = nextCheck;
         confinedTicks = 0;
     }

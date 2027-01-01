@@ -102,8 +102,10 @@ public final class SurvivalPolicy implements Policy {
                 return meal.pitch(player.pitch()).sneaking();
             }
         }
-        // A bare-handed table break takes longer than the interval between rear checks.
-        boolean finishBreak = breaking != null && breaking.matches(obstruction) && breakTicks < 88;
+        // Unarmed stone and deepslate breaks need about 150 and 300 uninterrupted ticks.
+        boolean finishBreak = breaking != null && breaking.matches(obstruction)
+                && (breakTicks < 88 || overworld && breakTicks < 360 && player.onGround()
+                && !player.inWater() && !player.burning() && Mining.pick(player) == null);
         var defense = combat.defend(player, finishBreak || overworld && obsidian.digging(player));
         if (defense != null) {
             return defense;
