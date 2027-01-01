@@ -14,6 +14,9 @@ final class Pillar {
     private int surfaceUntil;
     private int survey;
     private int settleUntil;
+    private final LavaSeal roof = new LavaSeal();
+    private int sidesteps;
+    private int bypassUntil;
 
     Controls surface(Observation player) {
         if (player.y() < 62) {
@@ -51,7 +54,11 @@ final class Pillar {
             base = null;
             detour = null;
             checked = null;
+            sidesteps = 0;
             return Controls.look(player.yaw(), -82).move(false, true);
+        }
+        if (sidesteps > 0) {
+            return bypass(player);
         }
         Pos feet = Pos.feet(player);
         if (player.onGround() && (started == 0 || feet.y() != height)) {
@@ -87,6 +94,9 @@ final class Pillar {
     }
 
     Controls rise(Observation player, Stack stack) {
+        if (sidesteps > 0) {
+            return bypass(player);
+        }
         if (base == null || base.distance(player) > 0.85 || player.y() < base.y() - 0.1) {
             base = Pos.feet(player);
         }
@@ -156,6 +166,19 @@ final class Pillar {
         if (!Mining.aligned(player, up)) {
             return up;
         }
+        if (player.dimension().equals("minecraft:overworld") && roof.capShaft(player, base)) {
+            for (var face : player.view().blocks()) {
+                if (face.block().equals("minecraft:lava") && face.y() <= base.y() + 3
+                        && Math.abs(face.x() - base.x()) + Math.abs(face.z() - base.z()) == 1) {
+                    heading = Math.round(Pos.of(face).aim(player).yaw() / 90) * 90 + 180;
+                    break;
+                }
+            }
+            sidesteps = 6;
+            bypassUntil = player.tick() + 750;
+            base = checked = null;
+            return bypass(player);
+        }
         var hit = player.view().crosshair();
         boolean overhead = hit != null && hit.x() == base.x() && hit.z() == base.z()
                 && hit.y() > base.y() && hit.y() <= base.y() + 3;
@@ -170,5 +193,39 @@ final class Pillar {
             return Mining.breakBlock(player);
         }
         return null;
+    }
+
+    private Controls bypass(Observation player) {
+        var cap = roof.step(player);
+        if (cap != null) {
+            if (detour != null) {
+                detour = null;
+                heading = (heading + 90) % 360;
+            }
+            return cap;
+        }
+        if (player.tick() >= bypassUntil || player.inWater()) {
+            sidesteps = 0;
+            detour = null;
+        } else if (player.onGround() && detour == null) {
+            double angle = Math.toRadians(heading);
+            detour = new Passage();
+            detour.start(player, player.x() - Math.sin(angle) * 3, player.z() + Math.cos(angle) * 3);
+        }
+        if (detour != null) {
+            var action = detour.advance(player);
+            if (action != null) {
+                roof.watch(player, action);
+                return action;
+            }
+            if (detour.crossed(player)) {
+                sidesteps--;
+            } else {
+                heading = (heading + 90) % 360;
+            }
+            detour = null;
+        }
+        started = player.tick();
+        return player.still().sneaking();
     }
 }

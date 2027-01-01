@@ -19,6 +19,31 @@ final class LavaSeal {
         }
     }
 
+    boolean capShaft(Observation player, Pos feet) {
+        for (var face : player.view().blocks()) {
+            int dy = face.y() - feet.y();
+            int side = Math.abs(face.x() - feet.x()) + Math.abs(face.z() - feet.z());
+            if (!face.block().equals("minecraft:lava") || dy < 2 || dy + side > 4 || side > 1) {
+                continue;
+            }
+            for (int y = 2; y <= Math.min(3, dy); ++y) {
+                Pos gap = feet.offset(0, y, 0);
+                if (sealed(player, gap)) {
+                    return true;
+                }
+                Pos wall = anchor(player, gap);
+                if (wall != null) {
+                    opening = gap;
+                    support = wall;
+                    sealUntil = player.tick() + 14;
+                    break;
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+
     Controls step(Observation player) {
         int now = player.tick();
         if (opening != null && support == null && now < watchUntil && exposed(player)) {
@@ -43,6 +68,22 @@ final class LavaSeal {
                 }
             }
         }
+        var seal = place(player);
+        if (seal != null) {
+            return seal;
+        }
+        if (threat != null && now < avoidUntil) {
+            var away = Controls.look(threat.aim(player).yaw() + 180, 35);
+            if (!Explore.unsafe(player, away.yaw())) {
+                return away.move(true, false).sneaking();
+            }
+            threat = null;
+        }
+        return null;
+    }
+
+    private Controls place(Observation player) {
+        int now = player.tick();
         if (support != null) {
             var block = player.find(Mining::filler);
             if (block != null && now < sealUntil && !sealed(player, opening)) {
@@ -63,13 +104,6 @@ final class LavaSeal {
             }
             support = null;
             opening = null;
-        }
-        if (threat != null && now < avoidUntil) {
-            var away = Controls.look(threat.aim(player).yaw() + 180, 35);
-            if (!Explore.unsafe(player, away.yaw())) {
-                return away.move(true, false).sneaking();
-            }
-            threat = null;
         }
         return null;
     }
