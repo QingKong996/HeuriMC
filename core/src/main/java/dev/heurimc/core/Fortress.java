@@ -104,6 +104,10 @@ final class Fortress {
     private Pos bank;
     private int bankUntil;
     private Pos lastDeck;
+    private Pos lastStep;
+    private Pos previousStep;
+    private int reversals;
+    private int detourUntil;
 
     Fortress(Combat combat) {
         this.combat = combat;
@@ -646,6 +650,16 @@ final class Fortress {
         int now = player.tick();
         if (target == null) {
             advanceSearch(here, now);
+            if (!here.equals(lastStep)) {
+                reversals = here.equals(previousStep) ? reversals + 1 : 0;
+                previousStep = lastStep;
+                lastStep = here;
+                if (reversals >= 3) {
+                    detourUntil = now + 120;
+                    bank = null;
+                    reversals = 0;
+                }
+            }
         }
         int bestScore = Integer.MIN_VALUE;
         int direction = heading;
@@ -665,7 +679,11 @@ final class Fortress {
             }
             Pos ground = landing(player, column);
             Pos candidate = ground != null ? ground : column;
-            if (blockedSteps.getOrDefault(candidate, 0) > now) {
+            // After repeated reversals, reconsider a freshly seen way out along the same level.
+            boolean detour = target == null && now < detourUntil && ground != null
+                    && ground.y() == here.y() && firm(player, ground) && !ground.equals(previousStep);
+            int blockedUntil = blockedSteps.getOrDefault(candidate, 0);
+            if (blockedUntil > now && (!detour || blockedUntil - now > 1650)) {
                 continue;
             }
             int score = column.equals(corner) ? 150 : i == heading ? 6 : 0;
@@ -691,7 +709,9 @@ final class Fortress {
                 score += pickUses <= PICK_RESERVE && i == primaryDir ? 16 : -10;
             }
             int until = recent.getOrDefault(candidate, 0);
-            if (until > now) {
+            if (detour) {
+                score += 60;
+            } else if (until > now) {
                 score -= 36 + (until - now) / 40;
             }
             if (score > bestScore) {

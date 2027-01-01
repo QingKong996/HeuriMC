@@ -171,6 +171,23 @@ final class LavaSeal {
             watchUntil = 0;
             recheck = now + 18;
         }
+        if (support == null && now < recheck && now >= spillAfter && player.onGround() && !player.inLava()
+                && player.dimension().equals("minecraft:the_nether")) {
+            // A stream may advance to a sealable face while we are looking back from a retreat.
+            var leak = nearbyLava(player);
+            if (leak != null && leak.y() == Pos.feet(player).y() && leak.distance(player) < 1.3
+                    && (Math.abs(player.x() - leak.x() - 0.5) >= 0.81
+                    || Math.abs(player.z() - leak.z() - 0.5) >= 0.81) && player.find(Mining::filler) != null) {
+                var base = anchor(player, leak);
+                if (base != null) {
+                    opening = leak;
+                    support = base;
+                    watchUntil = avoidUntil = 0;
+                    sealUntil = now + 12;
+                    spillAfter = now + 45;
+                }
+            }
+        }
     }
 
     Controls closeBreach(Observation player) {
@@ -219,10 +236,10 @@ final class LavaSeal {
         if (support != null) {
             var block = player.find(Mining::filler);
             boolean closed = sealed(player, opening);
-            if (closed && now < reuse && player.burning() && player.dimension().equals("minecraft:the_nether")) {
+            if (closed && now < reuse && player.dimension().equals("minecraft:the_nether")) {
                 protect(opening, now);
                 // A plug can redirect a second stream into the dry tile we are about to enter.
-                if (now >= spillAfter) {
+                if (player.burning() && now >= spillAfter) {
                     recheck = now;
                     spillAfter = now + 45;
                 }

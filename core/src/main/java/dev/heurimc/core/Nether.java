@@ -192,11 +192,32 @@ final class Nether {
             }
             return footing.aim(player).pitch(48).run();
         }
-        if (!player.onGround() || player.inLava() || action.sneak() && !action.jump()) {
+        if (!player.onGround() || player.inLava()) {
             return action;
         }
         var here = Pos.feet(player);
         double angle = Math.toRadians(action.yaw());
+        if (!action.jump() && (action.forward() || action.backward())) {
+            // Sneaking stops at a ledge, but cannot stop a step into a spreading stream.
+            double stride = (action.sneak() ? 0.13 : 0.32) * (action.forward() ? 1 : -1);
+            double dx = -stride * Math.sin(angle);
+            double dz = stride * Math.cos(angle);
+            for (var face : player.view().blocks()) {
+                if (face.y() != here.y() || !face.block().equals("minecraft:lava")) {
+                    continue;
+                }
+                double x = face.x() + 0.5 - player.x();
+                double z = face.z() + 0.5 - player.z();
+                if (Math.abs(x - dx) < 0.805 && Math.abs(z - dz) < 0.805
+                        && (Math.abs(x) >= 0.805 || Math.abs(z) >= 0.805)) {
+                    fortress.backtrack(player, here);
+                    return action.move(false, false).sneaking();
+                }
+            }
+        }
+        if (action.sneak() && !action.jump()) {
+            return action;
+        }
         if (action.jump()) {
             if (action.forward() || action.backward()) {
                 double stride = action.forward() ? 1 : -1;
@@ -270,6 +291,12 @@ final class Nether {
         }
         var anchor = Pos.aim(player, footing.x() + 0.5, player.y() - 1, footing.z() + 0.5);
         if (support == null) {
+            // A raised shield slows steering. First arrest an outward shove past the last foothold.
+            double outward = (player.x() - footing.x() - 0.5) * driftX
+                    + (player.z() - footing.z() - 0.5) * driftZ;
+            if (outward > 0.07 && player.y() >= footing.y() - 0.1 && player.tick() - lastGround <= 10) {
+                return anchor.pitch(56).run();
+            }
             if (action.use() && player.equipped("minecraft:shield")
                     && Math.abs(Math.IEEEremainder(action.yaw() - anchor.yaw(), 360)) < 55
                     && player.inventory().stream().anyMatch(held -> held.slot() == player.selectedSlot()
