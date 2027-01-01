@@ -165,9 +165,11 @@ final class WaterEscape {
         if (blocked < 12 && player.tick() >= until) {
             return null;
         }
-        var platform = pocket.buildPlatform(player);
-        if (platform != null) {
-            return platform;
+        if (digging == null) {
+            var platform = pocket.buildPlatform(player);
+            if (platform != null) {
+                return platform;
+            }
         }
         if (player.tick() >= until) {
             heading = until == 0 ? (float) (Math.rint(player.yaw() / 90) * 90) : nextHeading();
@@ -207,7 +209,7 @@ final class WaterEscape {
         var upper = ledge.offset(0, 1, 0);
         boolean afloat = player.air() < 296
                 || !player.onGround() && (digging != null
-                ? digging.y() + 0.5 - player.eyeY() > 3.2
+                ? player.y() < ledge.y() - 1.12 || digging.y() + 0.5 - player.eyeY() > 3.2
                 : player.y() < ledge.y() - 0.95);
         if (digging != null) {
             if (pocket.nearLava(player, digging)) {
@@ -223,7 +225,15 @@ final class WaterEscape {
                     heading = (heading + 90) % 360;
                     return Controls.look(heading, 0).move(true, !player.onGround());
                 }
-                return Mining.breakBlock(player).move(false, afloat);
+                var action = Mining.breakBlock(player);
+                if (action.attack() && !player.onGround()) {
+                    var outside = Pos.adjacent(hit);
+                    double y = Math.clamp(player.eyeY(), digging.y() + 0.24, digging.y() + 0.76);
+                    var face = Pos.aim(player, (digging.x() + outside.x() + 1) * 0.5, y,
+                            (digging.z() + outside.z() + 1) * 0.5);
+                    return face.mine().move(false, afloat);
+                }
+                return action.move(false, afloat);
             }
             var aim = digging.aim(player);
             if (!Mining.aligned(player, aim)) {
