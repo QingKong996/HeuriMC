@@ -24,19 +24,43 @@ final class NetherReturn {
     private int retraced;
     private int buildBy;
     private int buildAfter;
+    private Pos withdrawFrom;
+    private int withdrawUntil;
 
     Pos gate() {
         return gate;
     }
 
+    void withdraw(Observation player) {
+        if (trail.size() > 3 && withdrawFrom == null) {
+            withdrawFrom = Pos.feet(player);
+            withdrawUntil = player.tick() + 950;
+            clearRoute();
+        }
+    }
+
+    private void clearRoute() {
+        goal = null;
+        crossing = null;
+        pillar = null;
+        shaft = null;
+        retraced = failures = 0;
+        navigator.reset();
+    }
+
+    boolean withdrawing() {
+        return withdrawFrom != null;
+    }
+
     void observe(Observation player, Fortress fortress, boolean returning) {
         visible = false;
+        if (withdrawing() && (returning || player.inLava() || trail.size() < 2 || player.tick() >= withdrawUntil
+                || player.onGround() && (withdrawFrom.distance(player) >= 23 || gate != null && gate.distance(player) < 7))) {
+            withdrawFrom = null;
+            clearRoute();
+        }
         if (player.inLava() && returning) {
-            goal = null;
-            crossing = null;
-            pillar = null;
-            shaft = null;
-            navigator.reset();
+            clearRoute();
         }
         for (var face : player.view().blocks()) {
             if (!face.block().equals("minecraft:nether_portal")) {
@@ -61,7 +85,7 @@ final class NetherReturn {
                 gate = seen;
             }
         }
-        if (returning || !player.onGround() || player.inLava() || player.inWater() || player.burning()) {
+        if (returning || withdrawing() || !player.onGround() || player.inLava() || player.inWater() || player.burning()) {
             return;
         }
         var here = Pos.feet(player);
@@ -107,12 +131,15 @@ final class NetherReturn {
                 goal = null;
             }
         }
-        if (alternate != null || !visible && (gate == null || now - retraced > 1800
-                || gate.distance(player) > 240)) {
+        if (!withdrawing() && (alternate != null || !visible && (gate == null || now - retraced > 1800
+                || gate.distance(player) > 240))) {
             var build = alternative(player, fortress, here);
             if (build != null) {
                 return build;
             }
+        }
+        if (withdrawing() && trail.size() < 2) {
+            return player.still().sneaking();
         }
         if (gate == null && trail.isEmpty()) {
             // A replay's first safe landing is not evidence of a return portal.

@@ -18,6 +18,7 @@ final class Nether {
     private Pos entry;
     private int departed;
     private boolean returning;
+    private boolean hunting;
     private float exitYaw;
     private int turnAfter;
     private int clearAfter;
@@ -75,6 +76,13 @@ final class Nether {
         }
         fortress.observe(player);
         seal.observeBreach(player);
+        boolean needRods = !enoughRods(player);
+        if (hunting && !needRods && player.count(EYE) + player.count(PEARL) < EYES) {
+            // Vacate the spawner on the path we actually walked before looking for pearls.
+            home.withdraw(player);
+            fortress.backtrack(player, Pos.feet(player));
+        }
+        hunting = needRods;
         home.observe(player, fortress, returning);
         driftX = player.x() - lastX;
         driftY = player.y() - lastY;
@@ -371,6 +379,9 @@ final class Nether {
                 return gate == null ? navigator.wander(player) : gate.aim(player);
             }
             returning = true;
+            return home.step(player, fortress);
+        }
+        if (home.withdrawing()) {
             return home.step(player, fortress);
         }
         boolean hunt = !enoughRods;

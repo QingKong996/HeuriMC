@@ -1,7 +1,11 @@
 package dev.heurimc.core;
 
+import java.util.HashMap;
+import java.util.Map;
+
 final class FireEscape {
     private final LavaEscape lava = new LavaEscape();
+    private final Map<Pos, Integer> recentFire = new HashMap<>();
     private Pos safe;
     private Pos previous;
     private String dimension;
@@ -18,9 +22,18 @@ final class FireEscape {
             safe = previous = null;
             flame = null;
             blazeUntil = 0;
+            recentFire.clear();
             lava.reset();
         }
         if (player.dimension().equals("minecraft:the_nether")) {
+            int now = player.tick();
+            recentFire.values().removeIf(until -> until <= now);
+            for (var face : player.view().blocks()) {
+                if (fire(face.block()) && Math.abs(face.y() - player.y()) <= 1.4
+                        && Pos.of(face).distance(player) < 3.5) {
+                    recentFire.put(Pos.of(face), now + 65);
+                }
+            }
             var rescue = lava.shaftEscape(player);
             if (rescue != null) {
                 return rescue;
@@ -192,6 +205,7 @@ final class FireEscape {
         boolean defending = player.tick() < blazeUntil;
         if (hit != null && fire(hit.block()) && Pos.of(hit).distance(player) < 2.5
                 && (!defending || touching(player, Pos.of(hit)))) {
+            recentFire.remove(Pos.of(hit));
             flame = null;
             fireGoal = null;
             return player.still().mine().sneaking();
@@ -202,6 +216,19 @@ final class FireEscape {
         }
         Pos previousFlame = flame;
         flame = null;
+        // Knockback can put a flame seen moments ago directly under the player's feet, outside the view.
+        if (player.burning()) {
+            var flames = recentFire.keySet().iterator();
+            while (flames.hasNext()) {
+                var known = flames.next();
+                if (touching(player, known) && !known.equals(previousFlame)) {
+                    flames.remove();
+                    flame = known;
+                    punchUntil = player.tick() + 3;
+                    return known.aim(player).sneaking();
+                }
+            }
+        }
         double nearest = player.burning() ? 2.25 : 1.25;
         for (var face : player.view().blocks()) {
             if (fire(face.block()) && Math.abs(face.y() - player.y()) < 1.3) {

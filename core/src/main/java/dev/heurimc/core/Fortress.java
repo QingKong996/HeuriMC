@@ -98,6 +98,8 @@ final class Fortress {
     private int inspectAfter;
     private int pauseUntil;
     private int placedUntil;
+    private Pos pendingFloor;
+    private int confirmBy;
     private int placementAttempts;
     private Pos bank;
     private int bankUntil;
@@ -110,6 +112,9 @@ final class Fortress {
     void observe(Observation player) {
         int now = player.tick();
         pickUses = Mining.pickUses(player);
+        if (now > confirmBy) {
+            pendingFloor = null;
+        }
         if (player.inLava()) {
             // FireEscape can take over the entire recovery before step runs again.
             shaft = null;
@@ -240,6 +245,10 @@ final class Fortress {
         } else if (face.face().equals("up")) {
             mined.remove(pos);
             surfaces.put(feet, now + 120);
+            if (pos.equals(pendingFloor)) {
+                built.put(pos, now + DECK_MEMORY);
+                pendingFloor = null;
+            }
         }
     }
 
@@ -801,6 +810,15 @@ final class Fortress {
         if (gap && player.tick() < placedUntil) {
             return player.still().sneaking();
         }
+        if (gap && player.onGround() && safe != null && safe.y() - player.y() > 0.07
+                && safe.distance(player) < 0.6 && firm(player, safe) && player.tick() >= heightAfter) {
+            // At the edge of soul sand the player's feet overlap a full block placed beside it.
+            var lift = adjust(player, 1, RESERVE);
+            if (lift != null) {
+                passage = null;
+                return lift;
+            }
+        }
         if (gap && goal != null && goal.level() < next.y() - 1 && player.onGround()
                 && safe != null && safe.y() == next.y() && next.distance(player) < 0.9) {
             var descent = descendToDeck(player, safe);
@@ -819,7 +837,8 @@ final class Fortress {
                     return spare;
                 }
             }
-            var action = passage.advance(player, gap && player.count(Mining::filler) <= RESERVE ? spare(player) : null);
+            var action = passage.advance(player, gap && player.count(Mining::filler) <= RESERVE
+                    ? bridgeMaterial(player, passage.gap()) : null);
             if (action != null && (gap || passage.gap() == null
                     || canBridge(player, Pos.feet(player).offset(0, -1, 0), passage.gap()))) {
                 var hit = player.view().crosshair();
@@ -865,7 +884,7 @@ final class Fortress {
 
     private Controls bridgeWithSpare(Observation player, Pos floor) {
         var hit = player.view().crosshair();
-        var extra = spare(player);
+        var extra = bridgeMaterial(player, floor);
         if (extra == null || hit == null || hit.y() != floor.y()
                 || !floor.equals(Pos.adjacent(hit)) || !Navigator.dryGround(hit.block())) {
             return null;
@@ -896,11 +915,36 @@ final class Fortress {
                 + Math.max(0, player.count(Crafting::planks) - KEEP_PLANKS);
     }
 
+    private Observation.Stack bridgeMaterial(Observation player, Pos floor) {
+        var spare = spare(player);
+        if (spare == null && player.count(Mining::filler) == 0 && canSpendReserve(player, floor)) {
+            return player.find(Crafting::planks);
+        }
+        return spare;
+    }
+
+    private boolean canSpendReserve(Observation player, Pos floor) {
+        if (floor == null || player.tick() < exposedUntil || player.health() < 14 || player.burning()
+                || Combat.immediateThreat(player) || blocks(player) == 0 && (player.count(Crafting::planks) <= 4
+                || player.count("minecraft:crafting_table") == 0)) {
+            return false;
+        }
+        Pos beyond = floor.offset(0, 1, 0);
+        for (int[] side : STEPS) {
+            Pos at = landing(player, beyond.offset(side[0], 0, side[1]));
+            if (freshBank(at, player.tick()) && firm(player, at) && at.distance(player) > 0.95) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private boolean canBridge(Observation player, Pos from, Pos floor) {
         int dx = floor.x() - from.x();
         int dz = floor.z() - from.z();
         int filler = blocks(player) - RESERVE;
-        if (filler <= 0 || Math.abs(dx) + Math.abs(dz) != 1 || from.y() != floor.y()) {
+        if (Math.abs(dx) + Math.abs(dz) != 1 || from.y() != floor.y()
+                || filler <= 0 && !canSpendReserve(player, floor)) {
             return false;
         }
         Pos feet = floor.offset(0, 1, 0);
@@ -944,7 +988,7 @@ final class Fortress {
                 ? nearHazard(feet.offset(0, 1, 0)) || nearHazard(feet.offset(0, 2, 0))
                 : unsafe(feet);
         if (player.tick() < heightAfter || blockedHere
-                || delta > 0 && goal == null && blocks(player) <= RESERVE + 10
+                || delta > 0 && goal == null && feet.y() - player.y() <= 0.07 && blocks(player) <= RESERVE + 10
                 && !blocked(feet.offset(0, 2, 0), player.tick()) && !blocked(feet.offset(0, 3, 0), player.tick())
                 || delta < 0 && (player.tick() < descendAfter || built.containsKey(feet.offset(0, -1, 0)))
                 || pickUses <= PICK_RESERVE
@@ -1022,13 +1066,15 @@ final class Fortress {
             var extra = spare(player);
             boolean material = player.count(Mining::filler) > RESERVE
                     || extra != null && extra.slot() == player.selectedSlot() && blocks(player) > RESERVE
+                    || passage != null && at.equals(passage.gap()) && canSpendReserve(player, at)
                     || pillar != null && gravelLift && at.equals(heightStart) && hit.face().equals("up")
                     && Navigator.dryGround(hit.block()) && !Mining.falling(hit.block());
             boolean place = material
                     && !Mining.liquid(hit.block()) && !nearHazard(at)
                     && (pillar != null || passage != null || canBridge(player, Pos.of(hit), at));
             if (place) {
-                built.put(at, player.tick() + DECK_MEMORY);
+                pendingFloor = at;
+                confirmBy = player.tick() + 12;
             }
             return place;
         }
