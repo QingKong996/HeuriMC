@@ -24,6 +24,9 @@ final class Combat {
     private int fighting;
     private int ignoreUntil;
     private int bypassUntil;
+    private SeenEntity bypassed;
+    private SeenEntity leaper;
+    private int guardJumpUntil;
     private int escapeUntil;
     private float escapeYaw;
     private float away;
@@ -69,7 +72,7 @@ final class Combat {
     }
 
     boolean imminentHit(Observation player) {
-        if (player.tick() < guardUntil || player.tick() < deflectUntil) {
+        if (player.tick() < guardUntil || player.tick() < deflectUntil || player.tick() < guardJumpUntil) {
             return true;
         }
         for (var entity : player.view().entities()) {
@@ -83,6 +86,14 @@ final class Combat {
         return false;
     }
 
+    private static boolean coversEyes(Observation player, Observation.BlockFace block) {
+        // The eye slice is 80% of the 0.6-block player width. Mere contact with a wall is outside it.
+        return block != null && block.y() == (int) Math.floor(player.eyeY())
+                && Math.abs(block.x() + 0.5 - player.x()) < 0.74
+                && Math.abs(block.z() + 0.5 - player.z()) < 0.74
+                && Mining.falling(block.block());
+    }
+
     Controls defend(Observation player, boolean miningObsidian) {
         if (player.health() < health) {
             if (!player.burning()) {
@@ -94,12 +105,17 @@ final class Combat {
         }
         health = player.health();
         var block = player.view().crosshair();
-        if (block != null && Mining.falling(block.block())
-                && block.y() == (int) Math.floor(player.eyeY())
-                && block.x() == (int) Math.floor(player.x())
-                && block.z() == (int) Math.floor(player.z())) {
+        if (coversEyes(player, block)) {
             scan = 0;
+            turns = 0;
             return Mining.breakBlock(player);
+        }
+        if (player.tick() < alert) {
+            for (var face : player.view().blocks()) {
+                if (coversEyes(player, face)) {
+                    return Pos.of(face).aim(player).pitch(0);
+                }
+            }
         }
         if (player.tick() < escapeUntil && !player.inWater()) {
             colliding = player.horizontalCollision() ? colliding + 1 : 0;
@@ -146,14 +162,16 @@ final class Combat {
                 continue;
             }
             boolean ranged = ranged(entity.type());
-            if (nether && !ranged && player.tick() < bypassUntil && entity.distance(player) > 3
-                    && !entity.type().equals("minecraft:creeper")) {
+            if (nether && player.tick() < bypassUntil && entity.type().equals(bypassed.type())
+                    && entity.distance(player) > 3 && Math.abs(entity.hitY() - bypassed.hitY()) < 0.72
+                    && Math.hypot(entity.hitX() - bypassed.hitX(), entity.hitZ() - bypassed.hitZ()) < 1.15) {
                 continue;
             }
             boolean witch = entity.type().equals("minecraft:witch");
             double radius = switch (entity.type()) {
                 case "minecraft:creeper" -> 6;
                 case "minecraft:blaze" -> 13;
+                case "minecraft:magma_cube" -> 5.4;
                 case "minecraft:skeleton", "minecraft:stray", "minecraft:bogged" -> 9;
                 default -> 4.5;
             };
@@ -201,6 +219,10 @@ final class Combat {
             drawingAt = null;
         }
         if (threat == null) {
+            if (nether && player.tick() < guardJumpUntil && player.equipped("minecraft:shield")) {
+                var equip = arm(player);
+                return equip != null ? equip : leaper.aim(player).pitch(5).interact().sneaking();
+            }
             if (lastRanged != null && player.tick() - lastRangedSeen <= 45
                     && player.tick() - lastHit > 12 && lastRanged.distance(player) > 2.8
                     && player.onGround() && !player.inWater()
@@ -261,8 +283,17 @@ final class Combat {
         if (nether && !ranged(threat.type()) && nearest > 3 && fighting > 40) {
             // A hostile across a ledge can stay in view indefinitely without entering melee range.
             bypassUntil = player.tick() + 180;
+            bypassed = threat;
             fighting = 0;
+            guardJumpUntil = 0;
             return null;
+        }
+        if (nether && threat.type().equals("minecraft:magma_cube")) {
+            leaper = threat;
+            guardJumpUntil = player.tick() + 20;
+            if (nearest <= 3) {
+                bypassUntil = 0;
+            }
         }
         if (nearest > 3 && player.equipped("minecraft:shield")
                 && ranged(threat.type()) && !threat.type().equals("minecraft:witch")) {
@@ -528,7 +559,8 @@ final class Combat {
                 return aim.move(false, player.inWater()).mine();
             }
         }
-        if (distance < 3.25 && player.equipped("minecraft:shield") && !player.attackReady()
+        if (player.equipped("minecraft:shield")
+                && (target.type().equals("minecraft:magma_cube") || distance < 3.25 && !player.attackReady())
                 && (HOSTILES.contains(target.type()) || target.type().equals("minecraft:enderman"))) {
             guarding = player.tick();
             return aim.interact();
