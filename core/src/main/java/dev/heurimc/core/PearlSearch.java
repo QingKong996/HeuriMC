@@ -500,6 +500,48 @@ final class PearlSearch {
         return player.count(item -> Mining.filler(item) && !Mining.falling(item)) >= 16;
     }
 
+    // Stop beside a drop. A diagonal pickup never requires stepping across the corner.
+    static Pos pickupStep(Pos here, Pos target, boolean diagonal, Predicate<Pos> walkable) {
+        if (beside(here, target, diagonal)) {
+            return here;
+        }
+        Pos detour = null;
+        for (int i = 0; i < 4; i++) {
+            Pos next = neighbor(here, i);
+            if (!walkable.test(next)) {
+                continue;
+            }
+            if (beside(next, target, diagonal)) {
+                return next;
+            }
+            if (detour == null) {
+                for (int j = 0; j < 4; j++) {
+                    Pos end = neighbor(next, j);
+                    if (!end.equals(here) && beside(end, target, diagonal) && walkable.test(end)) {
+                        detour = next;
+                        break;
+                    }
+                }
+            }
+        }
+        return detour;
+    }
+
+    private static boolean beside(Pos at, Pos target, boolean diagonal) {
+        int dx = Math.abs(at.x() - target.x());
+        int dz = Math.abs(at.z() - target.z());
+        return dx + dz <= 1 || diagonal && dx == 1 && dz == 1;
+    }
+
+    private static Pos neighbor(Pos at, int direction) {
+        return switch (direction) {
+            case 0 -> at.offset(1, 0, 0);
+            case 1 -> at.offset(-1, 0, 0);
+            case 2 -> at.offset(0, 0, 1);
+            default -> at.offset(0, 0, -1);
+        };
+    }
+
     // Before the rods are ready, give a witnessed patch one visit. Only pickups extend it.
     boolean scout(Observation player) {
         int now = player.tick();

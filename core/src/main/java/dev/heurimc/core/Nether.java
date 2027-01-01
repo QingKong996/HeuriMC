@@ -29,6 +29,7 @@ final class Nether {
     private int retreatAfter;
     private int alignUntil;
     private int dislodged;
+    private int hitAt = -20;
     private int lastGround;
     private int grazed = -1;
     private int catchAfter;
@@ -135,7 +136,10 @@ final class Nether {
                 && !fortress.landingBelow(player)) {
             dislodged = player.tick() + 12;
         }
-        if ((health > player.health() || pushed) && player.tick() - lastGround < 5 && !player.inLava()) {
+        if (health > player.health() && player.tick() - lastGround < 5 && !player.inLava()) {
+            hitAt = player.tick();
+        }
+        if ((hitAt == player.tick() || pushed) && player.tick() - lastGround < 5 && !player.inLava()) {
             dislodged = player.tick() + 28;
         }
         health = player.health();
@@ -189,6 +193,16 @@ final class Nether {
                 && player.y() >= footing.y() - 16 && player.tick() - lastGround <= 23) {
             var below = new Pos((int) Math.floor(player.x()), footing.y(), (int) Math.floor(player.z()));
             boolean overGround = player.y() >= footing.y() - 0.05 && fortress.firm(player, below);
+            // Counter the first impulse while the player is still above the last bit of floor.
+            if (overGround && player.tick() - hitAt <= 5 && driftY > 0 && !action.attack()
+                    && (player.x() - groundX) * driftX + (player.z() - groundZ) * driftZ > 0.025) {
+                var landing = new Pos((int) Math.floor(player.x() + 3 * driftX), footing.y(),
+                        (int) Math.floor(player.z() + 3 * driftZ));
+                if (!fortress.firm(player, landing) && !fortress.firm(player, landing.offset(0, -1, 0))
+                        && fortress.firm(player, footing) && !fortress.minedGap(player, footing)) {
+                    return footing.aim(player).pitch(52).run();
+                }
+            }
             if (overGround && (footing.distance(player) <= 0.22 || player.equipped("minecraft:shield")
                     && (action.use() || action.attack() || action.hotbar() >= 0 || action.click() != null
                     || !action.forward() && !action.backward() && footing.distance(player) < 1.45))) {
@@ -269,8 +283,11 @@ final class Nether {
             return null;
         }
         var stack = player.find(Mining::filler);
+        if (stack == null) {
+            stack = player.find(Crafting::planks);
+        }
         for (var held : player.inventory()) {
-            if (held.slot() == player.selectedSlot() && Mining.filler(held.item())) {
+            if (held.slot() == player.selectedSlot() && (Mining.filler(held.item()) || Crafting.planks(held.item()))) {
                 stack = held;
                 break;
             }

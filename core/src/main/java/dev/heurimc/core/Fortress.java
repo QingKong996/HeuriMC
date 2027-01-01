@@ -556,7 +556,8 @@ final class Fortress {
         for (int[] side : STEPS) {
             Pos gap = here.offset(side[0], 0, side[1]);
             if (unsafe(gap) || blocked(gap, now) || blocked(gap.offset(0, 1, 0), now)
-                    || blockedSteps.getOrDefault(gap, 0) > now || landing(player, gap) != null) {
+                    || blockedSteps.getOrDefault(gap, 0) > now || landing(player, gap) != null
+                    || !canBridge(player, here.offset(0, -1, 0), gap.offset(0, -1, 0))) {
                 continue;
             }
             Pos far = landing(player, gap.offset(side[0], 0, side[1]));
@@ -756,8 +757,17 @@ final class Fortress {
             if (escape != null) {
                 return escape;
             }
-            recent.clear();
-            blockedSteps.clear();
+            // Reconsider nearby walls and landings without forgetting failed crossings elsewhere.
+            for (int i = 0; i < STEPS.length; i++) {
+                Pos column = offset(here, i, 1);
+                Pos ground = landing(player, column);
+                if (ground != null) {
+                    blockedSteps.remove(ground);
+                } else if (blocked(column, now) || blocked(column.offset(0, 1, 0), now)
+                        || canBridge(player, here.offset(0, -1, 0), column.offset(0, -1, 0))) {
+                    blockedSteps.remove(column);
+                }
+            }
             return survey(player);
         }
         boolean tunnel = target == null && !walking && (blocked(choice, now) || blocked(choice.offset(0, 1, 0), now));
