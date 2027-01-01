@@ -1,6 +1,10 @@
 package dev.heurimc.core;
 
+import java.util.HashMap;
+import java.util.Map;
+
 final class LavaSeal {
+    private final Map<Pos, Integer> breaches = new HashMap<>();
     private Pos opening;
     private int watchUntil;
     private Pos support;
@@ -10,6 +14,12 @@ final class LavaSeal {
     private int recheck;
     private Pos threat;
     private int retreatAfter;
+
+    boolean reopens(Observation player, Controls action) {
+        var hit = player.view().crosshair();
+        return action.attack() && hit != null && player.view().targeted() == null
+                && breaches.getOrDefault(Pos.of(hit), 0) > player.tick();
+    }
 
     void watch(Observation player, Controls controls) {
         var hit = player.view().crosshair();
@@ -47,6 +57,8 @@ final class LavaSeal {
     Controls closeBreach(Observation player) {
         int now = player.tick();
         if (opening != null && support == null && now < watchUntil && exposed(player)) {
+            breaches.values().removeIf(end -> end <= now);
+            breaches.put(opening, now + 12000);
             support = anchor(player, opening);
             sealUntil = now + 12;
             watchUntil = 0;

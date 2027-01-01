@@ -225,6 +225,10 @@ final class Nether {
         }
         var protection = seal.step(player);
         var action = protection != null ? protection : progress(player);
+        if (seal.reopens(player, action)) {
+            fortress.backtrack(player, Pos.feet(player));
+            return Controls.look(player.yaw() + 90, 18).sneaking();
+        }
         seal.watch(player, action);
         return action;
     }
