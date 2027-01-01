@@ -22,6 +22,8 @@ final class Supplies {
     private int nextEquip;
     private int collecting;
     private int pickupUntil = -100;
+    private Pos material;
+    private int mineUntil;
 
     Supplies(Workshop shop) {
         this.shop = shop;
@@ -203,27 +205,39 @@ final class Supplies {
 
     private Controls materials(Observation player) {
         int ready = Food.ready(player);
-        if (ready < 15 || player.inWater() || !player.onGround() || Backpack.occupied(player) >= 34) {
+        if (player.inWater() || !player.onGround() || Backpack.occupied(player) >= 34) {
             return null;
         }
-        var sword = wanted(player, "minecraft:string")
+        boolean fuel = player.count("minecraft:coal") < 5 && Mining.pick(player) != null
+                && player.count("minecraft:diamond_pickaxe") == 0;
+        var sword = ready >= 15 && wanted(player, "minecraft:string")
                 ? player.find(item -> item.endsWith("_sword")) : null;
-        boolean gravel = player.count("minecraft:feather") > 0 && wanted(player, "minecraft:gravel");
-        if (sword == null && !gravel) {
+        boolean gravel = ready >= 15 && player.count("minecraft:feather") > 0 && wanted(player, "minecraft:gravel");
+        if (material != null && (player.tick() > mineUntil || material.distance(player) > 4)) {
+            skip.put(material, player.tick() + 240);
+            material = null;
+        }
+        if (sword == null && !gravel && !fuel) {
+            material = null;
             return null;
         }
+        var hit = player.view().crosshair();
         for (var face : player.view().blocks()) {
             String block = face.block();
             boolean web = block.equals("minecraft:cobweb") && sword != null;
-            if (!web && !(gravel && block.equals("minecraft:gravel"))) {
+            if (!web && !(gravel && block.equals("minecraft:gravel"))
+                    && !(fuel && block.endsWith("coal_ore"))) {
                 continue;
             }
             Pos pos = Pos.of(face);
-            if (skip.containsKey(pos) || pos.y() < Math.floor(player.y())
+            if (material != null && !material.equals(pos) || skip.containsKey(pos) || pos.y() < Math.floor(player.y())
                     || Math.hypot(pos.distance(player), pos.y() + 0.5 - player.eyeY()) > 3.5) {
                 continue;
             }
-            var hit = player.view().crosshair();
+            if (material == null) {
+                material = pos;
+                mineUntil = player.tick() + 85;
+            }
             if (pos.matches(hit) && block.equals(hit.block())) {
                 collecting = player.tick() + 30;
                 if (web) {
@@ -236,7 +250,11 @@ final class Supplies {
             if (!Mining.aligned(player, aim)) {
                 return aim;
             }
-            skip.put(pos, player.tick() + 160);
+            break;
+        }
+        if (material != null) {
+            skip.put(material, player.tick() + 160);
+            material = null;
         }
         return null;
     }

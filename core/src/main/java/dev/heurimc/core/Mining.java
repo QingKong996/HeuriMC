@@ -80,7 +80,7 @@ final class Mining {
             if (stack.slot() >= 36 || value == 0 || value < rank) {
                 continue;
             }
-            if (value > rank || best == null || (value == 2
+            if (value > rank || best == null || (value == 2 || stack.item().equals("minecraft:wooden_pickaxe")
                     ? stack.durability() < best.durability() : stack.durability() > best.durability())) {
                 best = stack;
                 rank = value;
