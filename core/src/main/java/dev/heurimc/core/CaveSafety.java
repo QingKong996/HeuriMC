@@ -177,6 +177,8 @@ final class CaveSafety {
             dislodged = 0;
             dislodgedAir = false;
         }
+        boolean landing = dislodgedAir && tick < dislodged && tick - lastGround <= 12
+                && groundY == feet.y() && action.click() == null;
         if (dislodged > 0 && (dislodgedAir || tick > dislodged - 20)) {
             dislodged = 0;
             dislodgedAir = false;
@@ -188,6 +190,20 @@ final class CaveSafety {
             blockedAnchors.values().removeIf(until -> until < tick);
         }
         observe(player, feet, tick);
+        // Horizontal motion can carry us just beyond the lip on the very tick we touch down.
+        if (landing && !hasSafeFloor(feet.x(), feet.y(), feet.z(), tick)) {
+            var tile = overlappingFloor(player, groundX, groundY, groundZ, tick);
+            if (tile != null && tile.distance(player) < 1.1
+                    && (player.x() - tile.x() - 0.5) * vx + (player.z() - tile.z() - 0.5) * vz > 0.01
+                    && !solidAt(player, tile.x(), tile.y(), tile.z())
+                    && !solidAt(player, tile.x(), tile.y() + 1, tile.z())) {
+                var turn = tile.aim(player).pitch(42).move(true, false);
+                boolean pastEdge = Math.abs(tile.x() + 0.5 - player.x()) >= 0.8
+                        || Math.abs(tile.z() + 0.5 - player.z()) >= 0.8;
+                action = pastEdge ? turn.run() : turn.sneaking();
+                centered = false;
+            }
+        }
         lastGround = tick;
         groundX = player.x();
         groundZ = player.z();
@@ -537,6 +553,20 @@ final class CaveSafety {
         }
         boolean moving = action.forward() || action.backward();
         boolean overGap = minedGap(feet.x(), feet.y(), feet.z(), tick);
+        if (!moving && !action.jump() && !action.sneak() && !mined.isEmpty()
+                && !hasSafeFloor(feet.x(), feet.y(), feet.z(), tick)) {
+            // A crouching miner can end up hanging from the corner beyond the hole they opened.
+            var edge = overlappingFloor(player, player.x(), feet.y(), player.z(), tick);
+            if (edge != null && edge.distance(player) > 0.7
+                    && mined.entrySet().stream().anyMatch(entry -> entry.getValue() >= tick
+                    && entry.getKey().y() == feet.y() - 1 && entry.getKey().distance(player) < 1.15)) {
+                if (action.attack() || action.use() || solidAt(player, edge.x(), edge.y(), edge.z())
+                        || solidAt(player, edge.x(), edge.y() + 1, edge.z())) {
+                    return action.sneaking();
+                }
+                return edge.aim(player).pitch(67).move(true, false).sneaking();
+            }
+        }
         // A corner landing can slide into a shaft even after the forward key is released.
         if (tick - lastJump <= 18 && !moving && !action.attack() && !action.use() && !action.jump()
                 && !hasSafeFloor(feet.x(), feet.y(), feet.z(), tick)) {
@@ -544,7 +574,7 @@ final class CaveSafety {
             if (edge != null && edge.distance(player) > 0.62 && !minedGap(edge.x(), edge.y(), edge.z(), tick)
                     && !solidAt(player, edge.x(), edge.y(), edge.z())
                     && !solidAt(player, edge.x(), edge.y() + 1, edge.z())) {
-                return edge.aim(player).pitch(65).move(true, false);
+                return edge.aim(player).pitch(65).move(true, false).sneaking();
             }
         }
         if (!moving || action.sneak() && !action.jump()) {
@@ -582,6 +612,12 @@ final class CaveSafety {
             }
             boolean openLanding = !hasSafeFloor(x2, feet.y(), z2, tick)
                     || !hasSafeFloor(x3, feet.y(), z3, tick);
+            // Brushing a side wall on a descending path does not require a jump.
+            if (openLanding && action.forward() && player.horizontalCollision() && (x1 != feet.x() || z1 != feet.z())
+                    && floor.getOrDefault(new Pos(x1, feet.y() - 2, z1), -1) >= tick
+                    && !solidAt(player, x1, feet.y(), z1)) {
+                return action.move(true, false);
+            }
             if (openLanding && cliffConeAhead(player, feet, sx, sz)) {
                 return groundSneak(action);
             }

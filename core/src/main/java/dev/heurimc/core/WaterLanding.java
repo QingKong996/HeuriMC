@@ -67,7 +67,8 @@ final class WaterLanding {
         double z = player.z() + vz * eta;
         var down = Pos.aim(player, x, player.y() - 2.5, z);
         var ground = hit;
-        if ((ground == null || !"up".equals(ground.face()) || !Navigator.dryGround(ground.block()))
+        if ((ground == null || !"up".equals(ground.face()) || !Navigator.dryGround(ground.block())
+                || fall >= 1.3 && !overlaps(ground, x, z))
                 && player.pitch() > 62) {
             ground = null;
             double best = 1.6;
@@ -77,7 +78,8 @@ final class WaterLanding {
                     double eyeDist = Math.hypot(Math.hypot(face.x() + 0.5 - player.x(), face.z() + 0.5 - player.z()),
                             face.y() + 1.0 - player.eyeY());
                     double d = Math.hypot(face.x() + 0.5 - x, face.z() + 0.5 - z);
-                    if (eyeDist <= 4.35 && d < best) {
+                    // A higher shelf beside our trajectory can enter reach one tick before the landing.
+                    if (eyeDist <= 4.35 && d < best && (fall < 1.3 || overlaps(face, x, z))) {
                         best = d;
                         ground = face;
                     }
@@ -85,7 +87,7 @@ final class WaterLanding {
             }
         }
         if (ground != null && "up".equals(ground.face()) && player.pitch() > 52
-                && Navigator.dryGround(ground.block())) {
+                && Navigator.dryGround(ground.block()) && (fall < 1.3 || overlaps(ground, x, z))) {
             double eyeDist = Math.hypot(Math.hypot(ground.x() + 0.5 - player.x(), ground.z() + 0.5 - player.z()),
                     ground.y() + 1.0 - player.eyeY());
             double tol = player.y() - (ground.y() + 1.0) > 2.2 ? 0.72 : 1.15;
@@ -97,6 +99,20 @@ final class WaterLanding {
                 double hitX = Math.clamp(x, ground.x() + 0.12, ground.x() + 0.88);
                 double hitZ = Math.clamp(z, ground.z() + 0.12, ground.z() + 0.88);
                 return Pos.aim(player, hitX, ground.y() + 1, hitZ).interact();
+            }
+        }
+        if (fall > 0.75 && ground == null && player.dimension().equals("minecraft:overworld")) {
+            Pos stream = null;
+            double best = 2.35;
+            for (var face : player.view().blocks()) {
+                if (face.block().equals("minecraft:water") && face.y() < player.y() - 0.5
+                        && face.y() >= player.y() - 6 && Pos.of(face).distance(player) < best) {
+                    stream = Pos.of(face);
+                    best = stream.distance(player);
+                }
+            }
+            if (stream != null && best > 0.3) {
+                return stream.aim(player).pitch(76).move(true, false);
             }
         }
         if (player.dimension().equals("minecraft:the_end") && Math.hypot(player.x(), player.z()) > 36) {
@@ -120,5 +136,9 @@ final class WaterLanding {
             return Controls.look(centerYaw, down.pitch()).move(Math.hypot(player.x(), player.z()) > 42, false);
         }
         return down;
+    }
+
+    private static boolean overlaps(Observation.BlockFace face, double x, double z) {
+        return Math.abs(face.x() + 0.5 - x) < 0.79 && Math.abs(face.z() + 0.5 - z) < 0.79;
     }
 }

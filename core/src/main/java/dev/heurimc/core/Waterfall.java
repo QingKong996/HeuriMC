@@ -10,6 +10,7 @@ final class Waterfall {
     private int dx, dz;
     private boolean pool;
     private boolean collecting;
+    private boolean breathing;
 
     boolean descending() {
         return channel != null;
@@ -30,7 +31,7 @@ final class Waterfall {
                 && player.view().blocks().stream().noneMatch(face -> face.block().equals("minecraft:water"))) {
             return;
         }
-        pool = collecting = false;
+        pool = collecting = breathing = false;
         ledge = base;
         channel = gap;
         started = player.tick();
@@ -49,7 +50,10 @@ final class Waterfall {
             finish(player);
             return null;
         }
-        if (player.air() < 80 || channel.distance(player) > 3.2 || player.tick() > started + 450) {
+        boolean descending = collecting && player.count("minecraft:water_bucket") > 0
+                && player.y() < ledge.y() - 2 && !player.onGround() && channel.distance(player) < 1.6;
+        if (channel.distance(player) > 3.2 || player.tick() > started + (descending ? 1600 : 450)
+                || player.air() < 80 && !descending) {
             return finish(player);
         }
         if (pool) {
@@ -79,6 +83,14 @@ final class Waterfall {
             return Controls.look((float) Math.toDegrees(Math.atan2(-dx, dz)), 38).move(true, true);
         }
         var aim = Pos.aim(player, channel.x() + 0.5, player.y() - 2, channel.z() + 0.5);
+        // Follow the receding stream down a deep shaft. A normal swimming exit can leave it in midair.
+        if (descending) {
+            breathing = player.air() < 115 || breathing && player.air() < 255;
+            if (breathing) {
+                return aim.pitch(-85).move(channel.distance(player) > 0.6, player.inWater());
+            }
+            return aim.move(channel.distance(player) > 0.37, false).sneaking();
+        }
         if (!player.inWater()) {
             return aim.move(channel.distance(player) > (player.onGround() ? 0.1 : 0.32), false);
         }
