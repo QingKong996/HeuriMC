@@ -18,12 +18,14 @@ final class Pearls {
     private static final String ORE = "minecraft:nether_gold_ore";
     private static final String RACK = "minecraft:netherrack";
     private static final String WART = "minecraft:warped_wart_block";
+    private static final String SHROOMLIGHT = "minecraft:shroomlight";
     private static final String ITEM = "minecraft:item";
     private static final String PIGLIN = "minecraft:piglin";
     private static final String ENDERMAN = "minecraft:enderman";
     private static final String BOOTS = "minecraft:golden_boots";
     private static final String STICK = "minecraft:stick";
     private static final String SHELTER = "shelter";
+    private static final String SUPPLY = "supply";
     private static final double REACH = 2.95;
 
     private record Mark(String kind, Pos at) {
@@ -31,7 +33,7 @@ final class Pearls {
             if (other == null || !kind.equals(other.kind)) {
                 return false;
             }
-            if (ORE.equals(kind) || RACK.equals(kind) || Mining.wartBlock(kind)) {
+            if (ORE.equals(kind) || SUPPLY.equals(kind) || RACK.equals(kind) || Mining.wartBlock(kind)) {
                 return at.equals(other.at);
             }
             int radius = PIGLIN.equals(kind) || ENDERMAN.equals(kind) ? 3 : 1;
@@ -134,7 +136,6 @@ final class Pearls {
 
     private BlockFace ore;
     private int mineAfter;
-    private int refillAfter;
     private SeenEntity lastPiglin;
     private int piglinUntil;
     private int survey;
@@ -219,7 +220,8 @@ final class Pearls {
                 interruptions++;
             }
             lastDigTick = now;
-            if (interruptions >= 2 || now - digStart > 55) {
+            // A stem takes about 60 ticks without an axe.
+            if (interruptions >= 2 || now - digStart > (GatherWood.log(hit.block()) ? 75 : 55)) {
                 blocked.put(lastDig, now + 2400);
                 search.turnAway(player);
                 navigator.reset();
@@ -608,6 +610,7 @@ final class Pearls {
                     || Crafting.accepts('L', item) && (player.count(Crafting::planks) < 8
                     || player.count(Mining::filler) <= 7 && entity.distance(player) < 3)
                     || Mining.filler(item) && player.count(Mining::filler) < 15
+                    || SHROOMLIGHT.equals(item) && player.count(Mining::filler) <= 7 && entity.distance(player) < 3
                     || WART.equals(item) && roofBlocks(player) < 12 && entity.distance(player) < 4)) {
                 return;
             }
@@ -635,9 +638,16 @@ final class Pearls {
                     || PIGLIN.equals(type) && Math.abs(height - 1) > 5.5) {
                 continue;
             }
-            if (ITEM.equals(type) && !PEARL.equals(hit.item()) && (search.bridging() || navigator.gap() != null)
-                    && Math.hypot(hit.hitX() - player.x(), hit.hitZ() - player.z()) >= 0.55) {
-                continue;
+            if (ITEM.equals(type) && !PEARL.equals(hit.item())) {
+                double reach = Math.hypot(hit.hitX() - player.x(), hit.hitZ() - player.z());
+                boolean material = supplyDrop(hit.item());
+                if ((search.crossing(player) || navigator.gap() != null) && (material || reach >= 0.55)) {
+                    continue;
+                }
+                if (material && (reach > 3.25 || reach > 1.3
+                        && !pickupInReach(player, Pos.feet(player), mark.at()))) {
+                    continue;
+                }
             }
             double score = distance + Math.min(7, 1.5 * Math.abs(height - 1))
                     + Math.min(12, (now - contact.seen()) * 0.18);
@@ -1141,13 +1151,21 @@ final class Pearls {
                         && Math.hypot(entity.hitX() - target.hitX(), entity.hitZ() - target.hitZ()) < 2.2);
     }
 
+    private static boolean supplyDrop(String item) {
+        return Mining.filler(item) || GatherWood.log(item) || SHROOMLIGHT.equals(item);
+    }
+
+    private static boolean roomFor(Observation player, String item) {
+        return Backpack.occupied(player) < 36 || player.inventory().stream().anyMatch(stack ->
+                stack.slot() < 36 && stack.item().equals(item) && stack.count() < stack.limit());
+    }
+
     private Controls collect(Observation player, Contact contact) {
         var hit = contact.hit();
         double distance = Math.hypot(hit.hitX() - player.x(), hit.hitZ() - player.z());
         double height = Math.abs(hit.hitY() - player.y());
         boolean pearl = PEARL.equals(hit.item());
-        if (Backpack.occupied(player) >= 36 && player.inventory().stream().noneMatch(stack ->
-                stack.slot() < 36 && stack.item().equals(hit.item()) && stack.count() < stack.limit())) {
+        if (!roomFor(player, hit.item())) {
             ignore(contact.mark(), pearl ? 25 : 120);
             return sweep(player);
         }
@@ -1166,7 +1184,7 @@ final class Pearls {
             }
             return Controls.look(player.yaw(), 68).sneaking();
         }
-        boolean material = Mining.filler(hit.item()) || GatherWood.log(hit.item());
+        boolean material = supplyDrop(hit.item());
         if (distance < 0.55 || distance < 1.3 && height > 1.6 && !pearl
                 || material && (now - contact.seen() > 30 || hit.hitY() < player.y() - 1.1)) {
             ignore(contact.mark(), pearl ? 25 : 70);
@@ -1383,33 +1401,29 @@ final class Pearls {
         return null;
     }
 
-    private boolean wanted(Observation player, BlockFace face) {
-        String block = face.block();
-        // A one-block step can be the only route back across a gap.
-        if (face.y() <= Pos.feet(player).y() && (Mining.filler(block) || canopy(block) || GatherWood.log(block))
-                && (face.face().equals("up") || footholds.containsKey(Pos.of(face).offset(0, 1, 0))
-                || Crafting.cobble(block) && !block.equals("minecraft:blackstone"))) {
-            return false;
-        }
-        if ((block.endsWith("_nylium") || block.equals("minecraft:basalt") || Crafting.cobble(block)
-                || block.endsWith("polished_blackstone_bricks"))
-                && now >= refillAfter && face.y() >= Pos.feet(player).y() && face.y() <= player.y() + 2
-                && Pos.of(face).distance(player) < 2.4
-                && player.count(Mining::filler) <= 7 && Mining.pickUses(player) > 20) {
+    private static Mark miningMark(BlockFace face) {
+        return new Mark(ORE.equals(face.block()) ? ORE : SUPPLY, Pos.of(face));
+    }
+
+    // A short, supported approach to pickup range, without a jump or a new bridge.
+    private boolean pickupInReach(Observation player, Pos from, Pos target) {
+        int dx = target.x() - from.x();
+        int dz = target.z() - from.z();
+        int steps = Math.abs(dx) + Math.abs(dz);
+        if (steps <= 1) {
             return true;
         }
-        if (Mining.wartBlock(block)) {
-            // Cut reachable canopy from solid ground, never the walking surface.
-            return now >= refillAfter && face.y() >= Pos.feet(player).y()
-                    && face.y() <= player.y() + 3 && Pos.of(face).distance(player) < 2.6
-                    && (shortOnBlocks(player) || search.inForest(player) && onLand(player)
-                    && roofBlocks(player) < 12 && player.count(PEARL) + player.count("minecraft:ender_eye") < Nether.EYES);
+        if (steps > 3) {
+            return false;
         }
-        if (RACK.equals(block)) {
-            return now >= refillAfter && face.y() >= Pos.feet(player).y()
-                    && Pos.of(face).distance(player) < 4 && player.count(Mining::filler) < 15
-                    && Mining.pickUses(player) > 12;
-        }
+        Pos x = from.offset(Integer.signum(dx), 0, 0);
+        Pos z = from.offset(0, 0, Integer.signum(dz));
+        return dx != 0 && walkable(player, x) && pickupInReach(player, x, target)
+                || dz != 0 && walkable(player, z) && pickupInReach(player, z, target);
+    }
+
+    private boolean wanted(Observation player, BlockFace face, boolean gather) {
+        String block = face.block();
         if (ORE.equals(block)) {
             return now >= mineAfter && Mining.pickUses(player) > 12 && player.count(INGOT) < 48
                     && (!search.inForest(player) || !wearingGold(player))
@@ -1419,9 +1433,34 @@ final class Pearls {
                     && (shop.hasTable(player) || player.count(Crafting::planks) >= 4
                     || player.find(item -> Crafting.accepts('L', item)) != null);
         }
+        if (!gather || face.y() < Pos.feet(player).y() || face.y() > player.y() + 3
+                || Pos.of(face).distance(player) > 3.25) {
+            return false;
+        }
+        // A one-block step can be the only route back across a gap.
+        if (face.face().equals("up") || footholds.containsKey(Pos.of(face).offset(0, 1, 0))
+                || Crafting.cobble(block) && !block.equals("minecraft:blackstone")) {
+            return false;
+        }
+        if ((block.endsWith("_nylium") || block.equals("minecraft:basalt") || Crafting.cobble(block)
+                || block.endsWith("polished_blackstone_bricks"))
+                && face.y() <= player.y() + 2
+                && Pos.of(face).distance(player) < 2.4
+                && player.count(Mining::filler) <= 7 && Mining.pickUses(player) > 20) {
+            return true;
+        }
+        if (Mining.wartBlock(block)) {
+            return player.count(Mining::filler) <= 7 || search.inForest(player) && onLand(player)
+                    && roofBlocks(player) < 12 && player.count(PEARL) + player.count("minecraft:ender_eye") < Nether.EYES;
+        }
+        if (RACK.equals(block)) {
+            return player.count(Mining::filler) < 15 && Mining.pickUses(player) > 12;
+        }
+        if (SHROOMLIGHT.equals(block)) {
+            return player.count(Mining::filler) + player.count(SHROOMLIGHT) <= 7;
+        }
         if (Crafting.accepts('L', block)) {
-            if (shortOnBlocks(player) && now >= refillAfter && face.y() >= Pos.feet(player).y()
-                    && face.y() <= player.y() + 3 && Pos.of(face).distance(player) < 2.4
+            if (player.count(Mining::filler) <= 7
                     && player.count(Crafting::planks) + 4 * GatherWood.logs(player) < 24) {
                 return true;
             }
@@ -1434,29 +1473,40 @@ final class Pearls {
                 && (Mining.pickUses(player) < 35 || player.find(item -> item.endsWith("_sword")) == null);
     }
 
-    private boolean shortOnBlocks(Observation player) {
-        return player.count(Mining::filler) <= 7 && player.onGround() && navigator.gap() == null
-                && !search.bridging() && Pos.feet(player).distance(player) < 0.4;
+    private static double miningCost(Observation player, BlockFace face) {
+        double distance = Pos.of(face).distance(player);
+        if (ORE.equals(face.block())) {
+            return distance + Math.abs(face.y() - player.y());
+        }
+        // One reachable stem supplies four boards. Favor quick rack over slow canopy cuts.
+        int cost = GatherWood.log(face.block()) ? 0 : RACK.equals(face.block()) ? 2 : 4;
+        return 3 + cost + distance + Math.abs(face.y() + 0.5 - player.eyeY()) * 0.5;
     }
 
     private Controls mine(Observation player) {
-        if (!player.onGround() || player.inLava() || player.burning() || health < 12) {
+        if (!player.onGround() || player.inLava() || player.burning() || health < 12
+                || search.crossing(player) || search.descending() || navigator.gap() != null) {
             ore = null;
             return null;
         }
-        if (ore != null && !wanted(player, ore)) {
+        Pos here = Pos.feet(player);
+        boolean gather = player.food() >= 12 && here.distance(player) < 0.4 && walkable(player, here)
+                && !Combat.immediateThreat(player);
+        if (ore != null && (!wanted(player, ore, gather)
+                || !ORE.equals(ore.block()) && !digging && !pickupInReach(player, here, Pos.of(ore)))) {
             ore = null;
         }
         if (ore == null) {
-            ore = Stream.concat(veins.values().stream().map(Vein::face), player.view().blocks().stream())
-                    .filter(face -> wanted(player, face))
+            var visible = Stream.concat(Stream.ofNullable(player.view().crosshair()), player.view().blocks().stream());
+            ore = Stream.concat(veins.values().stream().map(Vein::face), visible)
+                    .filter(face -> wanted(player, face, gather))
                     .filter(face -> Math.abs(face.y() + 0.5 - player.eyeY()) < 3.9)
-                    .filter(face -> Pos.of(face).distance(player) < 16)
                     .filter(face -> !underfoot(player, Pos.of(face)))
                     .filter(face -> !unsafe(player, Pos.of(face)))
-                    .filter(face -> !ignored(new Mark(face.block(), Pos.of(face))))
-                    .min(Comparator.comparingDouble(face -> Pos.of(face).distance(player)
-                            + Math.abs(face.y() - player.y()) + (ORE.equals(face.block()) ? 0 : 3)))
+                    .filter(face -> !ignored(miningMark(face)))
+                    .filter(face -> ORE.equals(face.block()) || pickupInReach(player, here, Pos.of(face))
+                            && roomFor(player, face.block().endsWith("_nylium") ? RACK : face.block()))
+                    .min(Comparator.comparingDouble(face -> miningCost(player, face)))
                     .orElse(null);
             if (ore == null) {
                 return null;
@@ -1465,13 +1515,8 @@ final class Pearls {
             digging = false;
         }
         var cross = player.view().crosshair();
-        if (RACK.equals(ore.block()) && cross != null && RACK.equals(cross.block()) && !digging
-                && wanted(player, cross) && !unsafe(player, Pos.of(cross))
-                && !ignored(new Mark(RACK, Pos.of(cross)))) {
-            ore = cross;
-        }
         Pos pos = Pos.of(ore);
-        var mark = new Mark(ore.block(), pos);
+        var mark = miningMark(ore);
         boolean centered = pos.matches(cross) && ore.block().equals(cross.block());
         double distance = Math.hypot(pos.distance(player), pos.y() + 0.5 - player.eyeY());
         if (underfoot(player, pos) || unsafe(player, pos) || ORE.equals(ore.block()) && now < mineAfter) {
@@ -1496,13 +1541,16 @@ final class Pearls {
                 // An unreachable vein can present a new face on every turn.
                 mineAfter = now + 1200;
                 veins.clear();
-            } else if (RACK.equals(ore.block()) || Mining.wartBlock(ore.block()) || GatherWood.log(ore.block())) {
-                refillAfter = now + 400;
             }
             ore = null;
             return player.still();
         }
-        if (distance > 4.3 || !centered && pos.distance(player) > 3.5) {
+        if (SUPPLY.equals(mark.kind()) && !digging && now - progress > 14) {
+            ignore(mark, 300);
+            ore = null;
+            return player.still().sneaking();
+        }
+        if (ORE.equals(ore.block()) && (distance > 4.3 || !centered && pos.distance(player) > 3.5)) {
             return travel(player, pos.x() + 0.5, pos.z() + 0.5, 1.3);
         }
         if (survey > 0) {
@@ -1524,7 +1572,7 @@ final class Pearls {
                 && player.view().targeted() == null) {
             return player.still().mine();
         }
-        return now - progress > 12 ? pos.aim(player) : aim;
+        return now - progress > (SUPPLY.equals(mark.kind()) ? 5 : 12) ? pos.aim(player) : aim;
     }
 
     private static boolean underfoot(Observation player, Pos pos) {

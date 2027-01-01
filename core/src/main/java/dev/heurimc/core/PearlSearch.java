@@ -252,6 +252,10 @@ final class PearlSearch {
         return crossing != null && crossing.gap() != null;
     }
 
+    boolean crossing(Observation player) {
+        return bridging() || crossingGoal != null && player.tick() < crossingUntil && player.tick() - lastStep <= 80;
+    }
+
     void retreat(Observation player, Pos refuge) {
         turnAway(player);
         // The last scan may have faced the bank already. Keep the actual retreat bearing.
