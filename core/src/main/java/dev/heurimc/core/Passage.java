@@ -12,6 +12,7 @@ final class Passage {
     private int until;
     private int waitUntil;
     private int drop;
+    private boolean surface;
     private Pos gap;
 
     Pos gap() {
@@ -35,6 +36,7 @@ final class Passage {
         waitUntil = 0;
         gap = null;
         drop = 0;
+        surface = false;
     }
 
     Controls advance(Observation player) {
@@ -76,6 +78,13 @@ final class Passage {
             }
             var hit = player.view().crosshair();
             if (floor.offset(0, -drop, 0).matches(hit)) {
+                if (drop == 0 && hit.block().equals("minecraft:water") && hit.face().equals("up")
+                        && player.count(Mining::filler) > 0) {
+                    gap = floor;
+                    step = Step.EDGE;
+                    surface = true;
+                    return look;
+                }
                 if (Mining.vegetation(hit.block()) && !Navigator.dryGround(hit.block())) {
                     return player.still().mine().sneaking();
                 }
@@ -126,7 +135,8 @@ final class Passage {
             return next.aim(player).move(true, false).sneaking();
         }
         var support = start.offset(0, -1, 0);
-        var look = Pos.aim(player, support.x() + 0.5 + dx * 0.5, support.y() + 0.55,
+        // Aim above the visible waterline so the first hit is the edge of our footing.
+        var look = Pos.aim(player, support.x() + 0.5 + dx * 0.5, support.y() + (surface ? 0.96 : 0.55),
                 support.z() + 0.5 + dz * 0.5).sneaking();
         if (!Mining.aligned(player, look)) {
             return look;

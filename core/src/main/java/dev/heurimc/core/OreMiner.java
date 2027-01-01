@@ -323,6 +323,13 @@ final class OreMiner {
             }
         }
         if (hit != null && Mining.liquid(hit.block())) {
+            if (hit.block().equals("minecraft:water") && front.offset(0, -1, 0).matches(hit)
+                    && hit.face().equals("up") && player.count(Mining::filler) >= 3
+                    && blocked.getOrDefault(front, 0) <= player.tick()) {
+                bridge = new Passage();
+                bridge.start(player, front.x() + 0.5, front.z() + 0.5);
+                return player.still().sneaking();
+            }
             return turn(player, feet);
         }
         if (hit != null && hit.x() == front.x() && hit.z() == front.z() && hit.y() < feet.y()
