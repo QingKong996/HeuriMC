@@ -122,7 +122,7 @@ final class Food {
 
     void remember(Observation player) {
         if (player.tick() % 100 == 0) {
-            herds.values().removeIf(s -> player.tick() - s.tick() > 6400);
+            herds.values().removeIf(s -> player.tick() - s.tick() > 12000);
         }
         for (var seen : player.view().entities()) {
             if (GAME.contains(seen.type())) {
@@ -171,11 +171,14 @@ final class Food {
         }
         if (prey != null) {
             herd = null;
-            if (++pursuit > 175) {
+            if (++pursuit > 290) {
                 return abandon(player);
             }
             if (prey.distance(player) < 3) {
                 collectUntil = player.tick() + 24;
+            } else if (player.horizontalCollision() && pursuit > 8 || Math.abs(prey.hitY() - player.eyeY()) > 2.5
+                    && prey.distance(player) > 4.5) {
+                return pursuitRoute.toward(player, prey.hitX(), prey.hitZ(), 1);
             }
             return combat.strike(player, prey);
         }
@@ -189,18 +192,18 @@ final class Food {
     private Controls approachHerd(Observation player, boolean chickensOnly) {
         int now = player.tick();
         if (herd == null) {
-            double best = chickensOnly ? 36 : 72;
+            double best = chickensOnly ? 45 : 135;
             for (var entry : herds.entrySet()) {
                 var animal = entry.getValue().animal();
                 if (chickensOnly && !animal.type().equals("minecraft:chicken")) {
                     continue;
                 }
                 double distance = animal.distance(player);
-                double cost = distance + (now - entry.getValue().tick()) / 220.0;
+                double cost = distance + (now - entry.getValue().tick()) / 310.0;
                 if (cost < best) {
                     best = cost;
                     herd = entry.getKey();
-                    approachUntil = now + 90 + (int) (distance * 12);
+                    approachUntil = now + 210 + (int) (distance * 15);
                     inspectUntil = 0;
                 }
             }

@@ -106,10 +106,11 @@ final class Supplies {
             return null;
         }
         Observation.SeenEntity best = null;
-        double nearest = 4.5;
+        double nearest = 7;
         for (var entity : player.view().entities()) {
             String item = entity.item();
             if (item == null || Math.abs(entity.hitY() - player.y()) > 1.4
+                    || entity.distance(player) >= 4.5 && !Food.edible(item)
                     || entity.distance(player) >= nearest || !wanted(player, item)
                     || Backpack.occupied(player) >= 34 && player.count(item) == 0) {
                 continue;
@@ -152,12 +153,12 @@ final class Supplies {
         if (hungry && wheat < 3 && player.count(HAY) > 0) {
             return shop.craft(player, Crafting.Recipe.WHEAT);
         }
-        if (target != null && (now >= until || target.distance(player) > 14)) {
+        if (target != null && (now >= until || target.distance(player) > 48)) {
             skip.put(target, now + 240);
             target = null;
         }
         if (target == null) {
-            double best = 11;
+            double best = 44;
             skip.values().removeIf(end -> end <= now);
             for (var face : player.view().blocks()) {
                 boolean food = HAY.equals(face.block()) || face.block().equals("minecraft:melon");
@@ -169,7 +170,7 @@ final class Supplies {
                 if (distance < best && !skip.containsKey(pos)) {
                     best = distance;
                     target = pos;
-                    until = now + 230;
+                    until = now + 165 + (int) (distance * 14);
                 }
             }
         }

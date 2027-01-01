@@ -96,7 +96,8 @@ public final class SurvivalPolicy implements Policy {
                 return flowing;
             }
         }
-        var escape = water.step(player, seekingStronghold && overworld && stronghold.crossing(player));
+        var escape = water.step(player, overworld && (seekingStronghold
+                ? stronghold.crossing(player) : outfit.swimmingToTree(player)));
         if (escape != null) {
             return escape;
         }

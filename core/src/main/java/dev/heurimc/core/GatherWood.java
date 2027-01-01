@@ -24,6 +24,11 @@ final class GatherWood {
         return player.count(GatherWood::log);
     }
 
+    boolean swimmingToTree(Observation player) {
+        return target != null && target.distance(player) < 10 && player.tick() < deadline
+                && player.air() >= 275 && logs(player) <= initialLogs;
+    }
+
     Controls step(Observation player) {
         if (player.inWater() && player.air() < 200) {
             if (target != null) {
@@ -64,7 +69,7 @@ final class GatherWood {
         var aim = target.aim(player);
         if (target.matches(cross) && log(cross.block())) {
             mining++;
-            return aim.move(distance > 1.65, player.inWater()).mine();
+            return aim.move(distance > 1.65, player.inWater() && !player.onGround()).mine();
         }
         if (mining >= 45 && pickupUntil == 0) {
             pickupUntil = player.tick() + 40;

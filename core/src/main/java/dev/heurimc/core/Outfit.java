@@ -16,6 +16,7 @@ final class Outfit {
     private final Food food;
     private OreMiner shelter;
     private int shelterUntil;
+    private int bankY;
     private int earlyUntil;
     private int campUntil;
     private int nextCamp;
@@ -30,6 +31,10 @@ final class Outfit {
     Outfit(Workshop shop, Food food) {
         this.shop = shop;
         this.food = food;
+    }
+
+    boolean swimmingToTree(Observation player) {
+        return wood.swimmingToTree(player);
     }
 
     Controls step(Observation player) {
@@ -47,9 +52,6 @@ final class Outfit {
                 && lighter && (obsidian || diamondTool && bucket);
         if (geared && obsidian) {
             return provisionsUntil == 0 ? shop.pack(player) : null;
-        }
-        if (Food.ready(player) < 25 && (huntingStart == 0 || player.tick() - huntingStart < 6400)) {
-            underground = false;
         }
         if (Food.ready(player) == 0 && player.food() <= 10 && player.y() < 50) {
             underground = false;
@@ -135,10 +137,11 @@ final class Outfit {
         if (!underground) {
             if (huntingStart == 0) {
                 huntingStart = player.tick();
-                huntingUntil = player.tick() + 3400;
+                huntingUntil = player.tick() + 5400;
             }
             int elapsed = player.tick() - huntingStart;
-            int goal = player.tick() < huntingUntil ? Food.MINE_POINTS : elapsed < 6400 ? 36 : 0;
+            int goal = player.tick() < huntingUntil ? Food.MINE_POINTS
+                    : elapsed < 9000 ? 36 : elapsed < 12000 && player.tick() % 24000 < 12000 ? 18 : 0;
             if (Food.ready(player) < goal) {
                 var action = stockFood(player, goal);
                 return action != null ? action : player.still();
@@ -148,6 +151,7 @@ final class Outfit {
             }
             huntingUntil = 0;
             shelter = null;
+            bankY = 0;
             underground = true;
             return player.still();
         }
@@ -210,13 +214,27 @@ final class Outfit {
         if (pack != null) {
             return pack;
         }
+        if (bankY > 0 && (furnace || player.tick() >= shelterUntil)) {
+            if ((!player.onGround() || player.y() < bankY) && player.tick() < shelterUntil + 600) {
+                return restock.climb(player);
+            }
+            bankY = 0;
+        }
+        if (shelter == null && player.y() >= 55 && Food.portions(player) * 5 < goal
+                && player.find(item -> item.endsWith("_sword")) != null) {
+            var prey = food.hunt(player);
+            if (prey != null) {
+                return prey;
+            }
+        }
         if (!furnace && (raw > 0 || player.food() > 14)) {
             if (Mining.pick(player) == null) {
                 return start(player);
             }
             if ((shelter == null || player.tick() >= shelterUntil + 200)
                     && player.onGround() && player.y() >= 58) {
-                shelter = new OreMiner(Pos.feet(player).y() - 4);
+                bankY = Pos.feet(player).y();
+                shelter = new OreMiner(bankY - 5);
                 shelterUntil = player.tick() + 600;
             }
             if (shelter != null && player.tick() < shelterUntil) {
@@ -430,9 +448,10 @@ final class Outfit {
             earlyUntil = player.tick() + 900;
         }
         var hit = player.view().crosshair();
-        if (player.tick() < earlyUntil && stock < planks && Food.portions(player) < 6
+        if ((player.tick() < earlyUntil || stock < 12 && player.tick() < 2400)
+                && stock < planks && Food.portions(player) < 6
                 && (hit == null || !GatherWood.log(hit.block()))) {
-            var prey = food.hunt(player, 9, false);
+            var prey = food.hunt(player, stock < 12 ? 4.75 : 9, false);
             if (prey != null) {
                 return prey;
             }
