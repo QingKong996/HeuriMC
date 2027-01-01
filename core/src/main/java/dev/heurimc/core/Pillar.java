@@ -83,6 +83,12 @@ final class Pillar {
             detour = null;
         }
         Stack stack = player.find(Mining::filler);
+        int boards = stack == null && player.dimension().equals("minecraft:overworld")
+                ? player.count(Crafting::planks) - (player.count("minecraft:crafting_table") > 0 ? 4 : 8) : 0;
+        Stack spare = boards > 0 ? player.find(Crafting::planks) : null;
+        if (spare != null && player.y() + boards >= 62) {
+            stack = spare;
+        }
         if (detour == null && player.onGround() && (stack == null || player.tick() - started > 130)) {
             heading = (heading + 90) % 360;
             double angle = Math.toRadians(heading);
@@ -92,9 +98,12 @@ final class Pillar {
             checked = null;
         }
         if (detour != null) {
-            var action = detour.advance(player);
+            var action = detour.advance(player, spare);
             if (action != null) {
                 return action;
+            }
+            if (spare != null && detour.crossed(player)) {
+                heading -= 90;
             }
             detour = null;
             started = player.tick();

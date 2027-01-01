@@ -13,6 +13,7 @@ final class ShaftRelocate {
     private static final int[][] DIAGONALS = {{1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
 
     private enum Mode { IDLE, CENTER, SCAN, BANK_SCAN, WALK, DIAGONAL, CLEAR_STEP, BRIDGE_PLACE, SWIM_ENTRY }
+    private enum Bridge { STRAIGHT, TURN, ISOLATED }
 
     private final Map<Pos, Integer> badSpots = new HashMap<>();
     private final Map<Pos, Integer> skipSteps = new HashMap<>();
@@ -404,12 +405,18 @@ final class ShaftRelocate {
 
         // Tier 3a: bounded bridge over air gap (open landing) or water gap (real bank)
         int avail = bridgeBlockCount(player);
-        if (avail >= 1 && startBridge(player, banks, now, avail, false, false)) {
+        if (avail >= 1 && startBridge(player, banks, now, avail, Bridge.STRAIGHT, false)) {
             return stepBridgePlace(player, banks);
         }
 
         // Tier 3b: bounded bridge over air gap (or water to real bank) to a diggable dry shelf/wall
-        if (avail >= 1 && startBridge(player, banks, now, avail, false, true)) {
+        if (avail >= 1 && startBridge(player, banks, now, avail, Bridge.STRAIGHT, true)) {
+            return stepBridgePlace(player, banks);
+        }
+
+        // A side landing may only become reachable from the last bridge block.
+        if (avail >= 1 && (startBridge(player, banks, now, avail, Bridge.TURN, false)
+                || startBridge(player, banks, now, avail, Bridge.TURN, true))) {
             return stepBridgePlace(player, banks);
         }
 
@@ -419,7 +426,7 @@ final class ShaftRelocate {
         }
 
         // Tier 3c: fallback bridge over water even to an isolated stepping stone if no bigger bank was found
-        if (avail >= 1 && byWater && startBridge(player, banks, now, avail, true, false)) {
+        if (avail >= 1 && byWater && startBridge(player, banks, now, avail, Bridge.ISOLATED, false)) {
             return stepBridgePlace(player, banks);
         }
 
@@ -518,16 +525,19 @@ final class ShaftRelocate {
     }
 
     private boolean startBridge(Observation player, Map<Pos, Integer> banks, int now,
-                                int avail, boolean allowIsolatedWaterLanding, boolean allowDig) {
+                                int avail, Bridge route, boolean allowDig) {
+        boolean turn = route == Bridge.TURN;
+        int maxGap = turn ? Math.min(2, Math.min(avail, 3 - hops)) : Math.min(3, avail);
         int bestGap = 0;
         int bestDx = 0;
         int bestDz = 0;
         int bestDy = 0;
         int bestScore = Integer.MIN_VALUE;
-        for (int gap = 1; gap <= Math.min(3, avail); gap++) {
+        for (int gap = 1; gap <= maxGap; gap++) {
             for (int[] dir : CARDINALS) {
                 Pos stepCell = origin.offset(dir[0], 0, dir[1]);
-                if (skipSteps.getOrDefault(stepCell, 0) > now || stepCell.equals(prevOrigin)) {
+                if (skipSteps.getOrDefault(stepCell, 0) > now || stepCell.equals(prevOrigin)
+                        || turn && placedBridge.contains(stepCell)) {
                     continue;
                 }
                 boolean hasWater = gapHasWater(origin, dir[0], dir[1], gap);
@@ -538,33 +548,40 @@ final class ShaftRelocate {
                     continue;
                 }
                 int[] dys = hasWater || allowDig ? new int[]{0} : new int[]{0, -1, 1, -2};
-                for (int dy : dys) {
-                    Pos land = origin.offset(dir[0] * (gap + 1), dy, dir[1] * (gap + 1));
-                    Pos last = origin.offset(dir[0] * gap, 0, dir[1] * gap);
-                    if (isBadSpot(land, now)) {
+                Pos last = origin.offset(dir[0] * gap, 0, dir[1] * gap);
+                for (int[] exit : CARDINALS) {
+                    int alignment = dir[0] * exit[0] + dir[1] * exit[1];
+                    if (alignment != (turn ? 0 : 1)) {
                         continue;
                     }
-                    boolean ok = allowDig
-                            ? diggableLanding(player, land, banks, now)
-                            : walkableCardinal(last, land, dir[0], dy, dir[1], banks, now);
-                    if (!ok) {
-                        continue;
-                    }
-                    Pos floor = land.offset(0, -1, 0);
-                    int cluster = bankCluster(floor, origin, dir[0], dir[1], gap);
-                    if (hasWater && !allowIsolatedWaterLanding && cluster == 0) {
-                        continue;
-                    }
-                    int digs = allowDig ? (solidBody.contains(land) ? 1 : 0)
-                            + (solidBody.contains(land.offset(0, 1, 0)) ? 1 : 0) : 0;
-                    int score = freshCardinalDry(land, now) * 25 + areaDryCount(land) * 4 + cluster * 8
-                            + (dryTop.contains(floor) ? 20 : 0) - gap * 30 - Math.abs(dy) * 12 - digs * 15;
-                    if (score > bestScore) {
-                        bestScore = score;
-                        bestGap = gap;
-                        bestDx = dir[0];
-                        bestDz = dir[1];
-                        bestDy = dy;
+                    for (int dy : dys) {
+                        Pos land = last.offset(exit[0], dy, exit[1]);
+                        if (isBadSpot(land, now) || turn && (land.equals(prevOrigin)
+                                || placedBridge.contains(land) || skipSteps.getOrDefault(land, 0) > now)) {
+                            continue;
+                        }
+                        boolean ok = allowDig
+                                ? diggableLanding(player, land, banks, now)
+                                : walkableCardinal(last, land, exit[0], dy, exit[1], banks, now);
+                        if (!ok) {
+                            continue;
+                        }
+                        Pos floor = land.offset(0, -1, 0);
+                        int cluster = bankCluster(floor, origin, dir[0], dir[1], gap);
+                        if (hasWater && route != Bridge.ISOLATED && cluster == 0) {
+                            continue;
+                        }
+                        int digs = allowDig ? (solidBody.contains(land) ? 1 : 0)
+                                + (solidBody.contains(land.offset(0, 1, 0)) ? 1 : 0) : 0;
+                        int score = freshCardinalDry(land, now) * 25 + areaDryCount(land) * 4 + cluster * 8
+                                + (dryTop.contains(floor) ? 20 : 0) - gap * 30 - Math.abs(dy) * 12 - digs * 15;
+                        if (score > bestScore) {
+                            bestScore = score;
+                            bestGap = gap;
+                            bestDx = dir[0];
+                            bestDz = dir[1];
+                            bestDy = dy;
+                        }
                     }
                 }
             }
@@ -578,7 +595,7 @@ final class ShaftRelocate {
         dest = origin.offset(dx, 0, dz);
         gapFloor = origin.offset(dx, -1, dz);
         waterGap = waterBody.contains(gapFloor);
-        landFloor = bestGap == 1 && bestDy == 0 ? origin.offset(2 * dx, -1, 2 * dz) : null;
+        landFloor = !turn && bestGap == 1 && bestDy == 0 ? origin.offset(2 * dx, -1, 2 * dz) : null;
         tryNearEdge = landFloor == null;
         placeTries = 0;
         placeWait = 0;
