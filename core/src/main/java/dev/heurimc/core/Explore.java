@@ -56,6 +56,16 @@ final class Explore {
     private int steerSign = 1;
     private int edgeTurns;
     private Pos lastMacro;
+    private Pillar pitLift;
+    private Pos pitFeet;
+    private final int[] pitWalls = new int[4];
+    private int pitStuck;
+    private boolean pitSurveying;
+    private int pitSurveyTicks;
+    private Pos pitCol;
+    private int pitGoalY;
+    private int pitDeadline;
+    private int pitCooldown;
 
     Explore(boolean trees) {
         this.trees = trees;
@@ -170,6 +180,10 @@ final class Explore {
             detourUntil = 0;
         }
 
+        var pit = pitEscape(player);
+        if (pit != null) {
+            return pit;
+        }
         var escape = clearPath(player);
         if (escape != null) {
             return escape;
@@ -334,6 +348,91 @@ final class Explore {
         crossProgressPos = Pos.feet(player);
         crossProgressTick = player.tick();
         heading = yaw;
+    }
+
+    private Controls pitEscape(Observation player) {
+        int now = player.tick();
+        if (pitGoalY > 0) {
+            var feet = Pos.feet(player);
+            var stack = player.find(Mining::filler);
+            if (stack == null || pitLift == null || player.inWater() || player.inLava() || player.burning()
+                    || now > pitDeadline || pitCol == null
+                    || feet.x() != pitCol.x() || feet.z() != pitCol.z()) {
+                pitGoalY = 0;
+                pitCol = null;
+                pitLift = null;
+                pitCooldown = now + 240;
+                return null;
+            }
+            if (player.onGround() && feet.y() >= pitGoalY) {
+                pitGoalY = 0;
+                pitCol = null;
+                pitLift = null;
+                pitCooldown = now + 120;
+                pitStuck = 0;
+                searching = 0;
+                opening = null;
+                detourUntil = 0;
+                nextScan = walkTicks;
+                return null;
+            }
+            return pitLift.rise(player, stack);
+        }
+        if (player.inWater() || player.inLava() || player.burning() || !player.onGround()
+                || !player.dimension().equals("minecraft:overworld") || player.y() < 55) {
+            pitSurveying = false;
+            pitStuck = 0;
+            return null;
+        }
+        var feet = Pos.feet(player);
+        if (!feet.equals(pitFeet)) {
+            pitFeet = feet;
+            java.util.Arrays.fill(pitWalls, 0);
+            pitStuck = 0;
+            pitSurveying = false;
+        }
+        if (now < pitCooldown) {
+            return null;
+        }
+        if (!Pillar.recordWalls(player, feet, pitWalls)) {
+            pitSurveying = false;
+            pitStuck = 0;
+            pitCooldown = now + 120;
+            return null;
+        }
+        int goal = Pillar.pitRim(feet, pitWalls, 1);
+        if (goal <= feet.y()) {
+            pitStuck = 0;
+            return null;
+        }
+        if (!pitSurveying && ++pitStuck < 45) {
+            return null;
+        }
+        var stack = player.find(Mining::filler);
+        if (stack == null) {
+            pitStuck = 0;
+            return null;
+        }
+        var up = Controls.look(player.yaw(), -90);
+        if (!Mining.aligned(player, up)) {
+            if (!pitSurveying) {
+                pitSurveyTicks = 0;
+                pitSurveying = true;
+            }
+            if (++pitSurveyTicks <= 5) {
+                return up;
+            }
+            pitSurveying = false;
+            pitCooldown = now + 240;
+            pitStuck = 0;
+            return null;
+        }
+        pitSurveying = false;
+        pitCol = feet;
+        pitGoalY = goal;
+        pitDeadline = now + 240;
+        pitLift = new Pillar();
+        return pitLift.rise(player, stack);
     }
 
     private Controls clearPath(Observation player) {

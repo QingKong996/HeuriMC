@@ -22,11 +22,35 @@ final class Pillar {
     private Pos bank;
     private int scanBank;
     private int bankAfter;
+    private Pos pitCol;
+    private int pitTargetY;
+    private int pitUntil;
 
     Controls surface(Observation player) {
         if (player.y() < 62) {
             surfaceUntil = 0;
+            pitTargetY = 0;
+            pitCol = null;
             return climb(player);
+        }
+        if (pitTargetY > 0) {
+            var feet = Pos.feet(player);
+            var stack = player.find(Mining::filler);
+            if (stack == null || player.inWater() || player.inLava() || player.burning()
+                    || player.tick() > pitUntil || pitCol == null
+                    || feet.x() != pitCol.x() || feet.z() != pitCol.z()) {
+                pitTargetY = 0;
+                pitCol = null;
+                surfaceUntil = player.tick() + 240;
+                return null;
+            }
+            if (player.onGround() && feet.y() >= pitTargetY) {
+                pitTargetY = 0;
+                pitCol = null;
+                survey = 0;
+            } else {
+                return rise(player, stack);
+            }
         }
         if (player.tick() < surfaceUntil) {
             return null;
@@ -46,12 +70,62 @@ final class Pillar {
                 }
             }
             if (!roof) {
+                int[] walls = new int[4];
+                int rim = recordWalls(player, feet, walls) ? pitRim(feet, walls, 2) : 0;
+                var stack = rim > feet.y() ? player.find(Mining::filler) : null;
+                if (stack != null) {
+                    pitCol = feet;
+                    pitTargetY = rim;
+                    pitUntil = player.tick() + 240;
+                    base = feet;
+                    checked = null;
+                    detour = null;
+                    bank = null;
+                    scanBank = 0;
+                    sidesteps = 0;
+                    return rise(player, stack);
+                }
                 surfaceUntil = player.tick() + 600;
                 return null;
             }
             survey = player.tick() + 60;
         }
         return climb(player);
+    }
+
+    static boolean recordWalls(Observation player, Pos feet, int[] walls) {
+        for (var face : player.view().blocks()) {
+            int dx = face.x() - feet.x();
+            int dz = face.z() - feet.z();
+            int dy = face.y() - feet.y();
+            if (Math.abs(dx) <= 1 && Math.abs(dz) <= 1 && dy >= 0 && dy <= 6 && Mining.liquid(face.block())) {
+                return false;
+            }
+            if (dx == 0 && dz == 0 && dy > 0 && !face.block().endsWith("_leaves")) {
+                return false;
+            }
+            if (dy < 1 || dy > 11 || Math.abs(dx) + Math.abs(dz) != 1 || !Navigator.dryGround(face.block())) {
+                continue;
+            }
+            int dir = dx == 1 ? 0 : dx == -1 ? 1 : dz == 1 ? 2 : 3;
+            walls[dir] |= 1 << dy;
+        }
+        return true;
+    }
+
+    static int pitRim(Pos feet, int[] walls, int first) {
+        int minTop = Integer.MAX_VALUE;
+        for (int wall : walls) {
+            if ((wall & (1 << first)) == 0) {
+                return 0;
+            }
+            int top = first;
+            while (top < 11 && (wall & (1 << (top + 1))) != 0) {
+                top++;
+            }
+            minTop = Math.min(minTop, top);
+        }
+        return feet.y() + minTop + 1;
     }
 
     Controls climb(Observation player) {

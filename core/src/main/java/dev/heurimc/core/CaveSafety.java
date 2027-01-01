@@ -310,26 +310,28 @@ final class CaveSafety {
                 }
             }
             if (best == null) {
-                for (var entry : floor.entrySet()) {
-                    if (entry.getValue() < tick) {
-                        continue;
-                    }
-                    var pos = entry.getKey();
-                    if (pos.y() == groundY - 1
-                            && Math.abs(pos.x() + 0.5 - groundX) < 0.81
-                            && Math.abs(pos.z() + 0.5 - groundZ) < 0.81) {
-                        var tile = pos.offset(0, 1, 0);
-                        if (best == null || tile.distance(player) < best.distance(player)) {
-                            best = tile;
-                        }
-                    }
-                }
+                best = overlappingFloor(player, groundX, groundY, groundZ, tick);
             }
             if (best != null) {
                 return best.aim(player).pitch(42).run();
             }
         }
         return Pos.aim(player, groundX, groundY, groundZ).pitch(42).run();
+    }
+
+    private Pos overlappingFloor(Observation player, double x, int y, double z, int tick) {
+        Pos best = null;
+        for (var entry : floor.entrySet()) {
+            var pos = entry.getKey();
+            if (entry.getValue() >= tick && pos.y() == y - 1
+                    && Math.abs(pos.x() + 0.5 - x) < 0.81 && Math.abs(pos.z() + 0.5 - z) < 0.81) {
+                var tile = pos.offset(0, 1, 0);
+                if (best == null || tile.distance(player) < best.distance(player)) {
+                    best = tile;
+                }
+            }
+        }
+        return best;
     }
 
     private void rememberCut(Observation player, Pos feet, Controls action, int tick) {
@@ -535,6 +537,16 @@ final class CaveSafety {
         }
         boolean moving = action.forward() || action.backward();
         boolean overGap = minedGap(feet.x(), feet.y(), feet.z(), tick);
+        // A corner landing can slide into a shaft even after the forward key is released.
+        if (tick - lastJump <= 18 && !moving && !action.attack() && !action.use() && !action.jump()
+                && !hasSafeFloor(feet.x(), feet.y(), feet.z(), tick)) {
+            var edge = overlappingFloor(player, player.x(), feet.y(), player.z(), tick);
+            if (edge != null && edge.distance(player) > 0.62 && !minedGap(edge.x(), edge.y(), edge.z(), tick)
+                    && !solidAt(player, edge.x(), edge.y(), edge.z())
+                    && !solidAt(player, edge.x(), edge.y() + 1, edge.z())) {
+                return edge.aim(player).pitch(65).move(true, false);
+            }
+        }
         if (!moving || action.sneak() && !action.jump()) {
             return overGap && !action.use() && !action.attack() ? action.sneaking() : action;
         }

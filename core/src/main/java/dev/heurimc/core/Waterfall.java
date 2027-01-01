@@ -19,6 +19,9 @@ final class Waterfall {
         if (gap == null || channel != null || player.tick() < nextTry || !player.onGround()) {
             return;
         }
+        if (unsafeDescent(player, gap) || exposed(player)) {
+            return;
+        }
         Pos base = Pos.feet(player).offset(0, -1, 0);
         if (Math.abs(gap.x() - base.x()) + Math.abs(gap.z() - base.z()) != 1 || gap.y() != base.y()) {
             return;
@@ -39,6 +42,11 @@ final class Waterfall {
 
     Controls step(Observation player) {
         if (channel == null) {
+            return null;
+        }
+        if (player.onGround() && !player.inWater() && (exposed(player)
+                || poured != 0 && player.y() <= ledge.y() + 0.05 || unsafeDescent(player, channel))) {
+            finish(player);
             return null;
         }
         if (player.air() < 80 || channel.distance(player) > 3.2 || player.tick() > started + 450) {
@@ -136,5 +144,27 @@ final class Waterfall {
         channel = null;
         nextTry = player.tick() + 140;
         return player.still().sneaking();
+    }
+
+    private static boolean unsafeDescent(Observation player, Pos gap) {
+        for (var face : player.view().blocks()) {
+            if (gap.x() != face.x() || gap.z() != face.z() || face.y() > gap.y()) {
+                continue;
+            }
+            if (face.block().equals("minecraft:lava") || face.block().equals("minecraft:magma_block")
+                    || face.face().equals("up") && face.y() >= gap.y() - 2 && Navigator.dryGround(face.block())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean exposed(Observation player) {
+        return Combat.immediateThreat(player) || player.view().entities().stream().anyMatch(entity ->
+                entity.distance(player) < 16 && switch (entity.type()) {
+                    case "minecraft:skeleton", "minecraft:stray", "minecraft:bogged", "minecraft:parched",
+                         "minecraft:pillager", "minecraft:arrow", "minecraft:trident" -> true;
+                    default -> false;
+                });
     }
 }
