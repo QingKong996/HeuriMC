@@ -15,8 +15,11 @@ final class CrystalCage {
         int highX, highY, highZ;
         int retry;
         int opened;
+        int side;
         int seen = -1;
         int checked = -1;
+        double crystalX = Double.NaN;
+        double crystalZ = Double.NaN;
 
         Cage(Pos at) {
             lowX = highX = at.x();
@@ -39,11 +42,15 @@ final class CrystalCage {
         }
 
         boolean mapped() {
-            return highX - lowX == 4 && highZ - lowZ == 4 && highY - lowY >= 2;
+            return highX - lowX == 4 && highZ - lowZ == 4 && highY - lowY >= 2
+                    || Double.isFinite(crystalX) && (highX - lowX == 4 || highZ - lowZ == 4)
+                    && highY - lowY >= 2;
         }
 
         Pos center() {
-            return new Pos(lowX + 2, highY - 3, lowZ + 2);
+            int cx = highX - lowX == 4 ? lowX + 2 : (int) Math.floor(crystalX);
+            int cz = highZ - lowZ == 4 ? lowZ + 2 : (int) Math.floor(crystalZ);
+            return new Pos(cx, highY - 3, cz);
         }
     }
 
@@ -62,6 +69,7 @@ final class CrystalCage {
     private int shotTicks;
     private int pillarShots;
     private boolean pillarDestroyed;
+    private int approachStuck;
 
     void observe(BlockFace face) {
         if (BARS.equals(face.block())) {
@@ -94,8 +102,15 @@ final class CrystalCage {
 
     void sight(Observation.SeenEntity entity, int tick) {
         for (var cage : cages) {
-            if (cage.mapped() && Math.hypot(entity.hitX() - cage.center().x() - 0.5,
-                    entity.hitZ() - cage.center().z() - 0.5) < 2) {
+            boolean near = cage.mapped()
+                    ? Math.hypot(entity.hitX() - cage.center().x() - 0.5,
+                            entity.hitZ() - cage.center().z() - 0.5) < 2.2
+                    : entity.hitX() >= cage.lowX - 2 && entity.hitX() <= cage.highX + 3
+                            && entity.hitZ() >= cage.lowZ - 2 && entity.hitZ() <= cage.highZ + 3
+                            && Math.abs(entity.hitY() - cage.highY) <= 5;
+            if (near) {
+                cage.crystalX = entity.hitX();
+                cage.crystalZ = entity.hitZ();
                 cage.seen = tick;
             }
         }
@@ -110,7 +125,7 @@ final class CrystalCage {
     }
 
     Controls step(Observation player) {
-        if (chosen == null && player.health() >= 13 && player.onGround() && Mining.pick(player) != null
+        if (chosen == null && player.health() >= 11 && player.onGround() && Mining.pick(player) != null
                 && player.count(DragonFight::arrow) > 0 && player.count("minecraft:bow") > 0) {
             choose(player);
             if (chosen == null) {
@@ -123,7 +138,8 @@ final class CrystalCage {
         if (chosen == null) {
             return null;
         }
-        if (player.tick() > deadline || player.inWater() || elevated() && base.distance(player) > 1.5) {
+        if (player.tick() > deadline || player.inWater()
+                || elevated() && (base.distance(player) > 1.5 || !player.onGround() && base.distance(player) > 0.95)) {
             finish(player, 180);
             return null;
         }
@@ -141,7 +157,7 @@ final class CrystalCage {
         int needed = 0;
         for (var cage : cages) {
             if (cage.mapped() && player.tick() >= cage.retry && cage.seen > cage.checked && cage.opened < 2) {
-                needed = Math.max(needed, cage.lowY - (int) Math.floor(player.y()) + 4);
+                needed = Math.max(needed, cage.lowY - (int) Math.floor(player.y()) + 6);
             }
         }
         if (needed == 0 || player.count(Mining::filler) >= needed) {
@@ -185,7 +201,7 @@ final class CrystalCage {
                 continue;
             }
             double distance = cage.center().distance(player);
-            if (distance < nearest && (cage.opened >= 2 || player.count(Mining::filler) >= cage.lowY - player.y() + 2)) {
+            if (distance < nearest && (cage.opened >= 2 || player.count(Mining::filler) >= cage.lowY - player.y() + 4)) {
                 chosen = cage;
                 nearest = distance;
             }
@@ -195,17 +211,36 @@ final class CrystalCage {
         }
         center = chosen.center();
         boolean alongX = Math.abs(center.x()) > Math.abs(center.z());
-        dx = alongX ? -Integer.signum(center.x()) : 0;
-        dz = alongX ? 0 : -Integer.signum(center.z());
+        int baseDx = alongX ? -Integer.signum(center.x()) : 0;
+        int baseDz = alongX ? 0 : -Integer.signum(center.z());
+        int[][] dirs = {{baseDx, baseDz}, {-baseDz, baseDx}, {baseDz, -baseDx}};
+        int[] d = dirs[chosen.side % dirs.length];
+        dx = d[0];
+        dz = d[1];
         base = center.offset(dx * 4, 0, dz * 4);
         phase = chosen.opened >= 2 ? Phase.AIM : Phase.APPROACH;
         deadline = player.tick() + 1950;
         navigator.reset();
         aiming = 0;
+        approachStuck = 0;
     }
 
     private Controls approach(Observation player) {
-        if (base.distance(player) > 0.66 || !player.onGround()) {
+        double dist = base.distance(player);
+        if (dist > 2.4 && Math.hypot(player.x(), player.z()) < 48 && approachStuck < 16) {
+            if (player.horizontalCollision()) {
+                approachStuck++;
+            } else {
+                approachStuck = Math.max(0, approachStuck - 1);
+            }
+            float yaw = Pos.aim(player, base.x() + 0.5, player.eyeY(), base.z() + 0.5).yaw();
+            if (!Explore.unsafe(player, yaw)) {
+                var move = Controls.look(yaw, 46).move(true, player.horizontalCollision() && player.onGround());
+                return player.food() > 6 ? move.run() : move;
+            }
+            approachStuck = 16;
+        }
+        if (dist > 0.66 || !player.onGround()) {
             return navigator.toward(player, base.x() + 0.5, base.z() + 0.5, 0.4);
         }
         if (base.distance(player) > 0.28) {
@@ -220,7 +255,7 @@ final class CrystalCage {
     }
 
     private Controls climb(Observation player) {
-        if (player.onGround() && player.y() >= center.y() - 2) {
+        if (player.onGround() && player.y() >= center.y() - 1) {
             phase = Phase.OPEN;
             return open(player);
         }
@@ -262,7 +297,7 @@ final class CrystalCage {
     }
 
     private Controls shootFromPillar(Observation player) {
-        if (player.health() < 9 || pillarShots >= 2) {
+        if (player.health() < 9 || pillarShots >= 3) {
             phase = Phase.DESCEND;
             return descend(player);
         }
@@ -271,26 +306,34 @@ final class CrystalCage {
             phase = Phase.DESCEND;
             return descend(player);
         }
-        double targetY = pillarShots == 0 ? center.y() + 1.05 : center.y() + 1.55;
+        double targetY = switch (pillarShots) {
+            case 0 -> center.y() + 1.35;
+            case 1 -> center.y() + 1.7;
+            default -> center.y() + 1.0;
+        };
         var aim = Pos.aim(player, center.x() + 0.5, targetY, center.z() + 0.5).sneaking();
-        if (bow.slot() != player.selectedSlot()) {
-            shotTicks = 0;
-            return Crafting.equip(player, bow.slot()).sneaking();
-        }
-        if (shotTicks == 0 && !Mining.aligned(player, aim)) {
-            return aim;
-        }
-        if (shotTicks < 12) {
-            shotTicks++;
-            return aim.interact();
-        }
-        if (shotTicks == 12) {
-            shotTicks++;
-            return aim;
-        }
-        if (shotTicks < 22) {
+        if (shotTicks <= 18) {
+            if (bow.slot() != player.selectedSlot()) {
+                shotTicks = 0;
+                return Crafting.equip(player, bow.slot()).sneaking();
+            }
+            if (shotTicks == 0 && !Mining.aligned(player, aim)) {
+                return aim;
+            }
+            if (shotTicks < 18) {
+                shotTicks++;
+                return aim.interact();
+            }
             shotTicks++;
             return aim;
+        }
+        if (shotTicks < 30) {
+            shotTicks++;
+            var equip = Combat.arm(player);
+            if (equip != null) {
+                return equip.sneaking();
+            }
+            return player.equipped("minecraft:shield") ? aim.interact() : aim;
         }
         boolean stillThere = false;
         for (var entity : player.view().entities()) {
@@ -355,6 +398,9 @@ final class CrystalCage {
     void finish(Observation player, int delay) {
         if (chosen != null) {
             chosen.retry = player.tick() + delay;
+            if (phase == Phase.CLIMB || phase == Phase.OPEN) {
+                chosen.side++;
+            }
             if (phase == Phase.AIM) {
                 chosen.checked = player.tick() + 18;
             }

@@ -5,6 +5,7 @@ final class WaterLanding {
     private int lastTick = -2;
     private double lastX, lastY, lastZ;
     private Pos water;
+    private int placedAt = -10;
     private int useAfter;
     private int collectUntil;
 
@@ -23,26 +24,35 @@ final class WaterLanding {
         }
         var hit = player.view().crosshair();
         if (water != null) {
-            var look = water.aim(player);
-            if (player.tick() < useAfter) {
-                return !player.onGround() && !player.inWater()
-                        ? look.move(water.distance(player) > 0.22, false) : look;
-            }
-            var bucket = player.find("minecraft:bucket"::equals);
-            if (bucket != null && water.distance(player) < 3 && player.tick() < collectUntil
-                    && Math.abs(water.y() - player.y()) < 3.5) {
-                if (bucket.slot() != player.selectedSlot()) {
-                    return Crafting.equip(player, bucket.slot());
+            if (!player.onGround() && !player.inWater() && player.tick() >= placedAt + 2
+                    && player.count("minecraft:water_bucket") > 0) {
+                water = null;
+                useAfter = 0;
+            } else {
+                var look = water.aim(player);
+                if (player.tick() < useAfter) {
+                    return !player.onGround() && !player.inWater()
+                            ? look.move(water.distance(player) > 0.22, false) : look;
                 }
-                if (player.onGround() || player.inWater()) {
-                    useAfter = player.tick() + 4;
-                    return look.interact();
+                var bucket = player.find("minecraft:bucket"::equals);
+                if (bucket != null && water.distance(player) < 7.0 && player.tick() < collectUntil
+                        && Math.abs(water.y() - player.y()) < 3.5) {
+                    if (player.onGround() || player.inWater()) {
+                        if (water.distance(player) >= 2.7) {
+                            return look.move(true, player.inWater() || player.horizontalCollision());
+                        }
+                        if (bucket.slot() != player.selectedSlot()) {
+                            return Crafting.equip(player, bucket.slot());
+                        }
+                        useAfter = player.tick() + 4;
+                        return look.interact();
+                    }
+                    return look;
                 }
-                return look;
+                water = null;
             }
-            water = null;
         }
-        if (player.inWater() || player.onGround() || fall < 0.62 || player.tick() < useAfter) {
+        if (player.inWater() || player.onGround() || fall < 0.55 || player.tick() < useAfter) {
             return null;
         }
         var bucket = player.find("minecraft:water_bucket"::equals);
@@ -56,13 +66,54 @@ final class WaterLanding {
         double x = player.x() + vx * eta;
         double z = player.z() + vz * eta;
         var down = Pos.aim(player, x, player.y() - 2.5, z);
-        if (hit != null && "up".equals(hit.face()) && player.pitch() > 54
-                && Navigator.dryGround(hit.block()) && player.y() - hit.y() < 4.2
-                && Math.abs(hit.x() + 0.5 - x) < 0.95 && Math.abs(hit.z() + 0.5 - z) < 0.95) {
-            water = Pos.adjacent(hit);
-            useAfter = player.tick() + 5;
-            collectUntil = player.tick() + 17;
-            return player.still().interact();
+        var ground = hit;
+        if (ground == null && player.pitch() > 62) {
+            double best = 1.6;
+            for (var face : player.view().blocks()) {
+                if ("up".equals(face.face()) && Navigator.dryGround(face.block())
+                        && player.y() > face.y()) {
+                    double eyeDist = Math.hypot(Math.hypot(face.x() + 0.5 - player.x(), face.z() + 0.5 - player.z()),
+                            face.y() + 1.0 - player.eyeY());
+                    double d = Math.hypot(face.x() + 0.5 - x, face.z() + 0.5 - z);
+                    if (eyeDist <= 4.35 && d < best) {
+                        best = d;
+                        ground = face;
+                    }
+                }
+            }
+        }
+        if (ground != null && "up".equals(ground.face()) && player.pitch() > 52
+                && Navigator.dryGround(ground.block())) {
+            double eyeDist = Math.hypot(Math.hypot(ground.x() + 0.5 - player.x(), ground.z() + 0.5 - player.z()),
+                    ground.y() + 1.0 - player.eyeY());
+            double tol = player.y() - (ground.y() + 1.0) > 2.2 ? 0.72 : 1.15;
+            if (eyeDist <= 4.4 && Math.abs(ground.x() + 0.5 - x) < tol && Math.abs(ground.z() + 0.5 - z) < tol) {
+                water = Pos.adjacent(ground);
+                placedAt = player.tick();
+                useAfter = player.tick() + 5;
+                collectUntil = player.tick() + 60;
+                return player.still().interact();
+            }
+        }
+        if (player.dimension().equals("minecraft:the_end") && Math.hypot(player.x(), player.z()) > 36) {
+            float centerYaw = Pos.aim(player, 0.5, player.eyeY(), 0.5).yaw();
+            boolean nearGround = false;
+            if (ground != null) {
+                nearGround = true;
+            } else {
+                for (var face : player.view().blocks()) {
+                    if ("up".equals(face.face()) && Navigator.dryGround(face.block())
+                            && face.y() < player.y() && player.y() - face.y() < 9
+                            && Math.hypot(face.x() + 0.5 - x, face.z() + 0.5 - z) < 2.0) {
+                        nearGround = true;
+                        break;
+                    }
+                }
+            }
+            if (!nearGround) {
+                return Controls.look(centerYaw, 80).move(true, false);
+            }
+            return Controls.look(centerYaw, down.pitch()).move(Math.hypot(player.x(), player.z()) > 42, false);
         }
         return down;
     }

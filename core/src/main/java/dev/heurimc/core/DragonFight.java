@@ -17,6 +17,7 @@ final class DragonFight {
     private final List<Crystal> crystals = new ArrayList<>();
     private final CrystalCage cage = new CrystalCage();
     private final Map<Pos, Integer> breath = new HashMap<>();
+    private final java.util.Set<Pos> failedWater = new java.util.HashSet<>();
 
     private boolean ashore;
     private boolean stoneFloor;
@@ -41,10 +42,24 @@ final class DragonFight {
     private float escapeYaw;
     private int dodgeAfter;
     private int wallTurnAfter;
+    private int dodgeStuck;
     private int endermanAlertUntil;
     private int endermanScan;
     private SeenEntity nearEnderman;
     private int nearEndermanSeen;
+    private Pos moat;
+    private Pos lostWater;
+    private int lostWaterSince;
+    private int recoverClicks;
+    private int waterRecoveries;
+    private int moatPlacedAt;
+    private int moatUntil;
+    private int moatPickAfter;
+    private int moatUseAfter;
+    private int moatAfter;
+    private boolean needMoat;
+    private int perchTicks;
+    private int lastCentralDragon = -100;
     private SeenEntity nearCloud;
     private int nearCloudSeen;
     private int scan;
@@ -56,15 +71,22 @@ final class DragonFight {
     private int flankUntil;
     private int flankSide = 1;
     private int flankFlipAt;
+    private int perchAngleIdx;
+    private double prevMeleeRadius;
+    private int lastMeleeTick = -100;
     private double flyX, flyY, flyZ;
     private double flyVx, flyVy, flyVz;
     private int flySeen = -100;
     private int dragonDrawn;
     private int dragonShotAfter;
 
+    private record Shot(Controls aim, int ticks) {}
+
     private int lastTick = -2;
     private int lastGroundTick;
     private float lastHealth;
+    private double prevY;
+    private int critWait;
 
     DragonFight(Combat combat) {
         this.combat = combat;
@@ -77,8 +99,10 @@ final class DragonFight {
         }
         boolean consecutive = now == lastTick + 1;
         boolean hurt = consecutive && player.health() < lastHealth;
+        boolean falling = consecutive && !player.onGround() && player.y() < prevY - 0.02;
         lastTick = now;
         lastHealth = player.health();
+        prevY = player.y();
         if (!consecutive) {
             target = null;
             drawn = 0;
@@ -114,7 +138,7 @@ final class DragonFight {
                 clearance = 0;
             }
             if (!player.onGround() && !player.inWater() && Math.hypot(player.x(), player.z()) > 24
-                    && (now - lastGroundTick > 10 || player.y() < 46)) {
+                    && (now - lastGroundTick >= 2 || player.y() < 46)) {
                 return Pos.aim(player, 0.5, player.eyeY(), 0.5).move(true, false);
             }
             if (cloudClose || cloudTargeted || hurt) {
@@ -148,15 +172,16 @@ final class DragonFight {
                 return action;
             }
         }
-        if (!player.onGround() && !player.inWater() && Math.hypot(player.x(), player.z()) > 24
-                && (now - lastGroundTick > 10 || player.y() < 54)) {
+        if (!player.onGround() && !player.inWater()
+                && Math.hypot(player.x(), player.z()) > 44
+                && (now - lastGroundTick >= 4 || player.y() < 54)) {
             target = null;
             return Pos.aim(player, 0.5, player.eyeY(), 0.5).move(true, false);
         }
 
-        if (player.health() < 13.5f && (player.food() >= 18 || Food.ready(player) > 0)) {
+        if (player.health() < 11.5f && (player.food() >= 18 || Food.ready(player) > 0)) {
             healing = true;
-        } else if (player.health() >= 16.5f || player.food() < 18 && Food.ready(player) == 0) {
+        } else if (player.health() >= 17.5f || player.food() < 18 && Food.ready(player) == 0) {
             healing = false;
         }
 
@@ -165,10 +190,18 @@ final class DragonFight {
             double cz = nearCloud != null ? nearCloud.hitZ() : player.z();
             dodge(player, cx, cz, true, false);
         } else if (hurt) {
-            boolean dragonClose = dragon != null && now - dragonSeen <= 6 && dragon.distance(player) < 11.5;
-            if (dragonClose && player.health() < 13) {
+            boolean endermanClose = nearEnderman != null && now - nearEndermanSeen <= 8
+                    && nearEnderman.distance(player) < 5.0;
+            boolean dragonClose = dragon != null && now - dragonSeen <= 6 && dragon.distance(player) < 13.5;
+            if (endermanClose) {
+                endermanAlertUntil = now + 80;
+                if (player.health() < 15.0f || now >= moatAfter) {
+                    needMoat = true;
+                }
+            }
+            if (dragonClose && player.health() < 9.5f) {
                 dodge(player, 0.5, 0.5, true, true);
-            } else if (!dragonClose) {
+            } else if (!dragonClose && !endermanClose) {
                 endermanAlertUntil = now + 70;
                 if (nearEnderman == null || nearEndermanSeen < now) {
                     endermanScan = 5;
@@ -176,35 +209,88 @@ final class DragonFight {
             }
         }
 
+        if (player.count("minecraft:water_bucket") > 0) {
+            lostWater = null;
+            lostWaterSince = 0;
+            recoverClicks = 0;
+            waterRecoveries = 0;
+            failedWater.clear();
+        }
+        if (!cloudClose && !cloudTargeted && moat != null) {
+            var pool = tendMoat(player, food, now);
+            if (pool != null) {
+                target = null;
+                return pool;
+            }
+        }
+        if (cloudClose || cloudTargeted) {
+            if (moat != null && player.count("minecraft:water_bucket") == 0) {
+                lostWater = moat;
+                lostWaterSince = now;
+            }
+            moat = null;
+            needMoat = false;
+        }
+        if (!cloudClose && !cloudTargeted && moat == null && needMoat && player.onGround() && !player.inWater()
+                && player.count("minecraft:water_bucket") > 0 && Math.hypot(player.x(), player.z()) > 6.5) {
+            var pool = startMoat(player, now);
+            if (pool != null) {
+                target = null;
+                return pool;
+            }
+        }
+        if (now >= endermanAlertUntil) {
+            needMoat = false;
+        }
+        if (!cloudClose && !cloudTargeted && now < endermanAlertUntil
+                && nearEnderman != null && now - nearEndermanSeen <= 6 && nearEnderman.distance(player) < 4.5) {
+            var defense = defendEnderman(player, now);
+            if (defense != null) {
+                target = null;
+                return defense;
+            }
+        }
+
         boolean swimming = player.inWater();
         if (swimming && now >= dodgeUntil) {
             double radius = Math.hypot(player.x(), player.z());
             float outward = Pos.aim(player, 0, player.eyeY(), 0).yaw() + 180;
-            escapeYaw = safestHeading(player, radius < 15 ? outward : outward + 90, false);
+            escapeYaw = safestHeading(player, radius < 15 ? outward : outward + 90, false, true);
             dodgeUntil = now + 12;
         }
         if (now < dodgeUntil) {
             target = null;
+            double radius = Math.hypot(player.x(), player.z());
             if (player.horizontalCollision()) {
-                if (now >= wallTurnAfter) {
-                    escapeYaw = (escapeYaw + 105) % 360;
+                dodgeStuck++;
+                if (dodgeStuck >= 6 && now >= wallTurnAfter) {
+                    float candidate;
+                    if (radius < 22) {
+                        float outward = Pos.aim(player, 0.5, player.eyeY(), 0.5).yaw() + 180;
+                        candidate = (outward + ((now / 10) % 2 == 0 ? 55 : -55) + 360) % 360;
+                    } else {
+                        candidate = (escapeYaw + 105) % 360;
+                    }
+                    escapeYaw = safestHeading(player, candidate, true, true);
                     wallTurnAfter = now + 10;
                     dodgeLockUntil = Math.max(dodgeLockUntil, wallTurnAfter);
+                    dodgeStuck = 0;
                 }
-            } else if (now >= dodgeLockUntil && now % 4 == 0 && now >= wallTurnAfter) {
-                escapeYaw = safestHeading(player, escapeYaw, false);
+            } else {
+                dodgeStuck = 0;
             }
-            double radius = Math.hypot(player.x(), player.z());
-            boolean safeEdge = radius < 36 || !Explore.unsafe(player, escapeYaw);
+            boolean safeEdge = radius < 36 || radius < 44 && !Explore.unsafe(player, escapeYaw);
             if (!safeEdge && now >= wallTurnAfter) {
                 escapeYaw = Pos.aim(player, 0.5, player.eyeY(), 0.5).yaw();
                 wallTurnAfter = now + 10;
                 dodgeLockUntil = wallTurnAfter;
+                dodgeStuck = 0;
             }
-            var escape = Controls.look(escapeYaw, 42).move(true,
-                    swimming || player.horizontalCollision() && player.onGround());
+            boolean hop = swimming || player.onGround() && (player.horizontalCollision() || radius < 38);
+            var escape = Controls.look(escapeYaw, 48).move(true, hop);
             return swimming ? escape : escape.run();
         }
+        dodgeStuck = 0;
 
         if (now < endermanAlertUntil) {
             var defense = defendEnderman(player, now);
@@ -215,16 +301,24 @@ final class DragonFight {
         }
 
         if (healing) {
+            if (nearEnderman != null && now - nearEndermanSeen <= 6 && nearEnderman.distance(player) < 5.0) {
+                endermanAlertUntil = Math.max(endermanAlertUntil, now + 60);
+                var defense = defendEnderman(player, now);
+                if (defense != null) {
+                    target = null;
+                    return defense;
+                }
+            }
             double radius = Math.hypot(player.x(), player.z());
-            if (radius < 16.5) {
+            if (radius < 15.5) {
                 target = null;
                 float outward = Pos.aim(player, 0.5, player.eyeY(), 0.5).yaw() + 180;
-                float safeYaw = safestHeading(player, outward, true);
+                float safeYaw = safestHeading(player, outward, true, true);
                 var step = Controls.look(safeYaw, 40).move(true,
                         player.horizontalCollision() && player.onGround());
                 return player.food() > 6 ? step.run() : step;
             }
-            var meal = food.eat(player);
+            var meal = safeEat(player, food);
             if (meal != null) {
                 target = null;
                 return meal;
@@ -234,28 +328,28 @@ final class DragonFight {
             }
         }
 
+        boolean dragonSitting = dragon != null && now - lastCentralDragon <= 14 && perchTicks >= 12;
         boolean dragonPerched = dragon != null && now - dragonSeen <= 12
                 && Math.hypot(dragon.hitX(), dragon.hitZ()) < 9.5;
-        if (!dragonPerched || player.health() < 12 || player.food() <= 10) {
-            var meal = food.eat(player);
+        if (!cloudClose && !cloudTargeted && !dragonSitting && !dragonPerched && moat == null && lostWater != null
+                && player.count("minecraft:water_bucket") == 0 && player.count("minecraft:bucket") > 0) {
+            var scoop = recoverWater(player, now);
+            if (scoop != null) {
+                target = null;
+                return scoop;
+            }
+        }
+
+        if (!dragonPerched || player.health() < 14 || player.food() <= 14) {
+            var meal = safeEat(player, food);
             if (meal != null) {
                 target = null;
                 return meal;
             }
         }
-        if (player.y() < 55 && player.onGround() && !player.inWater()) {
-            Pos feet = Pos.feet(player);
-            boolean ceiling = false;
-            for (var face : player.view().blocks()) {
-                if (END_STONE.equals(face.block()) && face.y() >= feet.y() + 2 && face.y() <= feet.y() + 8
-                        && face.x() == feet.x() && face.z() == feet.z()) {
-                    ceiling = true;
-                    break;
-                }
-            }
-            if (ceiling) {
-                return climbOut.climb(player);
-            }
+        if (player.y() < 53 && player.onGround() && !player.inWater()
+                && Math.hypot(player.x(), player.z()) < 54) {
+            return climbOut.climb(player);
         }
 
         if (target == null && scan >= 24) {
@@ -265,26 +359,164 @@ final class DragonFight {
             }
         }
 
-        if (!healing && cage.firingAt() == null && dragon != null && now - dragonSeen <= 14
-                && (dragonPerched || dragon.distance(player) < 3.8)) {
-            target = null;
-            var equip = Combat.arm(player);
-            if (equip != null) {
-                return equip;
-            }
-            return melee(player);
-        }
-
         var shot = shoot(player);
         if (shot != null) {
             dragonDrawn = 0;
             return shot;
         }
+
+        boolean safeMelee = player.health() >= 8.0f || player.count(DragonFight::arrow) == 0
+                || player.count("minecraft:bow") == 0;
+        if (!healing && safeMelee && cage.firingAt() == null && dragon != null && now - dragonSeen <= 14
+                && (dragonSitting || dragon.distance(player) < 3.5)) {
+            target = null;
+            var equip = Combat.arm(player);
+            if (equip != null) {
+                return equip;
+            }
+            return melee(player, falling);
+        }
+
         var volley = shootDragon(player);
         return volley != null ? volley : patrol(player);
     }
 
+    private Controls tendMoat(Observation player, Food food, int now) {
+        if (now >= moatPickAfter - 16 && player.count("minecraft:water_bucket") > 0) {
+            moat = null;
+            lostWater = null;
+            moatAfter = now + 110;
+            return null;
+        }
+        if (now > moatUntil + 65 || moat.distance(player) > 5.5) {
+            if (player.count("minecraft:water_bucket") == 0) {
+                lostWater = moat;
+                lostWaterSince = now;
+            }
+            moat = null;
+            return null;
+        }
+        if (nearEnderman != null && now - nearEndermanSeen <= 12 && nearEnderman.distance(player) < 5.0
+                && now < moatUntil + 25) {
+            moatPickAfter = Math.max(moatPickAfter, now + 18);
+        }
+        if (now < moatPickAfter) {
+            if (nearEnderman != null && now - nearEndermanSeen <= 6 && nearEnderman.distance(player) < 3.8) {
+                return combat.strike(player, nearEnderman).move(false, false);
+            }
+            if (now >= moatPlacedAt + 6) {
+                var meal = food.eat(player);
+                if (meal != null) {
+                    return meal.move(false, false);
+                }
+            }
+            return moat.distance(player) > 0.75
+                    ? moat.aim(player).move(true, false) : Controls.look(player.yaw() + 35, 36);
+        }
+        var bucket = player.find("minecraft:bucket"::equals);
+        if (bucket == null) {
+            moat = null;
+            return null;
+        }
+        if (bucket.slot() != player.selectedSlot()) {
+            return Crafting.equip(player, bucket.slot());
+        }
+        var aim = moat.distance(player) < 0.75
+                ? Controls.look(player.yaw(), 90)
+                : Pos.aim(player, moat.x() + 0.5, moat.y() + 0.3, moat.z() + 0.5);
+        if (!Mining.aligned(player, aim)) {
+            return aim;
+        }
+        if (now >= moatUseAfter) {
+            moatUseAfter = now + 4;
+            return aim.interact();
+        }
+        return aim;
+    }
+
+    private Controls safeEat(Observation player, Food food) {
+        var meal = food.eat(player);
+        if (meal != null && meal.use() && !player.inWater()) {
+            return Controls.look(player.yaw(), 52).interact();
+        }
+        return meal;
+    }
+
+    private Controls recoverWater(Observation player, int now) {
+        if (Math.hypot(lostWater.x(), lostWater.z()) > 54 || now - lostWaterSince > 150 || recoverClicks >= 3) {
+            failedWater.add(lostWater);
+            lostWater = null;
+            recoverClicks = 0;
+            waterRecoveries++;
+            return null;
+        }
+        double dist = lostWater.distance(player);
+        if (dist > 2.8) {
+            return travel(player, lostWater.x() + 0.5, lostWater.z() + 0.5, 1.5, true);
+        }
+        var bucket = player.find("minecraft:bucket"::equals);
+        if (bucket == null) {
+            lostWater = null;
+            recoverClicks = 0;
+            return null;
+        }
+        if (bucket.slot() != player.selectedSlot()) {
+            return Crafting.equip(player, bucket.slot());
+        }
+        var aim = dist < 0.75
+                ? Controls.look(player.yaw(), 90)
+                : Pos.aim(player, lostWater.x() + 0.5, lostWater.y() + 0.35, lostWater.z() + 0.5);
+        if (!Mining.aligned(player, aim)) {
+            return aim;
+        }
+        if (now >= moatUseAfter) {
+            moatUseAfter = now + 4;
+            recoverClicks++;
+            return aim.interact();
+        }
+        return aim;
+    }
+
+    private Controls startMoat(Observation player, int now) {
+        if (now < moatAfter && player.health() >= 10.0f) {
+            return null;
+        }
+        var bucket = player.find("minecraft:water_bucket"::equals);
+        if (bucket == null) {
+            return null;
+        }
+        if (bucket.slot() != player.selectedSlot()) {
+            return Crafting.equip(player, bucket.slot());
+        }
+        var down = Controls.look(player.yaw(), 90);
+        if (!Mining.aligned(player, down)) {
+            return down;
+        }
+        var hit = player.view().crosshair();
+        if (hit != null && "up".equals(hit.face()) && Navigator.dryGround(hit.block())) {
+            moat = Pos.adjacent(hit);
+            lostWater = moat;
+            lostWaterSince = now;
+            moatPlacedAt = now;
+            moatPickAfter = now + 32;
+            moatUntil = now + 68;
+            moatUseAfter = now + 4;
+            needMoat = false;
+            return down.interact();
+        }
+        return null;
+    }
+
     private Controls defendEnderman(Observation player, int now) {
+        boolean urgentEnderman = nearEnderman != null && now - nearEndermanSeen <= 8
+                && nearEnderman.distance(player) < 4.5 && player.health() < 13.0f;
+        if (moat == null && (now >= moatAfter || player.health() < 10.0f) && player.onGround() && !player.inWater()
+                && player.count("minecraft:water_bucket") > 0 && urgentEnderman) {
+            var pool = startMoat(player, now);
+            if (pool != null) {
+                return pool;
+            }
+        }
         if (nearEnderman != null && now - nearEndermanSeen <= 8 && nearEnderman.distance(player) < 4.4) {
             endermanScan = 0;
             if (nearEnderman.distance(player) < 3.6) {
@@ -306,7 +538,7 @@ final class DragonFight {
             if (equip != null) {
                 return equip;
             }
-            var turn = Controls.look(player.yaw() + 72, 26);
+            var turn = Controls.look(player.yaw() + 72, 35);
             return player.equipped("minecraft:shield") ? turn.interact() : turn;
         }
         return null;
@@ -317,7 +549,7 @@ final class DragonFight {
             return null;
         }
         double r = Math.hypot(player.x(), player.z());
-        if (r < 76 && stoneFloor && endStoneSteps >= 2) {
+        if (r < 84 && stoneFloor && endStoneSteps >= 2 && player.y() >= 46) {
             return leaveBridge();
         }
         Pos feet = Pos.feet(player);
@@ -374,7 +606,7 @@ final class DragonFight {
             anchor = below;
             boolean onEnd = END_STONE.equals(hit.block());
             endStoneSteps = onEnd ? endStoneSteps + 1 : 0;
-            stoneFloor = onEnd && (Math.hypot(player.x(), player.z()) < 76 || endStoneSteps >= 3);
+            stoneFloor = onEnd && player.y() >= 46 && (Math.hypot(player.x(), player.z()) < 84 || endStoneSteps >= 2);
             edging = false;
             clearance = 0;
         }
@@ -434,6 +666,9 @@ final class DragonFight {
             }
         }
 
+        if (!stoneFloor && destination != null && destination.y() == anchor.y() && next.equals(destination)) {
+            clearance = 1;
+        }
         boolean climb = destination.y() > anchor.y();
         Pos roof = anchor.offset(0, 3, 0);
         while (clearance < (climb ? 3 : 1)) {
@@ -490,29 +725,37 @@ final class DragonFight {
     }
 
     private Controls extend(Observation player, Pos next, int dx, int dz) {
-        double progress = (player.x() - anchor.x() - 0.5) * dx
-                + (player.z() - anchor.z() - 0.5) * dz;
-        if (progress < 0.65) {
-            return next.aim(player).move(true, false).sneaking();
-        }
-        var look = Pos.aim(player, anchor.x() + 0.5 + dx * 0.5,
-                anchor.y() + 0.55, anchor.z() + 0.5 + dz * 0.5);
-        if (player.tick() < useAfter) {
-            return look.sneaking();
-        }
         var material = player.find(Mining::filler);
         if (material == null) {
-            return look.sneaking();
+            return player.still().sneaking();
         }
         if (material.slot() != player.selectedSlot()) {
             return Crafting.equip(player, material.slot()).sneaking();
         }
+        float backYaw = (float) Math.toDegrees(Math.atan2(dx, -dz));
+        var look = Controls.look(backYaw, 80.5f);
         var hit = player.view().crosshair();
-        if (Mining.aligned(player, look) && anchor.matches(hit) && next.equals(Pos.adjacent(hit))) {
-            useAfter = player.tick() + 2;
-            return look.interact().sneaking();
+        double progress = (player.x() - anchor.x() - 0.5) * dx
+                + (player.z() - anchor.z() - 0.5) * dz;
+        if (progress >= 0.95) {
+            anchor = Pos.feet(player).offset(0, -1, 0);
+            if (Math.hypot(player.x(), player.z()) < 54) {
+                edging = false;
+                anchor = null;
+            }
+            return look.retreat().sneaking();
         }
-        return look.sneaking();
+        if (player.horizontalCollision()) {
+            edging = false;
+            anchor = null;
+            return next.aim(player).sneaking();
+        }
+        if (progress >= 0.52 && Mining.aligned(player, look) && player.tick() >= useAfter
+                && anchor.matches(hit) && next.equals(Pos.adjacent(hit))) {
+            useAfter = player.tick() + 2;
+            return look.retreat().sneaking().interact();
+        }
+        return look.retreat().sneaking();
     }
 
     private void observe(Observation player) {
@@ -526,6 +769,7 @@ final class DragonFight {
         var targeted = player.view().targeted();
         double sumDragX = 0, sumDragY = 0, sumDragZ = 0;
         int dragParts = 0;
+        boolean sawCentralLow = false;
         for (var entity : player.view().entities()) {
             double range = entity.distance(player);
             switch (entity.type()) {
@@ -561,14 +805,19 @@ final class DragonFight {
                     sumDragY += entity.hitY();
                     sumDragZ += entity.hitZ();
                     dragParts++;
-                    double refY = fountain != null ? fountain.y() + 2.5 : player.eyeY();
-                    boolean low = Math.abs(entity.hitY() - refY) < 6.5 || Math.abs(entity.hitY() - player.eyeY()) < 6.0;
+                    double refY = fountain != null ? fountain.y() + 2.0 : player.eyeY();
+                    boolean low = Math.abs(entity.hitY() - refY) < 7.0 || Math.abs(entity.hitY() - player.eyeY()) < 6.5;
                     boolean central = Math.hypot(entity.hitX(), entity.hitZ()) < 9.5;
-                    if (range < 4.2 || low && central && range < 28) {
+                    if (low && central) {
+                        sawCentralLow = true;
+                    }
+                    if (range < 4.5 || low && central && range < 30) {
                         double centerDist = Math.hypot(entity.hitX(), entity.hitZ());
-                        double score = centerDist * 1.4 + range * 0.6
-                                + Math.max(0, entity.hitY() - player.eyeY()) * 0.35
-                                - (entity.equals(targeted) && centerDist < 5.5 ? 6.0 : 0);
+                        double d3 = Math.hypot(Math.hypot(entity.hitX() - player.x(), entity.hitZ() - player.z()),
+                                entity.hitY() - player.eyeY());
+                        double score = d3 * 2.0 + centerDist * 0.25
+                                + Math.max(0, entity.hitY() - player.eyeY() - 2.6) * 1.5
+                                - (entity.equals(targeted) ? 10.0 : 0);
                         if (score < bestDragonScore) {
                             bestDragonScore = score;
                             dragon = entity;
@@ -578,21 +827,29 @@ final class DragonFight {
                 }
             }
         }
+        if (sawCentralLow) {
+            perchTicks = now - lastCentralDragon <= 16 ? Math.min(200, perchTicks + Math.max(1, now - lastCentralDragon)) : 1;
+            lastCentralDragon = now;
+        } else if (now - lastCentralDragon > 16) {
+            perchTicks = 0;
+        }
         if (dragParts > 0) {
             double cx = sumDragX / dragParts;
             double cy = sumDragY / dragParts;
             double cz = sumDragZ / dragParts;
             int dt = now - flySeen;
             if (dt >= 1 && dt <= 4) {
-                double vx = (cx - flyX) / dt;
-                double vy = (cy - flyY) / dt;
-                double vz = (cz - flyZ) / dt;
-                double speed = Math.hypot(Math.hypot(vx, vz), vy);
-                if (speed < 1.2) {
+                double jump = Math.hypot(Math.hypot(cx - flyX, cz - flyZ), cy - flyY);
+                if (jump < 3.5 * dt) {
+                    double vx = (cx - flyX) / dt;
+                    double vy = (cy - flyY) / dt;
+                    double vz = (cz - flyZ) / dt;
+                    double speed = Math.hypot(Math.hypot(vx, vz), vy);
                     double cap = speed > 0.75 ? 0.75 / speed : 1.0;
-                    flyVx = flyVx * 0.75 + vx * cap * 0.25;
-                    flyVy = flyVy * 0.75 + vy * cap * 0.25;
-                    flyVz = flyVz * 0.75 + vz * cap * 0.25;
+                    double alpha = jump > 1.8 * dt ? 0.12 : 0.28;
+                    flyVx = flyVx * (1 - alpha) + vx * cap * alpha;
+                    flyVy = flyVy * (1 - alpha) + vy * cap * alpha;
+                    flyVz = flyVz * (1 - alpha) + vz * cap * alpha;
                 }
             } else {
                 flyVx = flyVy = flyVz = 0;
@@ -602,8 +859,27 @@ final class DragonFight {
             flyZ = cz;
             flySeen = now;
         }
+        boolean needWater = lostWater == null && waterRecoveries < 2
+                && player.count("minecraft:water_bucket") == 0
+                && player.count("minecraft:bucket") > 0;
         for (var face : player.view().blocks()) {
             cage.observe(face);
+            if (needWater && "minecraft:water".equals(face.block()) && face.y() >= 48
+                    && Math.hypot(face.x(), face.z()) < 50) {
+                Pos wp = Pos.of(face);
+                boolean nearFailed = false;
+                for (Pos fw : failedWater) {
+                    if (Math.hypot(fw.x() - wp.x(), fw.z() - wp.z()) < 9.0) {
+                        nearFailed = true;
+                        break;
+                    }
+                }
+                if (!nearFailed && (lostWater == null || wp.distance(player) < lostWater.distance(player))) {
+                    lostWater = wp;
+                    lostWaterSince = now;
+                    recoverClicks = 0;
+                }
+            }
             if (("minecraft:fire".equals(face.block()) || "minecraft:lava".equals(face.block()))
                     && Math.abs(face.y() - player.y()) < 2 && Pos.of(face).distance(player) < 2.5) {
                 dodge(player, face.x() + 0.5, face.z() + 0.5, true, false);
@@ -621,8 +897,9 @@ final class DragonFight {
         }
         double dx = player.x() - x;
         double dz = player.z() - z;
+        double currentRadius = Math.hypot(player.x(), player.z());
         float away;
-        if (outward && Math.hypot(player.x(), player.z()) < 26) {
+        if ((outward && currentRadius < 26) || currentRadius < 5.5) {
             away = Pos.aim(player, 0.5, player.eyeY(), 0.5).yaw() + 180;
         } else if (Math.hypot(dx, dz) > 0.3) {
             away = (float) Math.toDegrees(Math.atan2(-dx, dz));
@@ -630,17 +907,18 @@ final class DragonFight {
             double angle = Math.atan2(player.z(), player.x());
             away = (float) Math.toDegrees(Math.atan2(-Math.sin(angle + Math.PI / 2), Math.cos(angle + Math.PI / 2)));
         }
-        if (Math.hypot(player.x(), player.z()) > 34) {
+        if (currentRadius > 34) {
             away = Pos.aim(player, 0.5, player.eyeY(), 0.5).yaw();
         }
-        escapeYaw = safestHeading(player, away, urgent);
-        dodgeUntil = now + (urgent ? 24 : 30);
-        dodgeLockUntil = now + 18;
+        escapeYaw = safestHeading(player, away, urgent, true);
+        dodgeUntil = now + (urgent ? 28 : 32);
+        dodgeLockUntil = dodgeUntil;
         dodgeAfter = now + 8;
+        dodgeStuck = 0;
         navigator.reset();
     }
 
-    private float safestHeading(Observation player, float preferred, boolean urgent) {
+    private float safestHeading(Observation player, float preferred, boolean urgent, boolean avoidCenter) {
         float bestYaw = preferred;
         double best = Double.NEGATIVE_INFINITY;
         double currentRadius = Math.hypot(player.x(), player.z());
@@ -650,7 +928,8 @@ final class DragonFight {
             double angle = Math.toRadians(yaw);
             double dx = -Math.sin(angle);
             double dz = Math.cos(angle);
-            double score = (urgent ? 1.5 : 2.5) * Math.cos(Math.toRadians(turn));
+            double score = (urgent ? 1.5 : 2.5) * Math.cos(Math.toRadians(turn))
+                    + (urgent ? 1.2 : 1.8) * Math.cos(Math.toRadians(yaw - player.yaw()));
             if (currentRadius > 32 && Explore.unsafe(player, yaw)) {
                 score -= 60;
             }
@@ -659,9 +938,13 @@ final class DragonFight {
                 double z = player.z() + dz * step;
                 double radius = Math.hypot(x, z);
                 if (currentRadius > 32) {
-                    score -= Math.max(0, radius - currentRadius) * 4.0;
-                } else {
-                    score -= Math.max(0, radius - 28) * 1.2 + Math.max(0, 4.5 - radius);
+                    score -= Math.max(0, radius - currentRadius) * 2.5;
+                } else if (avoidCenter) {
+                    if (currentRadius < 6.0) {
+                        score += (radius - currentRadius) * 3.5;
+                    } else {
+                        score -= Math.max(0, radius - 28) * 1.2 + Math.max(0, 12.0 - radius) * 6.5;
+                    }
                 }
                 double clearance = 7.0;
                 for (var mark : breath.keySet()) {
@@ -670,8 +953,8 @@ final class DragonFight {
                 if (nearCloud != null && now - nearCloudSeen <= 6) {
                     clearance = Math.min(clearance, Math.hypot(nearCloud.hitX() - x, nearCloud.hitZ() - z));
                 }
-                if (step <= 4 && clearance < 3.6) {
-                    score -= (3.6 - clearance) * 18;
+                if (step <= 4 && clearance < 4.0) {
+                    score -= (4.0 - clearance) * 30;
                 } else {
                     score += clearance;
                 }
@@ -684,62 +967,111 @@ final class DragonFight {
         return bestYaw;
     }
 
-    private Controls melee(Observation player) {
+    private Controls melee(Observation player, boolean falling) {
         int now = player.tick();
         double flat = Math.hypot(dragon.hitX() - player.x(), dragon.hitZ() - player.z());
         double radius = Math.hypot(player.x(), player.z());
+        boolean freshPerch = now - lastMeleeTick > 12;
+        if (freshPerch) {
+            closestApproach = radius;
+            approachProgress = now;
+            flankUntil = 0;
+        } else if (now >= flankUntil && now - lastMeleeTick <= 4 && !player.onGround()
+                && radius - prevMeleeRadius > 0.18 && radius > 5.0) {
+            perchAngleIdx = (perchAngleIdx + 1) % 4;
+            flankUntil = now + 30;
+            closestApproach = radius;
+            approachProgress = now;
+        }
+        prevMeleeRadius = radius;
+        lastMeleeTick = now;
+
         var hit = player.view().targeted();
+        double d3 = Math.hypot(flat, dragon.hitY() - player.eyeY());
         if (hit != null && "minecraft:ender_dragon".equals(hit.type())) {
+            closestApproach = radius;
+            approachProgress = now;
+            flankUntil = 0;
             if (player.attackReady()) {
-                closestApproach = radius;
-                approachProgress = now;
-                return player.still().mine();
+                if (radius <= 10.5 && !player.inWater()) {
+                    if (falling || !player.onGround() && critWait >= 3 || critWait >= 8) {
+                        critWait = 0;
+                        return hit.aim(player).mine();
+                    }
+                    critWait++;
+                    return hit.aim(player).move(false, player.onGround());
+                }
+                critWait = 0;
+                return hit.aim(player).mine();
             }
-            if (radius <= 4.8) {
-                closestApproach = radius;
-                approachProgress = now;
+            critWait = 0;
+            if (radius <= 10.5) {
                 return hit.aim(player);
             }
+        } else {
+            critWait = 0;
         }
+        if (now - dragonSeen <= 3 && d3 <= 4.35 && flat <= 3.1 && !player.inWater()) {
+            closestApproach = radius;
+            approachProgress = now;
+            flankUntil = 0;
+            boolean stepIn = flat > 1.7 && radius > 3.9;
+            return dragon.aim(player).move(stepIn, player.onGround());
+        }
+        double targetAngle = perchAngleIdx * (Math.PI / 2.0);
+        if (nearCloud != null && now - nearCloudSeen <= 15 && Math.hypot(nearCloud.hitX(), nearCloud.hitZ()) < 10) {
+            targetAngle = Math.atan2(-nearCloud.hitZ(), -nearCloud.hitX());
+        }
+        double entryX = 0.5 + 2.2 * Math.cos(targetAngle);
+        double entryZ = 0.5 + 2.2 * Math.sin(targetAngle);
         if (radius > 16.5) {
             closestApproach = radius;
             approachProgress = now;
-            double goalX = 0.5;
-            double goalZ = 0.5;
-            if (nearCloud != null && now - nearCloudSeen <= 15) {
-                double cloudToCenter = Math.hypot(nearCloud.hitX(), nearCloud.hitZ());
-                if (cloudToCenter > 0.5 && cloudToCenter < 10) {
-                    goalX = -nearCloud.hitX() / cloudToCenter * 3.5;
-                    goalZ = -nearCloud.hitZ() / cloudToCenter * 3.5;
+            return travel(player, 0.5 + 4.8 * Math.cos(targetAngle), 0.5 + 4.8 * Math.sin(targetAngle), 2.5, true);
+        }
+        if (radius + 0.4 < closestApproach) {
+            closestApproach = radius;
+            approachProgress = now;
+        } else if (now >= flankUntil && radius > 4.2 && now - approachProgress > 22) {
+            perchAngleIdx = (perchAngleIdx + 1) % 4;
+            flankUntil = now + 34;
+            approachProgress = now;
+            closestApproach = radius;
+        }
+        if (now < flankUntil && radius > 4.2) {
+            closestApproach = radius;
+            approachProgress = now;
+            float toCenter = Pos.aim(player, 0.5, player.eyeY(), 0.5).yaw();
+            float offset = radius > 11.5 ? 74 : (radius < 6.5 ? 88 : 82);
+            float orbitYaw = toCenter + flankSide * offset;
+            if (nearCloud != null && now - nearCloudSeen <= 8) {
+                double rad = Math.toRadians(orbitYaw);
+                double nx = player.x() - Math.sin(rad) * 3.0;
+                double nz = player.z() + Math.cos(rad) * 3.0;
+                if (Math.hypot(nx - nearCloud.hitX(), nz - nearCloud.hitZ()) < 4.2) {
+                    flankSide = -flankSide;
+                    orbitYaw = toCenter + flankSide * offset;
                 }
             }
-            return travel(player, goalX, goalZ, 2.5, true);
-        }
-        if (radius + 0.45 < closestApproach) {
-            closestApproach = radius;
-            approachProgress = now;
-        } else if (radius > 4.2 && now - approachProgress > 10) {
-            flankUntil = now + 22;
-            if (now >= flankFlipAt) {
-                flankSide = -flankSide;
-                flankFlipAt = now + 75;
-            }
-            approachProgress = now;
-            closestApproach = radius;
-        }
-        if (now < flankUntil) {
-            float toCenter = Pos.aim(player, 0.5, player.eyeY(), 0.5).yaw();
-            float tangent = toCenter + flankSide * (radius > 9.5 ? 72 : 55);
-            float safeYaw = safestHeading(player, tangent, false);
-            var flank = Controls.look(safeYaw, 22).move(true,
+            var flank = Controls.look(orbitYaw, -22).move(true,
                     player.horizontalCollision() && player.onGround());
             return player.food() > 6 ? flank.run() : flank;
         }
-        boolean jump = player.onGround() && (player.horizontalCollision()
-                || flat < 2.6 && dragon.hitY() > player.eyeY() + 1.8);
-        var aim = radius > 4.8 ? Pos.aim(player, 0.5, dragon.hitY(), 0.5) : dragon.aim(player);
-        var step = aim.move(radius > 3.6 && flat > 1.7, jump);
-        return radius > 4.8 && player.food() > 6 ? step.run() : step;
+        boolean stepOverRim = player.onGround() && player.horizontalCollision() && radius > 1.5;
+        if (radius > 5.5) {
+            var aim = Pos.aim(player, entryX, dragon.hitY(), entryZ);
+            var step = aim.move(true, stepOverRim);
+            return player.food() > 6 && radius > 6.2 ? step.run() : step;
+        }
+        double targetY = now - dragonSeen <= 3 ? dragon.hitY()
+                : (fountain != null ? fountain.y() + 3.4 : player.y() + 3.4);
+        var aim = now - dragonSeen <= 3 ? dragon.aim(player)
+                : Pos.aim(player, 0.5, targetY, 0.5);
+        boolean moveIn = radius > 1.35 && flat > 1.4;
+        if (moveIn) {
+            return Controls.look(aim.yaw(), aim.pitch()).move(true, stepOverRim);
+        }
+        return aim;
     }
 
     private void remember(Observation player, SeenEntity entity) {
@@ -783,6 +1115,11 @@ final class DragonFight {
                     continue;
                 }
                 if (crystal.shots >= 3 && Math.hypot(crystal.lastX - player.x(), crystal.lastZ - player.z()) < 10) {
+                    continue;
+                }
+                double flat = Math.hypot(crystal.x - player.x(), crystal.z - player.z());
+                double rise = crystal.y - player.eyeY();
+                if (rise > 24 && flat < 38.0 || rise > 18 && flat < rise * 0.92) {
                     continue;
                 }
                 double range = crystal.range(player);
@@ -845,13 +1182,15 @@ final class DragonFight {
             return null;
         }
         int stale = now - flySeen;
-        double estX = flyX + flyVx * Math.min(stale, 8);
-        double estY = flyY + flyVy * Math.min(stale, 8);
-        double estZ = flyZ + flyVz * Math.min(stale, 8);
+        int maxStale = dragonDrawn >= 14 ? 5 : 3;
+        double maxRange = dragonDrawn >= 14 ? 42 : 36;
+        double estX = flyX + flyVx * Math.min(stale, 4);
+        double estY = flyY + flyVy * Math.min(stale, 4);
+        double estZ = flyZ + flyVz * Math.min(stale, 4);
         double dist = Math.hypot(Math.hypot(estX - player.x(), estZ - player.z()), estY - player.eyeY());
         double refY = fountain != null ? fountain.y() + 2.5 : player.eyeY();
-        boolean perched = Math.hypot(estX, estZ) < 8.5 && Math.abs(estY - refY) < 6.0;
-        if (stale > 12 || perched || dist < 9 || dist > 38) {
+        boolean perched = perchTicks >= 8 || Math.hypot(estX, estZ) < 9.5 && Math.abs(estY - refY) < 7.5;
+        if (stale > maxStale || perched || dist < 8 || dist > maxRange) {
             if (dragonDrawn > 0) {
                 dragonDrawn = 0;
                 return player.still().select((player.selectedSlot() + 1) % 9);
@@ -867,15 +1206,25 @@ final class DragonFight {
             dragonDrawn = 0;
             return Crafting.equip(player, bow.slot());
         }
-        double lead = Math.clamp(dist / 2.85, 2.0, 12.0) * 0.55;
-        double px = estX + flyVx * lead;
-        double py = estY + flyVy * Math.min(lead, 2.5);
-        double pz = estZ + flyVz * lead;
-        var arc = ballisticAim(player, px, py, pz);
-        if (arc == null) {
+        var baseShot = ballisticShot(player, estX, estY, estZ);
+        if (baseShot == null) {
             dragonDrawn = 0;
             return null;
         }
+        double lead = Math.min(baseShot.ticks(), 10) * 0.55;
+        double leadY = Math.min(baseShot.ticks(), 4) * 0.30;
+        double hSpd = Math.hypot(flyVx, flyVz);
+        double headX = hSpd > 0.12 ? (flyVx / hSpd) * 1.5 : 0;
+        double headZ = hSpd > 0.12 ? (flyVz / hSpd) * 1.5 : 0;
+        double px = estX + flyVx * lead + headX;
+        double py = estY + flyVy * leadY - 0.3;
+        double pz = estZ + flyVz * lead + headZ;
+        var shot = ballisticShot(player, px, py, pz);
+        if (shot == null) {
+            dragonDrawn = 0;
+            return null;
+        }
+        var arc = shot.aim();
         if (dragonDrawn < 20) {
             var track = Pos.aim(player, estX, estY, estZ);
             if (dragonDrawn == 0 && !Mining.aligned(player, track)) {
@@ -888,11 +1237,11 @@ final class DragonFight {
             return arc.interact();
         }
         dragonDrawn = 0;
-        dragonShotAfter = now + 10;
+        dragonShotAfter = now + 4;
         return arc;
     }
 
-    private static Controls ballisticAim(Observation player, double x, double y, double z) {
+    private static Shot ballisticShot(Observation player, double x, double y, double z) {
         double flat = Math.hypot(x - player.x(), z - player.z());
         double rise = y - player.eyeY();
         double previous = Math.hypot(flat, rise);
@@ -905,7 +1254,7 @@ final class DragonFight {
             if (error <= 0) {
                 double fraction = previous / (previous - error);
                 double correction = drop + fraction * (nextDrop - drop);
-                return Pos.aim(player, x, y + correction, z);
+                return new Shot(Pos.aim(player, x, y + correction, z), tick);
             }
             previous = error;
             drop = nextDrop;
@@ -916,6 +1265,62 @@ final class DragonFight {
     private Controls patrol(Observation player) {
         int now = player.tick();
         double radius = Math.hypot(player.x(), player.z());
+        Crystal vantage = null;
+        for (var crystal : crystals) {
+            if (crystal.seen > 0 && now - crystal.seen < 1200 && crystal.ready <= now
+                    && !cage.behindBars(crystal.x, crystal.z)) {
+                vantage = crystal;
+                break;
+            }
+        }
+        if (vantage != null && !healing && player.count(DragonFight::arrow) > 0 && player.count("minecraft:bow") > 0) {
+            double flat = Math.hypot(vantage.x - player.x(), vantage.z - player.z());
+            double rise = vantage.y - player.eyeY();
+            double d3 = Math.hypot(flat, rise);
+            boolean needReposition = rise > 24 && flat < 38.0 || rise > 18 && flat < rise * 0.94
+                    || d3 > 60.0 || flat < 16.0
+                    || vantage.shots >= 3 && Math.hypot(vantage.lastX - player.x(), vantage.lastZ - player.z()) < 10.5;
+            if (needReposition) {
+                double cr = Math.max(1.0, Math.hypot(vantage.x, vantage.z));
+                double ux = vantage.x / cr;
+                double uz = vantage.z / cr;
+                double sideSign = (vantage.shots % 2 == 0) ? 1.0 : -1.0;
+                double vx = vantage.x - ux * 46.0 - uz * 10.0 * sideSign;
+                double vz = vantage.z - uz * 46.0 + ux * 10.0 * sideSign;
+                if (Math.hypot(player.x() - vx, player.z() - vz) > 3.5) {
+                    return travel(player, vx, vz, 2.5, true);
+                }
+            }
+            var aim = Pos.aim(player, vantage.x, vantage.y, vantage.z);
+            if (Mining.aligned(player, aim) && now - vantage.seen > 4) {
+                vantage.seen = -10000;
+            }
+            return aim;
+        }
+        boolean periodicSweep = now % 500 < 16 && !healing;
+        boolean huntingCrystals = now - lastCrystalSeen < 350 || scan < 24 || periodicSweep;
+        if (!huntingCrystals && !healing) {
+            if (radius > 13.5) {
+                return travel(player, 0.5, 0.5, 10.5, true);
+            }
+            if (radius < 8.5) {
+                float outward = Pos.aim(player, 0.5, player.eyeY(), 0.5).yaw() + 180;
+                float safeYaw = safestHeading(player, outward, false, true);
+                var step = Controls.look(safeYaw, 48).move(true,
+                        player.horizontalCollision() && player.onGround());
+                return player.food() > 6 ? step.run() : step;
+            }
+            if (now - flySeen <= 26) {
+                return Pos.aim(player, flyX, Math.max(flyY, player.eyeY() + 2.6), flyZ);
+            }
+            int frame = scan++ % 16;
+            if (frame < 4) {
+                double fy = fountain != null ? fountain.y() + 4.5 : player.eyeY() + 3.2;
+                return Pos.aim(player, 0.5, fy, 0.5);
+            }
+            float pitch = frame < 10 ? -36 : -56;
+            return Controls.look((frame * 45) % 360, pitch);
+        }
         if (radius > 20) {
             return travel(player, 0.5, 0.5, 6.5, true);
         }
@@ -927,35 +1332,27 @@ final class DragonFight {
         if (scan == 0 || Math.cos(bearing - currentAngle) < 0.35) {
             bearing = currentAngle + 0.45;
         }
-        boolean huntingCrystals = now - lastCrystalSeen < 350 || scan < 24;
         if (now >= scanAfter) {
-            int cycle = huntingCrystals ? 24 : 12;
+            int cycle = 24;
             int frame = scan++ % cycle;
             if (frame == cycle - 1) {
-                scanAfter = now + (huntingCrystals ? 44 : 14);
+                scanAfter = now + 24;
                 if (radius < 22) {
                     bearing = currentAngle + 0.72;
                 }
             }
-            if (!huntingCrystals) {
-                float pitch = frame < 6 ? -22 : -44;
-                return Controls.look((frame * 60) % 360, pitch);
-            }
             float pitch = switch (frame / 8) {
-                case 0 -> -30;
-                case 1 -> -58;
-                default -> 38;
+                case 0 -> -36;
+                case 1 -> -60;
+                default -> 48;
             };
             return Controls.look((scan * 47) % 360, pitch);
         }
-        double orbit = healing ? 19 : huntingCrystals ? 9.5 : 10.5;
+        double orbit = healing ? 19 : ((scan / 24) % 2 == 1 ? 22 : 11);
         double x = 0.5 + orbit * Math.cos(bearing);
         double z = 0.5 + orbit * Math.sin(bearing);
         if (Math.hypot(player.x() - x, player.z() - z) > 1.2) {
             return travel(player, x, z, 0.8, radius > 12);
-        }
-        if (!huntingCrystals && now - flySeen < 80) {
-            return Pos.aim(player, flyX, flyY, flyZ);
         }
         return Pos.aim(player, 0.5, player.y() + 6.0, 0.5);
     }
@@ -963,16 +1360,16 @@ final class DragonFight {
     private Controls travel(Observation player, double x, double z, double stop, boolean sprint) {
         if (Math.hypot(player.x(), player.z()) < 30 && Math.hypot(x, z) < 30) {
             var aim = Pos.aim(player, x, player.y(), z);
-            float yaw = breath.isEmpty() ? aim.yaw() : safestHeading(player, aim.yaw(), false);
+            float yaw = breath.isEmpty() ? aim.yaw() : safestHeading(player, aim.yaw(), false, false);
             boolean advance = Math.hypot(player.x() - x, player.z() - z) > stop;
-            var move = Controls.look(yaw, 35).move(advance,
+            var move = Controls.look(yaw, 48).move(advance,
                     player.horizontalCollision() && player.onGround());
             return sprint && advance && player.food() > 6 ? move.run() : move;
         }
         var move = navigator.toward(player, x, z, stop);
-        if (move.forward() && move.pitch() < 18 && !move.attack() && !move.use()
+        if (move.forward() && move.pitch() < 42 && !move.attack() && !move.use()
                 && move.click() == null && move.hotbar() < 0) {
-            var res = Controls.look(move.yaw(), 24).move(true, move.jump());
+            var res = Controls.look(move.yaw(), 46).move(true, move.jump());
             return sprint && Math.hypot(player.x(), player.z()) < 40 ? res.run() : res;
         }
         return move;
@@ -1010,10 +1407,17 @@ final class DragonFight {
 
         Controls arc(Observation player) {
             double flat = Math.hypot(x - player.x(), z - player.z());
-            double bias = switch (shots % 3) {
-                case 1 -> 0.35;
-                case 2 -> -0.35;
-                default -> 0;
+            boolean tall = y - player.eyeY() > 24;
+            double bias = tall ? switch (shots % 4) {
+                case 0 -> 1.05;
+                case 1 -> 1.45;
+                case 2 -> 0.65;
+                default -> 1.75;
+            } : switch (shots % 4) {
+                case 0 -> 0.55;
+                case 1 -> 1.05;
+                case 2 -> 1.45;
+                default -> 0.15;
             };
             double rise = y + bias + 0.1 - player.eyeY();
             double previous = Math.hypot(flat, rise);
