@@ -41,6 +41,9 @@ final class OreMiner {
     private Pos swimBank;
     private int swimUntil;
     private int lastSwimTick = -100;
+    private int leavePadUntil;
+    private int openWaterUntil;
+    private int bankSeenUntil;
     private Pos danger;
     private Pos escapeStep;
     private int quietUntil;
@@ -70,7 +73,18 @@ final class OreMiner {
         }
         Pos warden = nearbyWarden(player);
         Pos shrieker = null;
+        boolean surface = !visibleOnly && player.y() > 57 && player.onGround();
         for (var face : player.view().blocks()) {
+            if (surface && face.y() >= player.y() - 1.1 && face.face().equals("up")) {
+                if (face.block().equals("minecraft:water")) {
+                    if (Pos.of(face).distance(player) >= WaterEscape.SHORE_RANGE) {
+                        openWaterUntil = now + 60;
+                    }
+                } else if (!WaterEscape.placedPadBlock(face.block()) && WaterPocket.solidEnclosure(face.block())
+                        && Pos.of(face).distance(player) < WaterEscape.SHORE_RANGE) {
+                    bankSeenUntil = now + 100;
+                }
+            }
             if (face.block().equals("minecraft:sculk_shrieker") && Math.abs(face.y() - player.y()) <= 5) {
                 Pos at = Pos.of(face);
                 if (at.distance(player) <= 10 && (shrieker == null || at.distance(player) < shrieker.distance(player))) {
@@ -216,6 +230,7 @@ final class OreMiner {
 
     private Controls mine(Observation player, boolean visibleOnly) {
         if (player.inWater()) {
+            leavePadUntil = 0;
             bridge = null;
             bridgeGap = null;
             Pos targetBank = relocate.swimTarget();
@@ -239,6 +254,19 @@ final class OreMiner {
             return Controls.look(heading, -8).move(true, true);
         }
         var feet = Pos.feet(player);
+        if (!visibleOnly && feet.y() > 57 && player.tick() < openWaterUntil && player.tick() >= bankSeenUntil
+                && !player.inLava() && !player.burning() && player.air() >= 296 && !Combat.immediateThreat(player)
+                && banks.isEmpty()) {
+            if (player.tick() < leavePadUntil && !player.horizontalCollision() && !Explore.unsafe(player, heading)) {
+                return Controls.look(heading, 32).move(true, false);
+            }
+            if (player.onGround() && WaterEscape.standingOnFloatingPad(player, feet)) {
+                var exit = leavePad(player, feet);
+                if (exit != null) {
+                    return exit;
+                }
+            }
+        }
         if (relocate.active()) {
             var action = relocate.step(player, banks);
             if (action != null) {
@@ -466,6 +494,44 @@ final class OreMiner {
         var action = tunnel(player, feet);
         shaft.follow(heading);
         return action;
+    }
+
+    private Controls leavePad(Observation player, Pos feet) {
+        // A few blocks surrounded by open water cannot support a dry shaft.
+        var floor = feet.offset(0, -1, 0);
+        int water = 0;
+        int adjacent = 0;
+        int beyond = 0;
+        for (var face : player.view().blocks()) {
+            if (face.y() != floor.y() || !face.face().equals("up") || !face.block().equals("minecraft:water")) {
+                continue;
+            }
+            water++;
+            int dx = face.x() - floor.x();
+            int dz = face.z() - floor.z();
+            if (dx != 0 && dz != 0) {
+                continue;
+            }
+            int bit = dx > 0 ? 8 : dx < 0 ? 2 : dz > 0 ? 1 : 4;
+            if (Math.abs(dx) + Math.abs(dz) == 1) {
+                adjacent |= bit;
+            } else if (Math.abs(dx) + Math.abs(dz) == 2) {
+                beyond |= bit;
+            }
+        }
+        if (water < 10) {
+            return null;
+        }
+        for (int turn : new int[]{0, 90, 270, 180}) {
+            int yaw = (heading + turn) % 360;
+            if ((adjacent & beyond & (1 << (yaw / 90))) != 0 && !Explore.unsafe(player, yaw)) {
+                abandonDig(player.tick());
+                heading = yaw;
+                leavePadUntil = player.tick() + 10;
+                return Controls.look(yaw, 32).move(true, false);
+            }
+        }
+        return null;
     }
 
     private boolean safeDropStep(Observation player, Pos feet, Observation.SeenEntity entity) {

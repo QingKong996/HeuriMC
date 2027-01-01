@@ -396,11 +396,14 @@ final class WaterPocket {
 
         if (platTarget == null && !platDived && platTries >= 2
                 && player.inWater() && !player.onGround() && player.air() >= 296) {
-            platWaterY = surfaceWaterY(player);
-            platDiveUntil = player.tick() + 12;
-            platDived = true;
-            platScan = 0;
-            return Controls.look(player.yaw(), 40).move(false, false);
+            int waterY = surfaceWaterY(player);
+            if (walledAboveWater(player, waterY)) {
+                platWaterY = waterY;
+                platDiveUntil = player.tick() + 12;
+                platDived = true;
+                platScan = 0;
+                return Controls.look(player.yaw(), 40).move(false, false);
+            }
         }
 
         var filler = player.find(Mining::filler);
@@ -468,10 +471,11 @@ final class WaterPocket {
         }
         if (platScan < 4) {
             platScan++;
-            return Controls.look((player.yaw() + 90) % 360, 45).move(false, stayAfloat(player, waterY));
+            return Controls.look((player.yaw() + 90) % 360, 32).move(false, stayAfloat(player, waterY));
         }
         platScan = 0;
-        if (player.inWater() && !player.onGround() && player.air() >= 296 && !platDived) {
+        if (player.inWater() && !player.onGround() && player.air() >= 296 && !platDived
+                && walledAboveWater(player, waterY)) {
             platWaterY = waterY;
             platDiveUntil = player.tick() + 12;
             platDived = true;
@@ -505,6 +509,9 @@ final class WaterPocket {
     }
 
     private boolean findPlatformSpot(Observation player, int waterY, boolean solidOnly) {
+        if (!walledAboveWater(player, waterY)) {
+            return false;
+        }
         Pos bestTarget = null;
         Pos bestAnchor = null;
         String bestFace = null;
@@ -634,6 +641,32 @@ final class WaterPocket {
         platColumnClicks = 0;
         platUntil = player.tick() + 24;
         return true;
+    }
+
+    private boolean walledAboveWater(Observation player, int waterY) {
+        for (var face : player.view().blocks()) {
+            if (face.y() > waterY && solidEnclosure(face.block())
+                    && Pos.of(face).distance(player) <= 10.0) {
+                return true;
+            }
+        }
+        for (var entry : memory.entrySet()) {
+            Pos pos = entry.getKey();
+            if (pos.y() > waterY && solidEnclosure(entry.getValue().block())
+                    && pos.distance(player) <= 8.0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static boolean solidEnclosure(String block) {
+        return !Mining.liquid(block) && !Mining.vegetation(block)
+                && !block.equals("minecraft:lily_pad")
+                && !block.equals("minecraft:kelp")
+                && !block.equals("minecraft:kelp_plant")
+                && !block.equals("minecraft:seagrass")
+                && !block.equals("minecraft:tall_seagrass");
     }
 
     private static boolean onFaceSide(Observation player, Pos target, int wallDx, int wallDz) {

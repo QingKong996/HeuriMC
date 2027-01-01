@@ -1,9 +1,12 @@
 package dev.heurimc.core;
 
+import dev.heurimc.core.Observation.BlockFace;
+
 import java.util.HashMap;
 import java.util.Map;
 
 final class WaterEscape {
+    static final int SHORE_RANGE = 23;
     private enum PinMode { NONE, DIVE, SWIM_GAP, CLEAR_CEIL }
 
     private static final int[][] CARDINALS = {{0, 1}, {-1, 0}, {0, -1}, {1, 0}};
@@ -41,6 +44,7 @@ final class WaterEscape {
     private float entryYaw;
     private int searchAfter;
     private int survey;
+    private int padSectors;
     private float swimYaw;
     private double remaining;
     private final Map<Pos, Integer> rejected = new HashMap<>();
@@ -120,13 +124,19 @@ final class WaterEscape {
                 if (!crossing && !fromPlatform && wet >= 16 && full) {
                     leaveBank(player, player.yaw());
                 }
-                entryBank = Pos.feet(player);
-                entryBankUntil = player.tick() + 300;
+                Pos feet = Pos.feet(player);
+                if (fromPlatform || standingOnFloatingPad(player, feet)) {
+                    entryBank = null;
+                } else {
+                    entryBank = feet;
+                    entryBankUntil = player.tick() + 300;
+                }
                 shore = null;
                 remaining = Double.POSITIVE_INFINITY;
             }
             pocket.reset();
             survey = 0;
+            padSectors = 0;
             searchAfter = 0;
             wet = 0;
             lastSwim = null;
@@ -226,6 +236,7 @@ final class WaterEscape {
                         waterPinTicks++;
                     }
                 } else if (!Mining.liquid(hit.block()) && Pos.of(hit).distance(player) < 2.2
+                        && !floatingPad(player, hit)
                         && (Mining.pick(player) != null || !WaterPocket.hardBlock(hit.block()))) {
                     int surface = Math.max((int) Math.floor(player.y()) + 1, hit.y() - 1);
                     for (var face : player.view().blocks()) {
@@ -540,6 +551,7 @@ final class WaterEscape {
             shore = null;
         }
         survey = 0;
+        padSectors = 0;
         searchAfter = 0;
     }
 
@@ -573,7 +585,21 @@ final class WaterEscape {
                 }
                 Pos bank = Pos.of(face).offset(0, 1, 0);
                 double distance = bank.distance(player);
-                if (distance >= 23 || distance <= 0.5 || rejected.containsKey(bank)) {
+                if (distance >= SHORE_RANGE) {
+                    continue;
+                }
+                if (floatingPad(player, face)) {
+                    if (distance < 6.5) {
+                        padSectors |= 1 << sector60(bank.aim(player).yaw());
+                    }
+                    if (entryBank != null && Math.abs(bank.y() - entryBank.y()) <= 1
+                            && Math.hypot(bank.x() - entryBank.x(), bank.z() - entryBank.z()) <= 2.5) {
+                        rejected.put(entryBank, player.tick() + 300);
+                        entryBank = null;
+                    }
+                    continue;
+                }
+                if (distance <= 0.5 || rejected.containsKey(bank)) {
                     continue;
                 }
                 boolean flooded = player.view().blocks().stream()
@@ -611,8 +637,10 @@ final class WaterEscape {
                         remaining = entryBank.distance(player);
                         shoreUntil = player.tick() + 48;
                     } else {
+                        swimYaw = clearSwimYaw(swimYaw, padSectors);
                         searchAfter = player.tick() + 82;
                     }
+                    padSectors = 0;
                 }
                 if (shore == null) {
                     return Controls.look(player.yaw() + 60, 16).move(false, true);
@@ -620,6 +648,91 @@ final class WaterEscape {
             }
         }
         survey = 0;
+        padSectors = 0;
         return Controls.look(shore.aim(player).yaw(), 18).move(true, true);
+    }
+
+    static boolean standingOnFloatingPad(Observation player, Pos feet) {
+        Pos below = feet.offset(0, -1, 0);
+        for (var face : player.view().blocks()) {
+            if (below.matches(face) && floatingPad(player, face)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean floatingPad(Observation player, BlockFace face) {
+        String block = face.block();
+        boolean placed = placedPadBlock(block);
+        if (!placed && !Mining.filler(block)) {
+            return false;
+        }
+        int fx = face.x();
+        int fy = face.y();
+        int fz = face.z();
+        boolean waterNear = false;
+        int waterSides = 0;
+        boolean naturalDry = false;
+        int dryMask = 0;
+        for (var other : player.view().blocks()) {
+            int dx = other.x() - fx;
+            int dz = other.z() - fz;
+            if (Math.abs(dx) > 3 || Math.abs(dz) > 3) {
+                continue;
+            }
+            String ob = other.block();
+            int oy = other.y();
+            if (oy >= fy + 1 && oy <= fy + 5 && WaterPocket.solidEnclosure(ob)) {
+                return false;
+            }
+            if (Math.abs(dx) > 2 || Math.abs(dz) > 2) {
+                continue;
+            }
+            if (oy == fy && ob.equals("minecraft:water")) {
+                waterNear = true;
+                if (Math.abs(dx) + Math.abs(dz) == 1) {
+                    int bit = dx == 1 ? 1 : dx == -1 ? 2 : dz == 1 ? 4 : 8;
+                    waterSides |= bit;
+                }
+            }
+            if (other.face().equals("up") && Navigator.dryGround(ob) && !ob.endsWith("_leaves")) {
+                if (oy == fy) {
+                    dryMask |= 1 << ((dx + 2) * 5 + (dz + 2));
+                }
+                if ((oy == fy || oy == fy + 1) && !placedPadBlock(ob)) {
+                    naturalDry = true;
+                }
+            }
+        }
+        if (placed && waterNear && !naturalDry) {
+            return true;
+        }
+        return Integer.bitCount(waterSides) >= 2 && Integer.bitCount(dryMask) <= 2;
+    }
+
+    static boolean placedPadBlock(String block) {
+        return Crafting.cobble(block) || block.equals("minecraft:netherrack") || Crafting.planks(block);
+    }
+
+    private static int sector60(float yaw) {
+        return Math.floorMod(Math.round(yaw / 60.0f), 6);
+    }
+
+    private static float clearSwimYaw(float preferred, int blockedMask) {
+        if (blockedMask == 0) {
+            return preferred;
+        }
+        int start = sector60(preferred);
+        if ((blockedMask & (1 << start)) == 0) {
+            return preferred;
+        }
+        for (int offset : new int[]{1, -1, 2, -2, 3}) {
+            int sector = Math.floorMod(start + offset, 6);
+            if ((blockedMask & (1 << sector)) == 0) {
+                return sector * 60.0f;
+            }
+        }
+        return preferred;
     }
 }
