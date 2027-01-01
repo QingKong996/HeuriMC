@@ -1,5 +1,7 @@
 package dev.heurimc.core;
 
+import java.util.function.Predicate;
+
 final class Shaft {
     private int border;
     private int row;
@@ -24,6 +26,10 @@ final class Shaft {
     }
 
     Controls descend(Observation player) {
+        return descend(player, floor -> false);
+    }
+
+    Controls descend(Observation player, Predicate<Pos> unsafeFloor) {
         if (player.inWater()) {
             reset();
             return Controls.look(player.yaw(), -10).move(true, true);
@@ -36,6 +42,14 @@ final class Shaft {
             row = (int) Math.floor(alongZ ? player.x() : player.z());
             aligned = true;
         }
+        int level = Pos.feet(player).y() - 1;
+        Pos first = alongZ ? new Pos(row, level, border - 1) : new Pos(border - 1, level, row);
+        Pos second = alongZ ? first.offset(0, 0, 1) : first.offset(1, 0, 0);
+        // Reject the entire shaft before moving to the seam or removing either support.
+        if (unsafeFloor.test(first) || unsafeFloor.test(second)) {
+            reset();
+            return null;
+        }
         double centerX = alongZ ? row + 0.5 : border;
         double centerZ = alongZ ? border : row + 0.5;
         if (Math.abs(player.x() - centerX) > 0.2 || Math.abs(player.z() - centerZ) > 0.2) {
@@ -47,15 +61,13 @@ final class Shaft {
             return Pos.aim(player, centerX, player.y() - 1, centerZ).move(true, false).sneaking();
         }
         adjusting = 0;
-        int level = Pos.feet(player).y() - 1;
         if (floor != level) {
             floor = level;
             checked = false;
             missed = 0;
             blocked = 0;
         }
-        int column = checked ? border : border - 1;
-        Pos target = alongZ ? new Pos(row, floor, column) : new Pos(column, floor, row);
+        Pos target = checked ? second : first;
         var aim = target.aim(player);
         if (!Mining.aligned(player, aim)) {
             return aim;
@@ -77,9 +89,8 @@ final class Shaft {
             return reposition(player);
         }
         if (!checked) {
-            Pos other = alongZ ? target.offset(0, 0, 1) : target.offset(1, 0, 0);
             for (var face : player.view().blocks()) {
-                if (other.matches(face) && face.face().equals("up") && Navigator.dryGround(face.block())) {
+                if (second.matches(face) && face.face().equals("up") && Navigator.dryGround(face.block())) {
                     return Mining.breakBlock(player);
                 }
             }

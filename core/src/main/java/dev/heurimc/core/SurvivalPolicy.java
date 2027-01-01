@@ -110,7 +110,8 @@ public final class SurvivalPolicy implements Policy {
                 && (breakTicks < 88 || overworld && breakTicks < 360 && player.onGround()
                 && !player.inWater() && !player.burning() && Mining.pick(player) == null);
         var defense = combat.defend(player, finishBreak || overworld && obsidian.digging(player));
-        if (defense != null) {
+        boolean warden = overworld && player.y() < 55 && OreMiner.nearbyWarden(player) != null;
+        if (defense != null && !(warden && combat.scanning(player))) {
             // A cave scan is shorter than a meal. Keep using the selected food while looking around.
             if (overworld && combat.scanning(player) && food.eating(player)) {
                 var meal = food.eat(player);
@@ -206,7 +207,7 @@ public final class SurvivalPolicy implements Policy {
         if (hide != null) {
             return hide;
         }
-        var forage = obsidian.digging(player) || outfit.preparingGear(player) ? null : supplies.forage(player);
+        var forage = warden || obsidian.digging(player) || outfit.preparingGear(player) ? null : supplies.forage(player);
         if (forage != null) {
             return forage;
         }

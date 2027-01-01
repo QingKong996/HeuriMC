@@ -195,6 +195,11 @@ final class LavaEscape {
         lastY = player.y();
         lastStepTick = now;
         observe(player);
+        // A low ceiling or a higher lava layer may only appear while aiming at the wall.
+        if (pendingPlace != null && !clearHeadroom(pendingPlace, now)) {
+            pendingWall = pendingPlace = null;
+            placeTries = 0;
+        }
         if (player.inLava()) {
             lastLavaTick = now;
             if (lavaSurfaceY == Integer.MIN_VALUE || player.y() >= lavaSurfaceY + 1.25) {
@@ -222,11 +227,7 @@ final class LavaEscape {
         // In lava or airborne jump-apex right after lava
         boolean inLava = player.inLava();
         if (pendingPlace != null) {
-            if (inLava && player.dimension().equals("minecraft:the_nether") && !clearHeadroom(pendingPlace, now)) {
-                // A higher layer of lava can become visible while aiming at a wall.
-                pendingWall = pendingPlace = null;
-                placeTries = 0;
-            } else if (isConfirmedSolid(player, pendingPlace)) {
+            if (isConfirmedSolid(player, pendingPlace)) {
                 dryBanks.put(pendingPlace, now + 80);
                 bank = pendingPlace;
                 bankIsMagma = false;

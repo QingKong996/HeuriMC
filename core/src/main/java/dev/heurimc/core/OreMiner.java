@@ -41,6 +41,10 @@ final class OreMiner {
     private Pos swimBank;
     private int swimUntil;
     private int lastSwimTick = -100;
+    private Pos danger;
+    private Pos escapeStep;
+    private int quietUntil;
+    private int stepUntil;
 
     OreMiner(int depth) {
         this(depth, null, null);
@@ -57,14 +61,22 @@ final class OreMiner {
     }
 
     Controls step(Observation player, boolean visibleOnly) {
-        if (ore == null || player.inWater()) {
+        if (player.inWater()) {
             return mine(player, visibleOnly);
         }
         int now = player.tick();
         if (!banks.isEmpty() && now % 32 == 0) {
             banks.values().removeIf(until -> until <= now);
         }
+        Pos warden = nearbyWarden(player);
+        Pos shrieker = null;
         for (var face : player.view().blocks()) {
+            if (face.block().equals("minecraft:sculk_shrieker") && Math.abs(face.y() - player.y()) <= 5) {
+                Pos at = Pos.of(face);
+                if (at.distance(player) <= 10 && (shrieker == null || at.distance(player) < shrieker.distance(player))) {
+                    shrieker = at;
+                }
+            }
             if (face.block().equals("minecraft:lava") && Math.abs(face.y() - player.y()) < 5
                     && Pos.of(face).distance(player) < 6) {
                 Pos lava = Pos.of(face);
@@ -75,9 +87,26 @@ final class OreMiner {
                 }
             }
         }
+        Pos threat = warden != null ? warden : shrieker;
+        if (threat != null && (warden != null || now >= quietUntil)) {
+            if (now >= quietUntil || !threat.equals(danger)) {
+                escapeStep = null;
+            }
+            if (now >= quietUntil) {
+                abandonDig(now);
+                approach.reset();
+                scan = 0;
+                previous = null;
+            }
+            danger = threat;
+            quietUntil = now + (warden != null ? 320 : 160);
+        }
         var close = seal.closeBreach(player);
         if (close != null) {
             return close;
+        }
+        if (now < quietUntil) {
+            return withdraw(player);
         }
         var action = mine(player, visibleOnly);
         if (action == null) {
@@ -85,21 +114,104 @@ final class OreMiner {
         }
         var hit = player.view().crosshair();
         if (action.attack() && hit != null && banks.getOrDefault(Pos.of(hit), 0) > now) {
-            if (target != null) {
-                skip.put(target, now + 1200);
-                target = null;
-                mined = 0;
-            }
-            bridge = null;
-            bridgeGap = null;
-            swimBank = null;
-            relocate.reset();
-            shaft.reset();
-            nextDescent = now + 180;
+            abandonDig(now);
             return turn(player, Pos.feet(player));
         }
         seal.watch(player, action);
         return action;
+    }
+
+    private void abandonDig(int now) {
+        if (target != null) {
+            skip.put(target, now + 1200);
+            target = null;
+            mined = 0;
+        }
+        bridge = null;
+        bridgeGap = null;
+        swimBank = null;
+        relocate.reset();
+        shaft.reset();
+        descentTicks = descentNoSwing = 0;
+        nextDescent = now + 180;
+    }
+
+    static Pos nearbyWarden(Observation player) {
+        var nearest = player.view().targeted();
+        if (nearest != null && !nearest.type().equals("minecraft:warden")) {
+            nearest = null;
+        }
+        for (var mob : player.view().entities()) {
+            if (mob.type().equals("minecraft:warden")
+                    && (nearest == null || mob.distance(player) < nearest.distance(player))) {
+                nearest = mob;
+            }
+        }
+        return nearest == null || nearest.distance(player) > 18 ? null
+                : new Pos((int) Math.floor(nearest.hitX()), (int) Math.floor(nearest.hitY()),
+                (int) Math.floor(nearest.hitZ()));
+    }
+
+    private Controls withdraw(Observation player) {
+        int now = player.tick();
+        if (!player.onGround()) {
+            return player.still().sneaking();
+        }
+        Pos feet = Pos.feet(player);
+        if (escapeStep != null && (now >= stepUntil || escapeStep.y() != feet.y() || unsafeBank(escapeStep, now)
+                || Math.abs(feet.x() - escapeStep.x()) + Math.abs(feet.z() - escapeStep.z()) != 1)) {
+            if (now >= stepUntil) {
+                blocked.put(escapeStep, now + 40);
+            }
+            escapeStep = null;
+        }
+        if (escapeStep == null) {
+            // Prefer retracing the tunnel and verify each floor again before stepping.
+            int best = Integer.MIN_VALUE;
+            for (int yaw = 0; yaw < 360; yaw += 90) {
+                Pos next = ahead(feet, yaw);
+                int away = (next.x() - feet.x()) * (feet.x() - danger.x())
+                        + (next.z() - feet.z()) * (feet.z() - danger.z());
+                if (away < 0 || blocked.getOrDefault(next, 0) > now || unsafeBank(next, now)) {
+                    continue;
+                }
+                int score = away + (visited.getOrDefault(next, 0) > now ? 24 : 0);
+                if (score > best) {
+                    best = score;
+                    escapeStep = next;
+                }
+            }
+            if (escapeStep == null) {
+                return player.still().sneaking();
+            }
+            stepUntil = now + 36;
+        }
+        var look = escapeStep.offset(0, -1, 0).aim(player).sneaking();
+        boolean floor = false;
+        for (var face : player.view().blocks()) {
+            if (face.x() != escapeStep.x() || face.z() != escapeStep.z()) {
+                continue;
+            }
+            if (face.y() == feet.y() || face.y() == feet.y() + 1) {
+                floor = false;
+                break;
+            }
+            if (face.y() == feet.y() - 1 && face.face().equals("up")
+                    && (Navigator.dryGround(face.block()) || face.block().equals("minecraft:sculk"))
+                    && !Mining.falling(face.block())) {
+                floor = true;
+            }
+        }
+        if (!floor || Explore.unsafe(player, look.yaw())) {
+            if (Mining.aligned(player, look)) {
+                blocked.put(escapeStep, now + 40);
+                escapeStep = null;
+            }
+            return look;
+        }
+        heading = cardinalToward(feet, escapeStep, heading);
+        blocked.put(feet, quietUntil + 300);
+        return look.move(true, false);
     }
 
     private Controls mine(Observation player, boolean visibleOnly) {
@@ -314,7 +426,16 @@ final class OreMiner {
                 }
                 nextDescent = player.tick() + 160;
             } else if (++descentTicks <= 185) {
-                var action = shaft.descend(player).sneaking();
+                int now = player.tick();
+                var descent = shaft.descend(player, floor -> unsafeBank(floor.offset(0, -1, 0), now)
+                        || unsafeBank(floor.offset(0, 1, 0), now));
+                if (descent == null) {
+                    relocate.markBad(feet, now);
+                    descentTicks = descentNoSwing = 0;
+                    nextDescent = now + 180;
+                    return turn(player, feet).sneaking();
+                }
+                var action = descent.sneaking();
                 if (action.attack() && relocate.bridgeFloor(player)) {
                     shaft.reset();
                     relocate.markBad(feet, player.tick());
