@@ -323,13 +323,16 @@ final class NetherCover {
 
     private Pos base(Observation player, SeenEntity enemy) {
         double yaw = Math.toRadians(enemy.aim(player).yaw());
-        return new Pos((int) Math.floor(player.x() - 1.25 * Math.sin(yaw)), origin.y() - 1,
-                (int) Math.floor(player.z() + 1.25 * Math.cos(yaw)));
+        double dx = -Math.sin(yaw);
+        double dz = Math.cos(yaw);
+        int sx = Math.abs(dx) >= Math.abs(dz) ? (dx >= 0 ? 1 : -1) : 0;
+        int sz = Math.abs(dx) >= Math.abs(dz) ? 0 : (dz >= 0 ? 1 : -1);
+        return new Pos(origin.x() + sx, origin.y() - 1, origin.z() + sz);
     }
 
     boolean reinforce(Observation player, SeenEntity enemy) {
         if (reinforced || exits.size() < 2 || player.count(Mining::filler) < 10
-                || Math.abs(Math.IEEEremainder(enemy.aim(player).yaw() - screenYaw, 360)) < 45) {
+                || Math.abs(Math.IEEEremainder(enemy.aim(player).yaw() - screenYaw, 360)) < 25) {
             return false;
         }
         for (var face : player.view().blocks()) {
@@ -337,8 +340,19 @@ final class NetherCover {
                 exits.remove(new Pos(face.x(), origin.y() - 1, face.z()));
             }
         }
+        if (exits.size() < 2) {
+            return false;
+        }
         var flank = base(player, enemy);
-        if (exits.size() < 2 || !exits.contains(flank)) {
+        if (!exits.contains(flank)) {
+            double yaw = Math.toRadians(enemy.aim(player).yaw());
+            double dx = -Math.sin(yaw);
+            double dz = Math.cos(yaw);
+            int sx = Math.abs(dx) < Math.abs(dz) ? (dx >= 0 ? 1 : -1) : 0;
+            int sz = Math.abs(dx) < Math.abs(dz) ? 0 : (dz >= 0 ? 1 : -1);
+            flank = new Pos(origin.x() + sx, origin.y() - 1, origin.z() + sz);
+        }
+        if (!exits.contains(flank)) {
             return false;
         }
         // Cover one exposed side at most, leaving a separate observed way out.

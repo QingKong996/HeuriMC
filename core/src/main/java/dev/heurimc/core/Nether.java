@@ -356,16 +356,18 @@ final class Nether {
         double z = support.z() == landing.z() ? Math.clamp(player.z(), support.z() + 0.1, support.z() + 0.9)
                 : (support.z() + landing.z() + 1) * 0.5;
         var aim = Pos.aim(player, x, support.y() + 0.64, z);
+        boolean towardAnchor = Math.abs(Math.IEEEremainder(aim.yaw() - anchor.yaw(), 360)) <= 65;
         // Keep steering into the visible wall between clicks, even after drifting past the old footing.
         if (player.tick() < catchAfter) {
-            return aim.run();
+            return towardAnchor ? aim.run() : anchor.pitch(56).run();
         }
         if (stack.slot() != player.selectedSlot()) {
-            return stack.slot() < 9 ? aim.run().select(stack.slot()) : Crafting.equip(player, stack.slot());
+            var steer = towardAnchor ? aim.run() : anchor.pitch(56).run();
+            return stack.slot() < 9 ? steer.select(stack.slot()) : Crafting.equip(player, stack.slot());
         }
         // A falling player can pass the next visible wall face before another observation.
         catchAfter = player.tick() + 2;
-        return aim.run().interact();
+        return towardAnchor ? aim.run().interact() : aim.interact();
     }
 
     private Controls leaveEdge(Observation player) {

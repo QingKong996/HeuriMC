@@ -23,6 +23,7 @@ final class WaterPocket {
     private final Map<Pos, Integer> skipped = new HashMap<>();
     private int lastAir = 300;
     private double lastY = Double.NaN;
+    private double floatLowY = Double.NaN;
     private int stallTicks;
     private Pos airPocket;
     private Pos airCandidate;
@@ -73,6 +74,7 @@ final class WaterPocket {
         skipped.clear();
         lastAir = 300;
         lastY = Double.NaN;
+        floatLowY = Double.NaN;
         stallTicks = 0;
         airPocket = null;
         airCandidate = null;
@@ -236,6 +238,11 @@ final class WaterPocket {
         int px = (int) Math.floor(player.x());
         int py = (int) Math.floor(player.y());
         int pz = (int) Math.floor(player.z());
+        if (player.onGround() || Double.isNaN(floatLowY)) {
+            floatLowY = player.y();
+        } else {
+            floatLowY = Math.min(floatLowY, player.y());
+        }
         for (var face : player.view().blocks()) {
             recordFace(face, px, py, pz, tick);
         }
@@ -1260,6 +1267,9 @@ final class WaterPocket {
         double dist = ceiling.y() - player.eyeY();
         if (player.onGround()) {
             return dist > 4.1;
+        }
+        if (!Double.isNaN(floatLowY) && ceiling.y() - (floatLowY + 1.62) > 3.7) {
+            return true;
         }
         return dist > 3.7;
     }

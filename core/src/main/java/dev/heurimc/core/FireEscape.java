@@ -7,15 +7,21 @@ final class FireEscape {
     private final LavaEscape lava = new LavaEscape();
     private final Map<Pos, Integer> recentFire = new HashMap<>();
     private final Map<Pos, Integer> failedFlames = new HashMap<>();
+    private final Map<Pos, Integer> failedPour = new HashMap<>();
     private Pos safe;
     private Pos previous;
     private String dimension;
     private int used = -10;
+    private Pos lastPour;
+    private int pourFails;
     private Pos fireGoal;
     private Pos flame;
     private int punchUntil;
     private int fireGoalUntil;
     private int blazeUntil;
+    private Pos burnPos;
+    private int burnSince;
+    private int footChecked;
 
     Controls step(Observation player) {
         if (!player.dimension().equals(dimension)) {
@@ -25,6 +31,12 @@ final class FireEscape {
             blazeUntil = 0;
             recentFire.clear();
             failedFlames.clear();
+            failedPour.clear();
+            lastPour = null;
+            pourFails = 0;
+            burnPos = null;
+            burnSince = 0;
+            footChecked = 0;
             lava.reset();
         }
         if (player.dimension().equals("minecraft:the_nether")) {
@@ -66,6 +78,8 @@ final class FireEscape {
             lava.clearIdle(player);
             fireGoal = null;
             fireGoalUntil = 0;
+            lastPour = null;
+            pourFails = 0;
             if (player.onGround() && !player.inWater() && (safe == null || safe.distance(player) > 2.1)) {
                 previous = safe;
                 safe = Pos.feet(player);
@@ -83,36 +97,45 @@ final class FireEscape {
         boolean overworldWater = bucket != null && player.dimension().equals("minecraft:overworld");
         boolean pourTarget = false;
         if (overworldWater) {
+            int now = player.tick();
+            failedPour.values().removeIf(until -> until <= now);
+            if (lastPour != null && now - used >= 5) {
+                failedPour.put(lastPour, now + 80);
+                pourFails++;
+                lastPour = null;
+            }
             var hit = player.view().crosshair();
             if (hit != null && !Mining.liquid(hit.block()) && Pos.adjacent(hit).distance(player) < 3.6
-                    && Math.abs(Pos.adjacent(hit).y() - player.y()) < 2.2) {
+                    && Math.abs(Pos.adjacent(hit).y() - player.y()) < 2.2
+                    && failedPour.getOrDefault(Pos.adjacent(hit), 0) <= now) {
                 pourTarget = true;
                 if (bucket.slot() != player.selectedSlot()) {
                     return Crafting.equip(player, bucket.slot()).move(false, player.inLava());
                 }
-                if (player.tick() - used < 5) {
+                if (now - used < 5) {
                     return player.still().move(false, player.inLava());
                 }
-                used = player.tick();
+                used = now;
+                lastPour = Pos.adjacent(hit);
                 return player.still().interact().move(false, player.inLava());
             }
             if (player.onGround() && !player.inLava()) {
                 if (bucket.slot() != player.selectedSlot()) {
                     return Crafting.equip(player, bucket.slot());
                 }
-                if (player.tick() - used < 5) {
+                if (now - used < 5) {
                     return player.still();
                 }
                 return Controls.look(player.yaw(), 90);
             }
-            if (player.inLava()) {
+            if (player.inLava() && pourFails < 2) {
                 var wallAim = waterPourTarget(player);
                 if (wallAim != null) {
                     pourTarget = true;
                     if (bucket.slot() != player.selectedSlot()) {
                         return Crafting.equip(player, bucket.slot()).move(false, true);
                     }
-                    if (player.tick() - used < 5) {
+                    if (now - used < 5) {
                         return player.still().move(false, true);
                     }
                     return wallAim.move(false, true);
@@ -199,15 +222,19 @@ final class FireEscape {
         return null;
     }
 
-    private static Controls waterPourTarget(Observation player) {
+    private Controls waterPourTarget(Observation player) {
         double bestScore = Double.POSITIVE_INFINITY;
         Controls bestAim = null;
         int footY = (int) Math.floor(player.y());
+        int now = player.tick();
         for (var face : player.view().blocks()) {
             if (Mining.liquid(face.block()) || fire(face.block())) {
                 continue;
             }
             Pos adj = Pos.adjacent(face);
+            if (failedPour.getOrDefault(adj, 0) > now) {
+                continue;
+            }
             double d = adj.distance(player);
             if (d < 3.6 && Math.abs(adj.y() - player.y()) < 2.2) {
                 Pos w = Pos.of(face);
@@ -219,7 +246,7 @@ final class FireEscape {
                 if (reach > 4.35) {
                     continue;
                 }
-                double score = d + (w.y() > footY ? 0.0 : 0.4);
+                double score = d + (adj.y() > footY ? 0.0 : w.y() > footY ? 0.5 : 1.6);
                 if (score < bestScore) {
                     bestScore = score;
                     bestAim = Pos.aim(player, (w.x() + adj.x() + 1) * 0.5, aimY, (w.z() + adj.z() + 1) * 0.5);
@@ -283,10 +310,39 @@ final class FireEscape {
             }
         }
         if (flame == null) {
+            if (player.burning()) {
+                Pos feet = Pos.feet(player);
+                if (!feet.equals(burnPos)) {
+                    burnPos = feet;
+                    burnSince = now;
+                }
+                if (player.pitch() >= 60) {
+                    footChecked = now + 75;
+                } else if (failedFlames.getOrDefault(feet, 0) <= now) {
+                    boolean holdingFood = player.inventory().stream().anyMatch(stack ->
+                            stack.slot() == player.selectedSlot() && Food.edible(stack.item()));
+                    if (now - burnSince >= (holdingFood ? 95 : 85) && now >= footChecked && !incomingFireball(player)) {
+                        footChecked = now + 75;
+                        return Controls.look(player.yaw(), 78).sneaking();
+                    }
+                }
+            } else {
+                burnPos = null;
+            }
             return null;
         }
         punchUntil = now + 3;
         return fireAim(player, flame).sneaking();
+    }
+
+    private static boolean incomingFireball(Observation player) {
+        for (var entity : player.view().entities()) {
+            if (entity.type().equals("minecraft:small_fireball") && entity.distance(player) < 16
+                    || entity.type().equals("minecraft:fireball") && entity.distance(player) < 55) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // Afterburn persists away from the flame. Turning to punch it interrupts shield use and cover placement.

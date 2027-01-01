@@ -99,8 +99,9 @@ public final class SurvivalPolicy implements Policy {
         if (player.dimension().equals("minecraft:the_end")) {
             return dragon.step(player, food);
         }
-        if (inNether && player.onGround() && player.food() < 18 && player.health() <= 15
-                && !combat.imminentHit(player)) {
+        if (inNether && player.onGround()
+                && player.food() < (player.health() <= 10 || player.burning() ? 20 : 18)
+                && player.health() <= 15 && !combat.imminentHit(player)) {
             var meal = food.eat(player);
             if (meal != null) {
                 return meal.sneaking();
