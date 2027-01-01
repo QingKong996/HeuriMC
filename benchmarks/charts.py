@@ -3,7 +3,7 @@ import json
 import logging
 import math
 import tempfile
-from collections import defaultdict
+from itertools import groupby
 from pathlib import Path
 
 import numpy as np
@@ -225,10 +225,11 @@ def performance(report, path):
 
 
 def paths(report, source, path):
-    tracks = defaultdict(list)
+    tracks = {}
     with source.open(encoding="utf-8") as stream:
-        for row in csv.DictReader(stream):
-            tracks[int(row["episode"])].append((float(row["dx"]), float(row["dz"])))
+        for number, rows in groupby(csv.DictReader(stream), key=lambda row: int(row["episode"])):
+            tracks[number] = np.fromiter(((float(row["dx"]), float(row["dz"])) for row in rows),
+                                         dtype=(np.float64, 2))
     trials = report["baseline"]["episodes"]
     columns = min(len(trials), max(6, min(12, math.ceil(math.sqrt(len(trials))))))
     rows = math.ceil(len(trials) / columns)
@@ -236,8 +237,6 @@ def paths(report, source, path):
     fig = Figure(figsize=(max(13.4, 1.85 * columns), height), facecolor="#10282d")
     heading(fig, report, f"Movement across {len(trials)} random worlds", dark=True)
     palette = LinearSegmentedColormap.from_list("travel", ["#438c9d", "#75ecd0", "#edfc86"])
-    extent = max((np.ptp(track, axis=0).max() for track in tracks.values()), default=0)
-    span = max(10, math.ceil((extent + 3) / 10) * 10)
     grid = fig.add_gridspec(rows, columns, left=0.055, right=0.945, bottom=0.87 / height, top=1 - 2.22 / height,
                             wspace=0.19, hspace=0.38)
     for cell, trial in zip(grid, trials):
@@ -254,19 +253,28 @@ def paths(report, source, path):
         ax.set_title(f"{trial['horizontalDistance']:.1f} b", loc="right", fontfamily=MONO,
                      color="#c8e1d8", fontsize=9.5)
         cx, cz = (points.min(axis=0) + points.max(axis=0)) / 2
+        span = max(12, np.ptp(points, axis=0).max() * 1.32)
         ax.set_xlim(cx - span / 2, cx + span / 2)
         ax.set_ylim(cz + span / 2, cz - span / 2)
         ax.set_aspect("equal")
-        moving = np.flatnonzero((np.diff(points, axis=0) != 0).any(axis=1))
-        segments = np.stack([points[moving], points[moving + 1]], axis=1)
-        ax.add_collection(LineCollection(segments, cmap=palette, array=moving / max(1, len(points) - 1),
-                                         norm="linear", clim=(0, 1),
-                                         linewidth=1.65, capstyle="round"))
+        # Keep every coordinate, grouping adjacent segments that use the same palette entry.
+        length = len(points) - 1
+        if length:
+            edges = np.linspace(0, length, min(length, palette.N) + 1, dtype=int)
+            segments = [points[start:end + 1] for start, end in zip(edges, edges[1:])]
+            ax.add_collection(LineCollection(segments, cmap=palette, array=edges[:-1] / length,
+                                             norm="linear", clim=(0, 1), linewidth=1.65,
+                                             capstyle="round", joinstyle="round"))
         ax.scatter(*points[0], s=24, facecolors="none", edgecolors="#ffffff", zorder=4)
         died = trial["status"] == "died"
         ax.scatter(*points[-1], s=24, marker="x" if died else "s", color="#ff967d" if died else "#edfc86", zorder=5)
+        unit = 10 ** math.floor(math.log10(span * 0.3))
+        scale = max(step * unit for step in (1, 2, 5) if step * unit <= span * 0.3)
+        ax.plot([0.06, 0.06 + scale / span], [0.065, 0.065], transform=ax.transAxes, color="#96b5b9", lw=1.2)
+        ax.text(0.09 + scale / span, 0.065, f"{scale:g} b", color="#b5cdcf",
+                fontsize=7, transform=ax.transAxes, va="center", fontfamily=MONO)
     fig.text(0.055, 0.38 / height, "○  Spawn      ■  Last observation      ×  Death", color="#d9ede8", fontsize=10)
-    fig.text(0.945, 0.38 / height, f"Path length in blocks    ·    Each panel spans {span} blocks    ·    North up",
+    fig.text(0.945, 0.38 / height, "Path length in blocks    ·    Individual scales    ·    North up",
              ha="right", color="#d9ede8", fontsize=10)
     save(fig, path)
 
@@ -383,6 +391,84 @@ def comparison(history, path):
     save(fig, path)
 
 
+def timelines(report, path):
+    batch, totals = report["baseline"], report["totals"]
+    stages = totals.get("milestones", {})
+    if batch["objective"] not in stages:
+        return
+    colors = {
+        "log": "#9eccc2", "stone_pickaxe": "#4aac98", "iron_pickaxe": "#08796c",
+        "diamond_pickaxe": "#295d82", "ten_obsidian": "#584986", "nether": "#db652b",
+        "blaze_rod": "#f4a344", "ender_pearl": "#abac43", "ender_eye": "#709257",
+        "return_overworld": "#366046", "end": "#a363a2", "dragon_kill": "#74315f",
+        "game_completion": "#152e31",
+    }
+    keys = [key for key in colors if key in stages]
+    goal = batch["objective"]
+    if goal not in keys:
+        keys.append(goal)
+        colors[goal] = BLUE
+    limit = batch["settings"]["ticks"] / 1200
+    n = totals["scheduled"]
+    fig = Figure(figsize=(14, 9.5), facecolor=PAPER)
+    heading(fig, report, "Progress in each world")
+    metrics(fig, [
+        ("Random worlds", f"{n:,}", INK),
+        ("Time limit", f"{limit:g} min", INK),
+        (STAGE_LABELS[goal], f'{stages[goal]["successes"]} / {n}', TEAL),
+        ("Survived", f'{totals["survivalRate"]:.1%}', BLUE),
+    ])
+    ax = axes(fig, [0.055, 0.117, 0.536, 0.46], "x")
+    ax.set_xlim(0, limit)
+    ax.set_ylim(-0.65, n - 0.35)
+    ax.set_yticks([])
+    ax.xaxis.set_major_locator(MaxNLocator(7))
+    ax.xaxis.set_major_formatter("{x:g} min")
+    fig.text(0.055, 0.61, "Furthest milestone reached over time", color=INK, fontsize=12.5, weight="bold")
+    fig.text(0.637, 0.61, "Milestone", color=INK, fontsize=12.5, weight="bold")
+    fig.text(0.858, 0.61, "Worlds", ha="right", color=MUTED, fontsize=10)
+    fig.text(0.945, 0.61, "Median", ha="right", color=MUTED, fontsize=10)
+    palette = ["#d5e0df", *(colors[key] for key in keys)]
+    segments, fills = [], []
+    markers = {"died": ("x", RED), "won": ("D", INK), "error": ("s", MUTED)}
+
+    def rank(trial):
+        reached = trial.get("firstTick", {})
+        furthest = max((i for i, key in enumerate(keys, 1) if key in reached), default=0)
+        return furthest, trial.get("ticks", 0)
+
+    for row, trial in enumerate(sorted(batch["episodes"], key=rank)):
+        reached = trial.get("firstTick", {})
+        end = trial.get("ticks", 0) / 1200
+        events = sorted((reached[key] / 1200, i) for i, key in enumerate(keys, 1) if key in reached)
+        previous, current = 0, 0
+        for when, stage in [*events, (end, len(palette))]:
+            if stage <= current:
+                continue
+            if when > previous:
+                segments.append([(previous, row), (when, row)])
+                fills.append(palette[current])
+            previous, current = when, stage
+        if trial["status"] in markers:
+            marker, color = markers[trial["status"]]
+            ax.scatter(end, row, marker=marker, s=20 if marker == "D" else 10,
+                       color=color, linewidths=0.9, zorder=4, clip_on=False)
+    ax.add_collection(LineCollection(segments, colors=fills, linewidths=min(9, 272 / n), capstyle="butt"))
+    for index, key in enumerate(keys):
+        y = 0.55 - index * min(0.065, 0.415 / max(1, len(keys) - 1))
+        result = stages[key]
+        median = "—" if result["medianTick"] is None else f'{result["medianTick"] / 1200:.1f} min'
+        fig.text(0.637, y, "■", color=colors[key], va="center", fontsize=13)
+        fig.text(0.658, y, STAGE_LABELS[key], color=INK, va="center", fontsize=10)
+        fig.text(0.858, y, str(result["successes"]), ha="right", va="center", color=INK, fontfamily=MONO)
+        fig.text(0.945, y, median, ha="right", va="center", color=MUTED, fontfamily=MONO)
+    fig.text(0.055, 0.038, "Gray · Before first milestone      ×  Death      ◆  Credits      ■  Run error",
+             color=MUTED, fontsize=9.5)
+    fig.text(0.945, 0.038, "Simulated minutes at 20 TPS    ·    Medians among worlds that reached each stage",
+             color=MUTED, fontsize=9.5, ha="right")
+    save(fig, path)
+
+
 def render(directory):
     releases = directory / "releases"
     reports = [json.loads(file.read_text(encoding="utf-8")) for file in releases.glob("*/summary.json")]
@@ -393,6 +479,7 @@ def render(directory):
     progress(reports, directory / "progress.png")
     milestones(reports, directory / "milestones.png")
     comparison(reports, directory / "comparison.png")
+    timelines(latest, directory / "timelines.png")
     performance(latest, directory / "performance.png")
     paths(latest, releases / latest["version"] / "tracks.csv", directory / "paths.png")
 
