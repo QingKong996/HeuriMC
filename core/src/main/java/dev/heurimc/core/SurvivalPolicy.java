@@ -78,6 +78,9 @@ public final class SurvivalPolicy implements Policy {
         if (overworld) {
             bucket.remember(player);
             food.remember(player);
+            if (!seekingStronghold && !portal.building()) {
+                obsidian.remember(player);
+            }
         }
         if (player.dimension().equals("minecraft:the_end")) {
             return dragon.step(player, food);
@@ -89,7 +92,7 @@ public final class SurvivalPolicy implements Policy {
                 return meal.pitch(player.pitch()).sneaking();
             }
         }
-        var defense = combat.defend(player);
+        var defense = combat.defend(player, overworld && obsidian.digging(player));
         if (defense != null) {
             return defense;
         }

@@ -116,6 +116,9 @@ final class Food {
             initialFood = player.food();
             eating = player.tick() + 45;
         }
+        if (player.dimension().equals("minecraft:overworld") && player.onGround() && !player.inWater()) {
+            return Controls.look(player.yaw() + 18, 12).sneaking().interact();
+        }
         return Controls.look(player.yaw(), -65).move(false, player.inWater()).interact();
     }
 

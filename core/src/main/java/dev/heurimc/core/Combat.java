@@ -16,6 +16,7 @@ final class Combat {
     private float health = 20;
     private int scan;
     private int checkBehind;
+    private int caveWatch;
     private int turns;
     private float facing;
     private Pos checked;
@@ -81,7 +82,7 @@ final class Combat {
         return false;
     }
 
-    Controls defend(Observation player) {
+    Controls defend(Observation player, boolean miningObsidian) {
         if (player.health() < health) {
             if (!player.burning()) {
                 scan = 6;
@@ -208,7 +209,7 @@ final class Combat {
                 scan--;
                 return Controls.look(player.yaw() + 65, 10).move(false, player.inWater());
             }
-            return checkRear(player);
+            return miningObsidian ? null : checkRear(player);
         }
         if (ranged(threat.type())) {
             lastRanged = threat;
@@ -336,12 +337,21 @@ final class Combat {
             boolean nether = player.dimension().equals("minecraft:the_nether");
             boolean underground = !nether && player.y() < 55;
             boolean idle = checked != null && checked.distance(player) < 2.8;
+            if (underground && player.tick() >= caveWatch && player.tick() % 6 == 0) {
+                for (var face : player.view().blocks()) {
+                    if (face.y() < player.y() - 4 || face.y() >= player.y() + 5) {
+                        caveWatch = player.tick() + 130;
+                        break;
+                    }
+                }
+            }
+            boolean cave = underground && player.tick() < caveWatch;
             if (player.tick() < checkBehind || !nether && !underground && idle && player.tick() >= alert
-                    || underground && player.tick() >= alert && (idle || player.view().blocks().size() < 26)) {
+                    || underground && !cave && player.tick() >= alert && (idle || player.view().blocks().size() < 26)) {
                 return null;
             }
             checked = Pos.feet(player);
-            checkBehind = player.tick() + (nether ? 48
+            checkBehind = player.tick() + (nether || cave ? 48
                     : !underground && player.tick() >= alert && player.tick() % 24000 < 11500 ? 80 : 36);
             facing = player.yaw();
             turns = 4;

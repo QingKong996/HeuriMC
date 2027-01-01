@@ -10,6 +10,7 @@ final class Obsidian {
     private static final String PICK = "minecraft:diamond_pickaxe";
     private final OreMiner tunnel = new OreMiner(-54);
     private final Navigator shore = new Navigator();
+    private final LavaRoute route = new LavaRoute();
     private final Map<Pos, Integer> cooled = new HashMap<>();
     private final Map<Pos, Integer> missed = new HashMap<>();
     private final Map<Pos, Integer> skipped = new HashMap<>();
@@ -32,8 +33,14 @@ final class Obsidian {
     private int stopDigging;
     private int resumeUntil;
 
+    void remember(Observation player) {
+        if (player.y() < 30 && player.count(PICK) == 0 && player.count(OBSIDIAN) < 10) {
+            route.observe(player);
+        }
+    }
+
     boolean digging(Observation player) {
-        return target != null && mining && player.tick() <= deadline
+        return target != null && (mining || source != null) && player.tick() <= deadline
                 && (Backpack.occupied(player) < 36 || player.count(OBSIDIAN) > 0);
     }
 
@@ -46,6 +53,9 @@ final class Obsidian {
             return drop != null ? drop : player.still().sneaking();
         }
         int age = player.tick() - poured;
+        if (age < 2 && target != null) {
+            return targetSurface(player).sneaking();
+        }
         if (target != null && age >= 2 && player.count(WATER) == 0) {
             var dig = mineInCurrent(player, age);
             if (dig != null) {
@@ -67,7 +77,8 @@ final class Obsidian {
             scan = 5;
             return look.aim(player).sneaking();
         }
-        var aim = Pos.aim(player, source.x() + 0.5, source.y() + 0.6, source.z() + 0.5);
+        double height = age < 24 || age % 20 < 10 ? 0.6 : 0.12;
+        var aim = Pos.aim(player, source.x() + 0.5, source.y() + height, source.z() + 0.5);
         var bucket = player.find("minecraft:bucket"::equals);
         if (age < 14 || bucket == null) {
             return aim.sneaking();
@@ -76,6 +87,9 @@ final class Obsidian {
             return Crafting.equip(player, bucket.slot()).sneaking();
         }
         var hit = player.view().crosshair();
+        if (source.matches(hit) && hit.block().equals("minecraft:water") && age % 5 == 4) {
+            return player.still().interact().sneaking();
+        }
         if (age % 5 == 4 && source.distance(player) < 4
                 && (player.inWater() || hit != null && hit.block().equals("minecraft:water"))) {
             return aim.interact().sneaking();
@@ -180,6 +194,7 @@ final class Obsidian {
         }
         if (target != null) {
             deposit = null;
+            route.found(player);
             approachUntil = player.tick() + 34;
             deadline = player.tick() + 319;
             picked = player.count(OBSIDIAN);
@@ -203,10 +218,12 @@ final class Obsidian {
         if (player.onGround() && player.count(WATER) > 0) {
             var pour = cool(player, 7);
             if (pour != null) {
+                route.found(player);
                 return pour;
             }
         }
-        return tunnel.step(player);
+        var backtrack = route.backtrack(player);
+        return backtrack != null ? backtrack : tunnel.step(player);
     }
 
     private Controls cool(Observation player, double radius) {
