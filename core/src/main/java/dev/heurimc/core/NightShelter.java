@@ -9,6 +9,7 @@ final class NightShelter {
     private final Map<Pos, Integer> badSpots = new HashMap<>();
     private final Map<Pos, Integer> seenLava = new HashMap<>();
     private Pos start;
+    private Pos coveredShaft;
     private int digUntil;
     private int dawn;
     private int retry;
@@ -23,10 +24,64 @@ final class NightShelter {
     private int coverSweeps;
 
     boolean active() {
-        return start != null;
+        return start != null || coveredShaft != null;
+    }
+
+    private Controls waitInShaft(Observation player) {
+        int now = player.tick();
+        var feet = Pos.feet(player);
+        if (!player.onGround() || player.inWater() || player.burning() || player.inLava()
+                || player.freezing() || Combat.immediateThreat(player)
+                || coveredShaft != null && (now >= dawn || !coveredShaft.equals(feet))) {
+            coveredShaft = null;
+            return null;
+        }
+        if (coveredShaft == null) {
+            int time = now % 24000;
+            if (time < 11700 || time > 22900 || player.pitch() > -80
+                    || feet.distance(player) > 0.24 || !roofed(player, feet)) {
+                return null;
+            }
+            coveredShaft = feet;
+            dawn = now + 24300 - time;
+        }
+        return Controls.look(player.yaw(), -90).sneaking();
+    }
+
+    private static boolean roofed(Observation player, Pos feet) {
+        var hit = player.view().crosshair();
+        if (hit == null || !hit.face().equals("down") || !Navigator.dryGround(hit.block())
+                || Mining.falling(hit.block()) || !feet.offset(0, 3, 0).matches(hit)) {
+            return false;
+        }
+        int sides = 0;
+        for (var face : player.view().blocks()) {
+            int dx = face.x() - feet.x();
+            int dz = face.z() - feet.z();
+            if (Math.abs(dx) + Math.abs(dz) != 1) {
+                continue;
+            }
+            if (Mining.liquid(face.block()) && Math.abs(face.y() - feet.y()) <= 3) {
+                return false;
+            }
+            if (face.y() == feet.y() + 2 && Navigator.dryGround(face.block())) {
+                sides |= dx > 0 ? 1 : dx < 0 ? 2 : dz > 0 ? 4 : 8;
+            }
+        }
+        return sides == 15;
     }
 
     Controls step(Observation player, Workshop shop) {
+        return step(player, shop, false);
+    }
+
+    Controls step(Observation player, Workshop shop, boolean ascending) {
+        if (start == null && (ascending || coveredShaft != null)) {
+            var wait = waitInShaft(player);
+            if (wait != null) {
+                return wait;
+            }
+        }
         int now = player.tick();
         var feet = Pos.feet(player);
         if (now % 64 == 0) {

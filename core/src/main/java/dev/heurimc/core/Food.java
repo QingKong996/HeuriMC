@@ -20,7 +20,7 @@ final class Food {
             "minecraft:cooked_salmon", "minecraft:cooked_cod", "minecraft:bread", "minecraft:apple",
             "minecraft:baked_potato", "minecraft:golden_carrot", "minecraft:carrot", "minecraft:melon_slice",
             "minecraft:golden_apple", "minecraft:sweet_berries", "minecraft:glow_berries",
-            "minecraft:beetroot", "minecraft:pumpkin_pie");
+            "minecraft:beetroot", "minecraft:pumpkin_pie", "minecraft:dried_kelp");
     private final Combat combat;
     private record Sighting(SeenEntity animal, int tick) {}
     private final Map<Pos, Sighting> herds = new HashMap<>();
@@ -78,7 +78,7 @@ final class Food {
             case "minecraft:apple", "minecraft:golden_apple" -> 4;
             case "minecraft:carrot" -> 3;
             case "minecraft:melon_slice", "minecraft:sweet_berries", "minecraft:glow_berries" -> 2;
-            case "minecraft:beetroot" -> 1;
+            case "minecraft:beetroot", "minecraft:dried_kelp" -> 1;
             case "minecraft:pumpkin_pie" -> 8;
             default -> 5;
         };

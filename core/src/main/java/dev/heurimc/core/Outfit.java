@@ -38,6 +38,8 @@ final class Outfit {
     private int fuelUntil;
     private int recoveryUntil;
     private int replacePickUntil;
+    private int mealUntil;
+    private int retryMeal;
 
     Outfit(Workshop shop, Food food) {
         this.shop = shop;
@@ -58,14 +60,15 @@ final class Outfit {
                 || shop.hasTable(player) && player.count("minecraft:crafting_table") == 0);
     }
 
-    Controls shelter(Observation player) {
+    Controls shelter(Observation player, boolean ascending) {
         // A shield cannot recover lost health during a long, foodless night on the surface.
-        if (!night.active() && (player.y() < 58 || Food.ready(player) >= 18
+        if (!night.active() && (player.y() < (ascending ? 48 : 58) || Food.ready(player) >= 18
                 || !player.equipped("minecraft:shield") || Food.portions(player) >= 4
                 && player.health() >= 15 && shop.hasFurnace(player))) {
             return null;
         }
-        var action = night.step(player, shop);
+        // Keep the existing roof during the final climb instead of excavating another shelter at dusk.
+        var action = night.step(player, shop, ascending);
         if (action != null && night.active()) {
             int now = player.tick();
             if (provisionsUntil > 0 && now < provisionsUntil + 15800) {
@@ -576,6 +579,37 @@ final class Outfit {
             return pack;
         }
         return rangedSupplies(player);
+    }
+
+    Controls emergencyCook(Observation player) {
+        int now = player.tick();
+        if (player.health() >= 17 || player.food() >= 18 || player.food() <= 6
+                || !player.onGround() || player.inWater() || player.burning() || player.inLava()
+                || player.freezing() || food.eating(player) || Food.ready(player) > 0
+                || now >= mealUntil && now < retryMeal || night.active()
+                || player.y() >= 55 && now % 24000 >= 11300
+                || Combat.immediateThreat(player) || Mining.pick(player) == null
+                || Backpack.occupied(player) >= 36
+                || !shop.hasFurnace(player) && (!shop.hasTable(player) || player.count(Crafting::cobble) < 8)) {
+            return null;
+        }
+        int capacity = Smelting.capacity(player);
+        if (capacity <= 0) {
+            return null;
+        }
+        int missing = 18 - player.food();
+        var meat = player.find(item -> Food.raw(item) && Food.value(item) >= missing);
+        boolean kelp = meat == null && missing <= Math.min(4, capacity)
+                && player.count("minecraft:kelp") >= missing && player.count(Food::raw) == 0
+                && player.count("minecraft:rotten_flesh") == 0;
+        if (meat == null && !kelp) {
+            return null;
+        }
+        if (now >= mealUntil) {
+            mealUntil = now + 400 + (kelp ? 200 * (missing - 1) : 0);
+            retryMeal = mealUntil + 1200;
+        }
+        return kelp ? shop.smelt(player, "minecraft:kelp", missing) : shop.smelt(player, meat.item(), 1);
     }
 
     Controls travel(Observation player) {

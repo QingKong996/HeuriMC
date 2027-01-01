@@ -295,7 +295,14 @@ final class Backpack {
             return 0;
         }
 
-        if (item.equals("minecraft:rotten_flesh") && Food.portions(player) == 0) {
+        if (item.equals("minecraft:rotten_flesh") && (Food.portions(player) == 0
+                || remaining == 0 && player.health() <= 12 && Food.ready(player) == 0)) {
+            return 0;
+        }
+        if (item.equals("minecraft:kelp") && remaining == 0 && player.food() < 18
+                && Food.portions(player) == 0 && (player.count("minecraft:furnace") > 0
+                || player.count("minecraft:crafting_table") > 0 && player.count(Crafting::cobble) >= 8)
+                && Smelting.capacity(player) > 0) {
             return 0;
         }
 

@@ -151,6 +151,12 @@ public final class SurvivalPolicy implements Policy {
         if (escape != null) {
             return escape;
         }
+        if (overworld && !seekingStronghold && !portal.building() && !obsidian.digging(player)) {
+            var cook = outfit.emergencyCook(player);
+            if (cook != null) {
+                return cook;
+            }
+        }
         var eat = inNether && combat.imminentHit(player) ? null : food.eat(player);
         if (eat != null) {
             return eat;
@@ -204,7 +210,7 @@ public final class SurvivalPolicy implements Policy {
         if (portal.building()) {
             return portal.step(player);
         }
-        var hide = obsidian.digging(player) ? null : outfit.shelter(player);
+        var hide = obsidian.digging(player) ? null : outfit.shelter(player, surfacing);
         if (hide != null) {
             return hide;
         }
