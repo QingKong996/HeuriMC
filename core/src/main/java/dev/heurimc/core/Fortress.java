@@ -167,6 +167,24 @@ final class Fortress {
                 && !hazards.containsKey(feet.offset(0, -1, 0));
     }
 
+    void mining(BlockFace hit) {
+        Pos at = Pos.of(hit);
+        surfaces.remove(at.offset(0, 1, 0));
+        occupied.remove(at);
+        deck.remove(at);
+    }
+
+    boolean landingBelow(Observation player) {
+        var column = Pos.feet(player);
+        for (int dy = 0; dy <= 3; dy++) {
+            if (firm(player, column.offset(0, -dy, 0))) {
+                return true;
+            }
+        }
+        return walkUntil > player.tick() && next != null && next.distance(player) < 1.4
+                && next.y() <= player.y() && supported(player, next);
+    }
+
     void backtrack(Observation player, Pos footing) {
         if (next != null && !next.equals(footing)) {
             blockedSteps.put(next, player.tick() + 420);
@@ -908,8 +926,6 @@ final class Fortress {
                 || Mining.pick(player) == null) {
             return false;
         }
-        surfaces.remove(Pos.of(hit).offset(0, 1, 0));
-        occupied.remove(Pos.of(hit));
         return true;
     }
 

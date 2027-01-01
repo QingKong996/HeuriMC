@@ -101,6 +101,11 @@ final class Nether {
         }
         boolean pushed = player.tick() - lastGround == 1 && !player.onGround()
                 && Math.hypot(player.x() - groundX, player.z() - groundZ) > 0.28;
+        if (!player.onGround() && !player.inLava() && footing != null
+                && player.tick() - lastGround <= 14 && player.y() < footing.y() - 1.3
+                && !fortress.landingBelow(player)) {
+            dislodged = player.tick() + 12;
+        }
         if ((health > player.health() || pushed) && player.tick() - lastGround < 5 && !player.inLava()) {
             dislodged = player.tick() + 28;
         }
@@ -126,6 +131,16 @@ final class Nether {
     }
 
     Controls guard(Observation player, Controls action) {
+        var guarded = protect(player, action);
+        var hit = player.view().crosshair();
+        // Collecting materials can remove a block that the route still remembers as a floor.
+        if (guarded.attack() && hit != null && player.view().targeted() == null) {
+            fortress.mining(hit);
+        }
+        return guarded;
+    }
+
+    private Controls protect(Observation player, Controls action) {
         if (footing != null && !player.inLava() && !player.onGround() && player.tick() < dislodged
                 && player.y() >= footing.y() - 16 && player.tick() - lastGround <= 23) {
             var below = new Pos((int) Math.floor(player.x()), footing.y(), (int) Math.floor(player.z()));
@@ -197,7 +212,7 @@ final class Nether {
                 best = score;
             }
         }
-        var anchor = Pos.aim(player, groundX, player.y() - 1, groundZ);
+        var anchor = Pos.aim(player, footing.x() + 0.5, player.y() - 1, footing.z() + 0.5);
         if (support == null) {
             var steer = anchor.pitch(56).run();
             if (stack.slot() == player.selectedSlot()) {
