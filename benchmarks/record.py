@@ -48,9 +48,42 @@ def frames(folder):
             yield frame
 
 
-def load_batch(folder, vision):
+def interrupted_batch(folder, batch):
+    if (folder / "finished.json").exists():
+        raise ValueError(f"Batch is already finalized in {folder}")
+    started = set()
+    failed = []
+    last_write = 0
+    for number in range(1, batch["episodes"] + 1):
+        episode = folder / str(number)
+        artifacts = [episode / name for name in ("trace.jsonl.gz", "trace.jsonl", "summary.json", "timing.json")]
+        writes = [file.stat().st_mtime for file in artifacts if file.is_file()]
+        if not writes:
+            continue
+        started.add(number)
+        last_write = max(last_write, *writes)
+        if not (episode / "timing.json").is_file():
+            failed.append(number)
+    if not started:
+        raise ValueError(f"No started episodes in {folder}")
+    # The last persisted observation is a lower bound on elapsed time after a host interruption.
+    seconds = last_write - datetime.fromisoformat(batch["startedAt"]).timestamp()
+    return started, {"wallSeconds": round(seconds, 6), "failed": failed}
+
+
+def load_batch(folder, vision, *, interrupted=False):
     batch = read(folder / "batch.json")
-    result = read(folder / "finished.json")
+    numbers = range(1, batch["episodes"] + 1)
+    recovery = {}
+    if interrupted:
+        started, result = interrupted_batch(folder, batch)
+        recovery = {"interruption": {
+            "planned": batch["episodes"], "unstarted": sorted(set(numbers) - started),
+            "interrupted": result["failed"], "wallTimeSource": "lastArtifactWrite",
+        }}
+        numbers = sorted(started)
+    else:
+        result = read(folder / "finished.json")
     if batch["version"] != vision["version"]:
         raise ValueError(f"Version mismatch in {folder}")
     failed = set(result["failed"])
@@ -60,10 +93,11 @@ def load_batch(folder, vision):
     settings = {key: batch[key] for key in SETTINGS}
     objective = batch.get("objective", "survival")
     trials = []
-    for number in range(1, batch["episodes"] + 1):
+    for number in numbers:
         episode = folder / str(number)
         if number in failed:
-            trials.append({"number": number, "status": "error"})
+            trials.append({"number": number, "status": "error",
+                           **({"reason": "batch_interrupted"} if interrupted else {})})
             continue
         summary = read(episode / "summary.json")
         timing = read(episode / "timing.json")
@@ -103,6 +137,7 @@ def load_batch(folder, vision):
         raise ValueError(f"Unknown benchmark objective {objective}")
     return {
         "id": folder.name,
+        **recovery,
         **({"revision": batch["revision"]} if batch.get("revision") else {}),
         "startedAt": batch["startedAt"],
         "snapshot": batch["snapshot"],
@@ -135,6 +170,7 @@ def combine_batches(batches):
         sources.append({
             "id": batch["id"], "startedAt": batch["startedAt"], "workers": batch["workers"],
             "wallSeconds": batch["wallSeconds"], "episodes": len(batch["episodes"]),
+            **({"interruption": batch["interruption"]} if "interruption" in batch else {}),
         })
         for trial in batch["episodes"]:
             episodes.append({
@@ -152,7 +188,8 @@ def combine_batches(batches):
         peak = max(peak, active)
         previous = time
     return {
-        **first, "id": sources[0]["id"], "startedAt": sources[0]["startedAt"], "sources": sources,
+        **{key: value for key, value in first.items() if key != "interruption"},
+        "id": sources[0]["id"], "startedAt": sources[0]["startedAt"], "sources": sources,
         "episodes": episodes, "workers": peak, "wallSeconds": elapsed.total_seconds(),
     }
 
@@ -398,16 +435,17 @@ def required_worlds(version):
     return 200 if version == "2.0.0" else DEFAULT_WORLDS
 
 
-def record(batch_path, output, pair_paths=(), parallel_path=None, additional_batches=()):
+def record(batch_path, output, pair_paths=(), parallel_path=None, additional_batches=(), interrupted_batches=()):
     from charts import render
 
     vision = read(ROOT / "simulation/build/reports/vision.json")
     version = vision["version"]
     if not re.fullmatch(r"\d+\.\d+\.\d+", version) or not vision["checks"]:
         raise ValueError("A verified three-part release version is required")
-    paths = [path.resolve() for path in (batch_path, *additional_batches)]
+    paths = [path.resolve() for path in (batch_path, *additional_batches, *interrupted_batches)]
     folders = {path.name: path for path in paths}
-    fresh = [load_batch(path, vision) for path in paths]
+    interrupted = {path.resolve() for path in interrupted_batches}
+    fresh = [load_batch(path, vision, interrupted=path in interrupted) for path in paths]
     baseline = combine_batches(fresh)
     pairs = [replay_pair(normal, fast, batch_path, vision) for normal, fast in pair_paths]
     parallel = load_batch(parallel_path, vision) if parallel_path else None
@@ -485,8 +523,10 @@ if __name__ == "__main__":
     parser.add_argument("batch", type=Path, help="A completed random-world sprint batch in runs/")
     parser.add_argument("--additional-batch", type=Path, action="append", default=[],
                         help="Another fresh batch with the same revision, objective and settings (repeatable)")
+    parser.add_argument("--interrupted-batch", type=Path, action="append", default=[],
+                        help="A stopped batch without finished.json. Count unfinished attempts as errors (repeatable)")
     parser.add_argument("--pair", type=Path, nargs=2, action="append", default=[], metavar=("REALTIME", "SPRINT"))
     parser.add_argument("--parallel", type=Path, help="An independent multi-worker validation batch")
     parser.add_argument("--output", type=Path, default=ROOT / "benchmarks")
     args = parser.parse_args()
-    record(args.batch, args.output, args.pair, args.parallel, args.additional_batch)
+    record(args.batch, args.output, args.pair, args.parallel, args.additional_batch, args.interrupted_batch)

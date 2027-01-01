@@ -438,6 +438,59 @@ def nether_entry(history, path):
     save(fig, path)
 
 
+def reach(report, path):
+    from record import interval
+
+    trials = report["baseline"]["episodes"]
+    verified = [trial for trial in trials if trial["status"] != "error"]
+    stages = report["totals"].get("milestones", {})
+    if not stages or not verified:
+        return
+    keys = [key for key in ("log", "stone_pickaxe", "iron_ingot", "iron_pickaxe", "water_bucket",
+                            "diamond", "diamond_pickaxe", "ten_obsidian", "nether", "blaze_rod",
+                            "ender_pearl", "ender_eye", "end", "dragon_kill", "game_completion") if key in stages]
+    if not keys:
+        return
+    batch = report["baseline"]
+    errors = len(trials) - len(verified)
+    stopped = sum(t.get("reason") == "batch_interrupted" for t in trials)
+    height = max(7.6, 3.9 + len(keys) * 0.47)
+    fig = Figure(figsize=(12.8, height), facecolor=PAPER)
+    heading(fig, report, "Milestone reach in fresh worlds")
+    metrics(fig, [
+        ("All attempts", f"{len(trials):,}", INK),
+        ("Verified traces", f"{len(verified):,}", TEAL),
+        ("Run errors", f"{errors:,}", RED if errors else MUTED),
+        ("Tick limit", f"{batch['settings']['ticks']:,}", INK),
+    ])
+    fig.text(0.055, 0.602, "Milestone", color=MUTED, size=10)
+    fig.text(0.254, 0.602, "All attempts    /    95% Wilson interval", color=MUTED, size=10)
+    for x, label in [(0.713, "Reached"), (0.826, "All attempts"), (0.945, "Verified only")]:
+        fig.text(x, 0.602, label, color=MUTED, size=10, ha="right")
+    ax = axes(fig, [0.254, 0.131, 0.39, 0.433], "x")
+    ax.set(xlim=(0, 1), ylim=(len(keys) - 0.5, -0.5), yticks=[])
+    ax.xaxis.set_major_formatter(PercentFormatter(xmax=1, decimals=0))
+    for row, key in enumerate(keys):
+        value = stages[key]
+        count = value["successes"]
+        rate = count / len(trials)
+        color = TEAL if key == batch["objective"] else BLUE
+        style = "bold" if key == batch["objective"] else "normal"
+        ypos = 0.564 - 0.433 * (row + 0.5) / len(keys)
+        fig.text(0.055, ypos, STAGE_LABELS[key], va="center", color=INK, size=11, weight=style)
+        ax.barh(row, rate, color=color, alpha=0.12, height=0.55)
+        lower, upper = interval(count, len(trials))
+        ax.hlines(row, lower, upper, color=color, linewidth=2.4)
+        ax.plot(rate, row, "o", ms=6.8, color=color, clip_on=False)
+        for x, text, ink in [(0.713, str(count), INK), (0.826, f"{rate:.1%}", color),
+                             (0.945, f"{count / len(verified):.1%}", MUTED)]:
+            fig.text(x, ypos, text, va="center", ha="right", family=MONO, size=11, color=ink, weight=style)
+    fig.text(0.055, 0.042, "Verified traces include deaths, timeouts and wins.", color=MUTED, size=9.5)
+    note = f"{stopped} interrupted attempts counted as errors" if stopped else "Each milestone counts once per run"
+    fig.text(0.945, 0.042, note, color=MUTED, ha="right", size=9.5)
+    save(fig, path)
+
+
 def timelines(report, path):
     batch, totals = report["baseline"], report["totals"]
     stages = totals.get("milestones", {})
@@ -527,6 +580,7 @@ def render(directory):
     milestones(reports, directory / "milestones.png")
     comparison(reports, directory / "comparison.png")
     nether_entry(reports, directory / "nether.png")
+    reach(latest, directory / "reach.png")
     timelines(latest, directory / "timelines.png")
     performance(latest, directory / "performance.png")
     paths(latest, releases / latest["version"] / "tracks.csv", directory / "paths.png")
