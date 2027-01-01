@@ -380,7 +380,13 @@ final class Outfit {
         }
         if (bankY > 0 && (furnace || player.tick() >= shelterUntil)) {
             if ((!player.onGround() || player.y() < bankY - 1) && player.tick() < shelterUntil + 600) {
-                return restock.climb(player);
+                if (player.y() < 62 || !player.onGround()) {
+                    return restock.climb(player);
+                }
+                var exit = restock.surface(player);
+                if (exit != null) {
+                    return exit;
+                }
             }
             bankY = 0;
             shelter = null;

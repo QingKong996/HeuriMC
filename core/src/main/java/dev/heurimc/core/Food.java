@@ -57,6 +57,16 @@ final class Food {
         return points(player, false);
     }
 
+    static int bestReadyValue(Observation player) {
+        int best = 0;
+        for (var stack : player.inventory()) {
+            if (stack.slot() < 36 && READY.contains(stack.item())) {
+                best = Math.max(best, value(stack.item()));
+            }
+        }
+        return best;
+    }
+
     private static int points(Observation player, boolean includeRaw) {
         int total = 0;
         for (var stack : player.inventory()) {

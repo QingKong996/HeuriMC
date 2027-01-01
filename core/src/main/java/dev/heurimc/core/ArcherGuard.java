@@ -42,9 +42,13 @@ final class ArcherGuard {
     private int passUntil;
 
     static boolean archer(String type) {
+        return bowArcher(type) || type.equals("minecraft:pillager");
+    }
+
+    static boolean bowArcher(String type) {
         return switch (type) {
             case "minecraft:skeleton", "minecraft:stray", "minecraft:bogged",
-                    "minecraft:parched", "minecraft:pillager" -> true;
+                    "minecraft:parched" -> true;
             default -> false;
         };
     }
@@ -63,7 +67,7 @@ final class ArcherGuard {
         for (var entity : player.view().entities()) {
             if (archer(entity.type()) && entity.distance(player) < 16) {
                 shooters++;
-                if (entity.type().equals("minecraft:skeleton") && player.dimension().equals("minecraft:overworld")
+                if (bowArcher(entity.type()) && player.dimension().equals("minecraft:overworld")
                         && (skeletonSeen != now || entity.distance(player) < skeleton.distance(player))) {
                     skeleton = entity;
                     skeletonSeen = now;

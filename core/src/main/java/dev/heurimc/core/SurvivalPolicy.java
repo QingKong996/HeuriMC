@@ -121,7 +121,9 @@ public final class SurvivalPolicy implements Policy {
             return dragon.step(player, food);
         }
         if (inNether && player.onGround()
-                && player.food() < (player.health() <= 10 || player.burning() ? 20 : 18)
+                && (player.food() < 18 || player.food() < 20 && (player.health() <= 10 || player.burning())
+                && Food.bestReadyValue(player) >= 5
+                && player.view().entities().stream().noneMatch(e -> e.type().equals("minecraft:blaze")))
                 && player.health() <= 15 && !combat.imminentHit(player)) {
             var meal = food.eat(player);
             if (meal != null) {

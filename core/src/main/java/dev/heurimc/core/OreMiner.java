@@ -55,6 +55,8 @@ final class OreMiner {
     private Pillar escapePillar;
     private int escapeTargetY;
     private int escapeUntil;
+    private Pos escapeCol;
+    private int escapeRises;
 
     OreMiner(int depth) {
         this(depth, null, null);
@@ -930,15 +932,34 @@ final class OreMiner {
             if (turnsAtFeet >= 8 && player.onGround() && !player.inWater() && !player.inLava()
                     && player.find(Mining::filler) != null
                     && banks.getOrDefault(feet.offset(0, 2, 0), 0) <= player.tick()
-                    && banks.getOrDefault(feet.offset(0, 3, 0), 0) <= player.tick()) {
+                    && banks.getOrDefault(feet.offset(0, 3, 0), 0) <= player.tick()
+                    && canPillarEscape(player, feet)) {
                 escapePillar = new Pillar();
                 escapeTargetY = feet.y() + 2;
                 escapeUntil = player.tick() + 120;
+                escapeRises = escapeCol != null && escapeCol.x() == feet.x() && escapeCol.z() == feet.z()
+                        ? escapeRises + 1 : 1;
+                escapeCol = feet;
                 turnsAtFeet = 0;
                 return escapePillar.rise(player, player.find(Mining::filler));
             }
         }
         return Controls.look(heading, 0);
+    }
+
+    private boolean canPillarEscape(Observation player, Pos feet) {
+        if (escapeCol != null && escapeCol.x() == feet.x() && escapeCol.z() == feet.z() && escapeRises >= 2) {
+            return false;
+        }
+        for (var face : player.view().blocks()) {
+            int dx = Math.abs(face.x() - feet.x());
+            int dz = Math.abs(face.z() - feet.z());
+            if (dx <= 2 && dz <= 2 && (dx > 0 || dz > 0) && face.y() >= feet.y()
+                    && Navigator.dryGround(face.block()) && !face.block().endsWith("_leaves")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static int cardinalToward(Pos from, Pos to, int fallback) {
