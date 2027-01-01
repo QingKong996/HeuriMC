@@ -247,14 +247,22 @@ final class ShaftRelocate {
     }
 
     private Controls stepBankScan(Observation player, Map<Pos, Integer> banks) {
-        if (origin.distance(player) > 0.9 || player.tick() > stepDeadline) {
+        if (scanStep >= CARDINALS.length || origin.distance(player) > 0.9 || player.tick() > stepDeadline) {
             return chooseNextStep(player, banks);
         }
         var look = Controls.look(scanStep * 90, 18).sneaking();
         if (!Mining.aligned(player, look)) {
             return look;
         }
-        if (++scanStep < 4) {
+        int[] dir = CARDINALS[scanStep++];
+        // From a crouch the survey can see only the side of a one-block rise across a gap.
+        Pos lip = origin.offset(2 * dir[0], 0, 2 * dir[1]);
+        if (waterBody.isEmpty() && solidBody.contains(lip) && !dryTop.contains(lip)
+                && player.eyeY() > lip.y() + 1 && clearFootAndHead(lip.offset(0, 1, 0), banks, player.tick())
+                && gapClear(origin, dir[0], dir[1], 1, false, banks, player.tick())) {
+            return Pos.aim(player, lip.x() + 0.5, lip.y() + 1.0, lip.z() + 0.5).sneaking();
+        }
+        if (scanStep < CARDINALS.length) {
             return Controls.look(scanStep * 90, 18).sneaking();
         }
         return chooseNextStep(player, banks);
