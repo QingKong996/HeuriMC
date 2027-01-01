@@ -1257,20 +1257,39 @@ final class WaterPocket {
     }
 
     private boolean shouldJumpWhileMining(Observation player, Pos ceiling, String block) {
-        if (!hardBlock(block)) {
-            return true;
-        }
         double dist = ceiling.y() - player.eyeY();
         if (player.onGround()) {
             return dist > 4.1;
-        }
-        if (player.air() <= 75 && !hasFloorInReach(ceiling)) {
-            return true;
         }
         return dist > 3.7;
     }
 
     private static Controls mineBlock(Observation player, BlockFace hit, boolean jump) {
+        if (player.air() < 200) {
+            if (!hardBlock(hit.block())) {
+                var shovel = player.find(item -> item.endsWith("_shovel"));
+                if (shovel != null) {
+                    if (shovel.slot() != player.selectedSlot()) {
+                        return Crafting.equip(player, shovel.slot()).move(false, jump);
+                    }
+                    return player.still().move(false, jump).mine();
+                }
+            } else {
+                Observation.Stack bestPick = null;
+                for (var stack : player.inventory()) {
+                    if (stack.item().endsWith("_pickaxe")
+                            && (bestPick == null || pickRank(stack.item()) > pickRank(bestPick.item()))) {
+                        bestPick = stack;
+                    }
+                }
+                if (bestPick != null) {
+                    if (bestPick.slot() != player.selectedSlot()) {
+                        return Crafting.equip(player, bestPick.slot()).move(false, jump);
+                    }
+                    return player.still().move(false, jump).mine();
+                }
+            }
+        }
         var pick = Mining.pick(player);
         if (pick != null && hardBlock(hit.block())) {
             if (pick.slot() != player.selectedSlot()) {
@@ -1279,6 +1298,15 @@ final class WaterPocket {
             return player.still().move(false, jump).mine();
         }
         return Mining.breakBlock(player).move(false, jump);
+    }
+
+    private static int pickRank(String item) {
+        return switch (item) {
+            case "minecraft:diamond_pickaxe" -> 4;
+            case "minecraft:iron_pickaxe" -> 3;
+            case "minecraft:stone_pickaxe" -> 2;
+            default -> 1;
+        };
     }
 
     static boolean hardBlock(String block) {
