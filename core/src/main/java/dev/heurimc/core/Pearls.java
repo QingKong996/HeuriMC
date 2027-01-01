@@ -6,7 +6,9 @@ import dev.heurimc.core.Observation.SeenEntity;
 
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 
 final class Pearls {
@@ -14,11 +16,13 @@ final class Pearls {
     private static final String INGOT = "minecraft:gold_ingot";
     private static final String NUGGET = "minecraft:gold_nugget";
     private static final String ORE = "minecraft:nether_gold_ore";
+    private static final String RACK = "minecraft:netherrack";
     private static final String ITEM = "minecraft:item";
     private static final String PIGLIN = "minecraft:piglin";
     private static final String ENDERMAN = "minecraft:enderman";
     private static final String BOOTS = "minecraft:golden_boots";
     private static final String STICK = "minecraft:stick";
+    private static final String SHELTER = "shelter";
     private static final double REACH = 2.95;
 
     private record Mark(String kind, Pos at) {
@@ -26,7 +30,7 @@ final class Pearls {
             if (other == null || !kind.equals(other.kind)) {
                 return false;
             }
-            if (ORE.equals(kind)) {
+            if (ORE.equals(kind) || RACK.equals(kind)) {
                 return at.equals(other.at);
             }
             int radius = PIGLIN.equals(kind) || ENDERMAN.equals(kind) ? 3 : 1;
@@ -52,16 +56,29 @@ final class Pearls {
         final Pos origin;
         final SeenEntity sighting;
         final int until;
+        final Set<Pos> ceiling = new HashSet<>();
         int dx;
         int dz;
         int turns;
         int part;
         int placeAfter;
+        int stalled;
 
         Roof(Pos origin, SeenEntity sighting, int until) {
             this.origin = origin;
             this.sighting = sighting;
             this.until = until;
+        }
+
+        boolean covered() {
+            for (int x = -1; x <= 1; x++) {
+                for (int z = -1; z <= 1; z++) {
+                    if (!ceiling.contains(origin.offset(x, 2, z))) {
+                        return false;
+                    }
+                }
+            }
+            return true;
         }
     }
 
@@ -72,10 +89,15 @@ final class Pearls {
     private final Map<Mark, Contact> contacts = new HashMap<>();
     private final Map<Mark, Integer> retry = new HashMap<>();
     private final Map<Pos, Integer> hazards = new HashMap<>();
+    private final Map<Pos, Integer> blocked = new HashMap<>();
     private final Map<Pos, Integer> footholds = new HashMap<>();
     private final Map<Pos, Vein> veins = new HashMap<>();
 
     private int now;
+    private Pos lastDig;
+    private int digStart;
+    private int lastDigTick;
+    private int interruptions;
     private float health = 20;
     private Mark goal;
     private double best;
@@ -84,6 +106,7 @@ final class Pearls {
 
     private Mark enemy;
     private int fightUntil;
+    private int recoverUntil;
     private int lastStrike;
     private int huntAfter;
     private int sweepUntil;
@@ -105,6 +128,7 @@ final class Pearls {
 
     private BlockFace ore;
     private int mineAfter;
+    private int refillAfter;
     private SeenEntity lastPiglin;
     private int piglinUntil;
     private int survey;
@@ -135,12 +159,40 @@ final class Pearls {
         if (player.count(PEARL) + player.count("minecraft:ender_eye") >= Nether.EYES) {
             return null;
         }
+        var action = act(player, searching);
+        var hit = player.view().crosshair();
+        if (action != null && action.attack() && hit != null && player.view().targeted() == null
+                && Navigator.dryGround(hit.block())) {
+            if (!Pos.of(hit).equals(lastDig) || now - lastDigTick > 35) {
+                lastDig = Pos.of(hit);
+                digStart = now;
+                interruptions = 0;
+            } else if (now - lastDigTick > 2) {
+                interruptions++;
+            }
+            lastDigTick = now;
+            if (interruptions >= 2 || now - digStart > 55) {
+                blocked.put(lastDig, now + 2400);
+                search.turnAway(player);
+                navigator.reset();
+                ore = null;
+                lastDig = null;
+                return player.still().sneaking();
+            }
+        }
+        return action;
+    }
+
+    private Controls act(Observation player, boolean searching) {
         observe(player);
         var piglin = closest(player, PIGLIN);
         var enderman = closest(player, ENDERMAN);
         var drop = closest(player, ITEM);
 
         if (health > player.health()) {
+            if (searching && search.inForest(player)) {
+                recoverUntil = now + 170;
+            }
             mineAfter = now + 180;
             tradeAfter = now + 180;
             offer = null;
@@ -156,20 +208,48 @@ final class Pearls {
         if (now < escapeUntil) {
             return travel(player, escapeX, escapeZ, 0.8);
         }
+        boolean pearl = drop != null && PEARL.equals(drop.hit().item());
+        if (pearl && (enemy == null || drop.hit().distance(player) < 4)) {
+            enemy = null;
+            lure = null;
+            sweepUntil = now + 12;
+            return collect(player, drop);
+        }
         if (enemy != null) {
             var action = fight(player, enderman);
             if (action != null) {
                 return action;
             }
         }
+        if (searching && now < recoverUntil && player.onGround() && !player.burning()
+                && !search.bridging() && navigator.gap() == null && !search.descending()) {
+            lure = null;
+            var equip = Combat.arm(player);
+            if (equip != null) {
+                return equip;
+            }
+            var scan = Controls.look(player.yaw() + 54, 20).sneaking();
+            if (enderman != null && enderman.seen() == now && enderman.hit().distance(player) < 5) {
+                if (enderman.hit().equals(player.view().targeted()) && enderman.hit().distance(player) <= REACH) {
+                    return hunt(player, enderman);
+                }
+                scan = enderman.hit().aim(player).sneaking();
+            }
+            if (player.equipped("minecraft:shield")) {
+                shielding = now;
+                return scan.interact();
+            }
+            return scan;
+        }
         boolean armed = player.find(item -> item.endsWith("_sword")) != null;
         boolean healthy = health >= 15 && player.food() >= 12;
-        if (searching && search.descending() && (enderman == null || enderman.hit().distance(player) > REACH)) {
+        if (searching && (search.descending() || search.bridging())
+                && !pearl
+                && (enderman == null || enderman.hit().distance(player) > REACH)) {
             return explore(player);
         }
         if (lure != null) {
-            if (armed && health >= 12 && !player.burning()
-                    && (drop == null || !PEARL.equals(drop.hit().item()))) {
+            if (armed && health >= 12 && !player.burning() && !pearl) {
                 return attract(player, enderman);
             }
             lure = null;
@@ -188,7 +268,7 @@ final class Pearls {
                 tradeTick = -1000;
             }
         }
-        if (drop != null && (PEARL.equals(drop.hit().item()) || now - tradeTick >= 110)) {
+        if (drop != null && (pearl || now - tradeTick >= 110)) {
             return collect(player, drop);
         }
         if (now - tradeTick < 110) {
@@ -213,6 +293,16 @@ final class Pearls {
                 return guard(player, action);
             }
         }
+        if (searching && search.inForest(player) && player.food() < 18 && healthy && onLand(player)
+                && player.onGround() && (enderman == null || enderman.hit().distance(player) > 9)
+                && Food.ready(player) >= 25) {
+            var meal = player.find(item -> item.startsWith("minecraft:cooked_")
+                    || item.equals("minecraft:bread") || item.equals("minecraft:golden_carrot"));
+            if (meal != null) {
+                var select = Mining.equip(player, meal);
+                return select != null ? select : Controls.look(player.yaw(), -65).interact().sneaking();
+            }
+        }
         if (camp != null) {
             if (now >= campUntil || camp.distance(player) > 9 || Math.abs(camp.y() - player.y()) > 1.2) {
                 camp = null;
@@ -230,7 +320,7 @@ final class Pearls {
         if (equip != null) {
             return equip;
         }
-        if (piglin != null && now >= tradeAfter && wearingGold(player)
+        if (piglin != null && now >= tradeAfter && wearingGold(player) && enderman == null
                 && health >= 12 && player.count(INGOT) > 0 && Backpack.occupied(player) < 36) {
             return barter(player, piglin);
         }
@@ -238,14 +328,26 @@ final class Pearls {
                 && (!search.descending() || enderman.hit().distance(player) <= REACH)) {
             boolean armored = player.inventory().stream().anyMatch(stack ->
                     stack.slot() == 38 && stack.item().endsWith("_chestplate"));
-            if (searching && now >= buildAfter && enderman.hit().distance(player) > 6 && onLand(player)
-                    && player.count(Mining::filler) >= 15) {
-                roof = new Roof(Pos.feet(player), enderman.hit(), now + 105);
-                return build(player);
+            double range = enderman.hit().distance(player);
+            double height = Math.abs(enderman.hit().hitY() - player.eyeY());
+            boolean level = height < 5 || range < 15 && height < 8;
+            if (searching && level && range > 28 && navigator.gap() == null
+                    && pursue(enderman.mark(), range, 125)) {
+                return travel(player, enderman.hit().hitX(), enderman.hit().hitZ(), 23);
             }
-            if (armored && health >= 17 && (searching || enderman.hit().distance(player) <= 7)
-                    && (enderman.hit().distance(player) <= REACH || roomToFight(player, enderman.hit()))
-                    && (player.equipped("minecraft:shield") || enderman.hit().distance(player) <= REACH)) {
+            if (searching && now >= buildAfter && range > REACH && level && roofBlocks(player) >= 12) {
+                if (onLand(player) || roomToFight(player, enderman.hit())) {
+                    roof = new Roof(Pos.feet(player), enderman.hit(), now + 105);
+                    return build(player);
+                }
+                var site = nearbySite(player);
+                if (site != null && pursue(new Mark(SHELTER, site), site.distance(player), 65)) {
+                    return travel(player, site.x() + 0.5, site.z() + 0.5, 0.26);
+                }
+            }
+            if (armored && health >= 17 && (searching || range <= 7)
+                    && level && onLand(player) && safeArena(player)
+                    && (player.equipped("minecraft:shield") || range <= REACH)) {
                 return hunt(player, enderman);
             }
         }
@@ -271,12 +373,20 @@ final class Pearls {
             return player.still().mine().sneaking();
         }
         var route = search.step(player, navigator, onLand(player));
+        if (search.inForest(player) && player.onGround() && route.forward() && !route.sneak()
+                && !route.attack() && !route.use() && route.hotbar() < 0 && route.click() == null) {
+            var equip = Combat.arm(player);
+            if (equip != null) {
+                return equip;
+            }
+        }
         return guard(player, route, search.descending());
     }
 
     private void observe(Observation player) {
         retry.values().removeIf(until -> until <= now);
         hazards.values().removeIf(until -> until <= now);
+        blocked.values().removeIf(until -> until <= now);
         footholds.values().removeIf(until -> until <= now);
         if (player.onGround() && Pos.feet(player).distance(player) < 0.19) {
             footholds.put(Pos.feet(player), now + 100);
@@ -285,7 +395,8 @@ final class Pearls {
         contacts.values().removeIf(contact -> {
             var hit = contact.hit();
             int lifetime = PIGLIN.equals(hit.type()) ? 500
-                    : ITEM.equals(hit.type()) ? 220 : roof != null || camp != null ? 150 : 85;
+                    : PEARL.equals(hit.item()) ? 650 : ITEM.equals(hit.type()) ? 220
+                    : roof != null || camp != null ? 150 : 85;
             return now - contact.seen() > lifetime
                     || ITEM.equals(hit.type()) && hit.distance(player) < 3
                     && player.count(hit.item()) > contact.count();
@@ -307,7 +418,8 @@ final class Pearls {
     private void remember(BlockFace face) {
         var at = Pos.of(face);
         String block = face.block();
-        if (face.face().equals("up") && Navigator.dryGround(block) && !Mining.falling(block)) {
+        if (face.face().equals("up") && Navigator.dryGround(block) && !Mining.falling(block)
+                && !block.endsWith("_slab") && !block.endsWith("_stairs") && !block.equals("minecraft:soul_sand")) {
             footholds.put(at.offset(0, 1, 0), now + 100);
         }
         if (ORE.equals(block)) {
@@ -335,10 +447,13 @@ final class Pearls {
                 ore = null;
             }
         }
-        if (ENDERMAN.equals(type) && entity.hitY() < player.y() - 8 && entity.distance(player) < 46) {
-            search.lowerSighting(player, entity);
+        if (ENDERMAN.equals(type) && entity.distance(player) < 46) {
+            search.sighting(player, entity);
         }
         if (ITEM.equals(type)) {
+            if (PEARL.equals(item)) {
+                search.lowerDrop(player, entity);
+            }
             boolean needString = "minecraft:string".equals(item) && player.count("minecraft:bow") == 0
                     && player.count("minecraft:string") < 3;
             boolean needArrows = "minecraft:spectral_arrow".equals(item) && Supplies.arrowBatches(player) > 0;
@@ -368,7 +483,8 @@ final class Pearls {
             double distance = hit.distance(player);
             double height = hit.hitY() - player.y();
             double range = ENDERMAN.equals(type) ? 46 : PIGLIN.equals(type) ? 32 : 21;
-            if (distance > range || ITEM.equals(type) && (height < -1.5 || height > 2.8)
+            double minHeight = PEARL.equals(hit.item()) ? -2.8 : -1.5;
+            if (distance > range || ITEM.equals(type) && (height < minHeight || height > 2.8)
                     || PIGLIN.equals(type) && Math.abs(height - 1) > 5.5) {
                 continue;
             }
@@ -386,7 +502,9 @@ final class Pearls {
             if (mark.near(enemy) && contact.seen() == now) {
                 score -= 9;
             }
-            if (PEARL.equals(hit.item())) {
+            if (ENDERMAN.equals(type) && Math.abs(height - 1) > 5) {
+                score += 22;
+            } else if (PEARL.equals(hit.item())) {
                 score -= 64;
             }
             if (score < lowest) {
@@ -428,27 +546,9 @@ final class Pearls {
         return true;
     }
 
-    private boolean floor(Observation player, Pos feet) {
-        Pos ground = feet.offset(0, -1, 0);
-        return player.view().blocks().stream().anyMatch(face ->
-                ground.matches(face) && face.face().equals("up")
-                        && Navigator.dryGround(face.block())
-                        && !Mining.falling(face.block())
-                        && !face.block().endsWith("_slab")
-                        && !face.block().endsWith("_stairs")
-                        && !face.block().equals("minecraft:soul_sand"));
-    }
-
-    private static boolean covered(Observation player, Pos feet) {
-        Pos overhead = feet.offset(0, 2, 0);
-        return player.view().blocks().stream().anyMatch(face -> overhead.matches(face)
-                && Navigator.dryGround(face.block()) && !Mining.falling(face.block())
-                && !Mining.vegetation(face.block()));
-    }
-
     private Controls shelter(Observation player, Pos center) {
         camp = center;
-        campUntil = now + 260;
+        campUntil = now + 340;
         buildAfter = now + 480;
         roof = null;
         goal = null;
@@ -456,20 +556,43 @@ final class Pearls {
         return player.still();
     }
 
+    private static boolean canopy(String item) {
+        return item.equals("minecraft:warped_nylium") || item.equals("minecraft:crimson_nylium")
+                || item.equals("minecraft:warped_wart_block") || item.equals("minecraft:nether_wart_block");
+    }
+
+    private static int roofBlocks(Observation player) {
+        return player.count(Mining::filler) + player.count(Pearls::canopy)
+                + Math.max(0, player.count(Crafting::planks) - 12);
+    }
+
     private Controls build(Observation player) {
         var plan = roof;
-        var stack = player.find("minecraft:netherrack"::equals);
+        var stack = player.find(RACK::equals);
+        if (stack == null) {
+            stack = player.find(Pearls::canopy);
+        }
         if (stack == null) {
             stack = player.find(Mining::filler);
         }
-        if (now >= plan.until || plan.origin.distance(player) > 0.8
+        if (stack == null && player.count(Crafting::planks) > 12) {
+            stack = player.find(Crafting::planks);
+        }
+        if (now >= plan.until || plan.stalled++ >= 22 || plan.origin.distance(player) > 0.8
                 || stack == null || health < 14 || player.burning()) {
             roof = null;
             buildAfter = now + 180;
             return player.still();
         }
+        for (var face : player.view().blocks()) {
+            if (face.y() == plan.origin.y() + 2 && Math.abs(face.x() - plan.origin.x()) <= 2
+                    && Math.abs(face.z() - plan.origin.z()) <= 2 && Navigator.dryGround(face.block())
+                    && !Mining.falling(face.block()) && !Mining.vegetation(face.block())) {
+                plan.ceiling.add(Pos.of(face));
+            }
+        }
         if (plan.dx == 0) {
-            if (covered(player, plan.origin)) {
+            if (plan.covered()) {
                 return shelter(player, plan.origin);
             }
             for (int dx : new int[]{-1, 1}) {
@@ -478,10 +601,10 @@ final class Pearls {
                     Pos post = plan.origin.offset(2 * dx, 0, 2 * dz);
                     double facing = dx * (plan.sighting.hitX() - player.x())
                             + dz * (plan.sighting.hitZ() - player.z());
-                    if (facing <= 0 && floor(player, center) && !unsafe(player, center)) {
+                    if (facing <= 0 && footholds.containsKey(center) && !unsafe(player, center)) {
                         for (int level : new int[]{0, 1, -1, 2}) {
                             Pos base = post.offset(0, level, 0);
-                            if (floor(player, base) && !unsafe(player, base)) {
+                            if (footholds.containsKey(base) && !unsafe(player, base)) {
                                 plan.dx = dx;
                                 plan.dz = dz;
                                 plan.part = level;
@@ -507,7 +630,7 @@ final class Pearls {
             }
         }
         Pos center = plan.origin.offset(plan.dx, 0, plan.dz);
-        if (plan.part == 11 || plan.part <= 2 && covered(player, center)) {
+        if (plan.part == 11) {
             return shelter(player, center);
         }
         int index = Math.max(0, plan.part - 2);
@@ -519,12 +642,15 @@ final class Pearls {
                 : column == 0 ? fill.offset(0, 0, plan.dz)
                 : fill.offset(plan.dx, 0, 0);
         var cross = player.view().crosshair();
-        if (fill.matches(cross) && Mining.vegetation(cross.block()) && player.view().targeted() == null) {
-            return player.still().mine();
-        }
-        if (fill.matches(cross) && Navigator.dryGround(cross.block()) && !Mining.falling(cross.block())) {
+        if (plan.ceiling.contains(fill)
+                || fill.matches(cross) && Navigator.dryGround(cross.block()) && !Mining.falling(cross.block())) {
             plan.part++;
+            plan.stalled = 0;
             return player.still();
+        }
+        if (cross != null && Mining.vegetation(cross.block()) && player.view().targeted() == null
+                && (fill.matches(cross) || plan.stalled > 2 && Pos.of(cross).distance(player) < 3.5)) {
+            return player.still().mine();
         }
         if (unsafe(player, fill)) {
             roof = null;
@@ -563,7 +689,8 @@ final class Pearls {
     }
 
     private boolean roomToFight(Observation player, SeenEntity target) {
-        if (Pos.feet(player).distance(player) > 0.52 || !onLand(player)) {
+        if (Pos.feet(player).distance(player) > 0.52 || navigator.gap() != null || search.bridging()
+                || !footholds.containsKey(Pos.feet(player))) {
             return false;
         }
         double yaw = Math.toRadians(target.aim(player).yaw());
@@ -580,11 +707,46 @@ final class Pearls {
         return true;
     }
 
-    private boolean onLand(Observation player) {
+    // A teleport can reverse the direction of knockback during a fight.
+    private boolean safeArena(Observation player) {
         Pos here = Pos.feet(player);
-        if (navigator.gap() != null || !footholds.containsKey(here)) {
-            return false;
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                if (Math.abs(dx) + Math.abs(dz) > 2) {
+                    continue;
+                }
+                Pos ground = here.offset(dx, 0, dz);
+                if (unsafe(player, ground) || !footholds.containsKey(ground)
+                        && !footholds.containsKey(ground.offset(0, -1, 0))
+                        && !footholds.containsKey(ground.offset(0, 1, 0))) {
+                    return false;
+                }
+            }
         }
+        return true;
+    }
+
+    private boolean onLand(Observation player) {
+        return navigator.gap() == null && !search.bridging() && supported(Pos.feet(player));
+    }
+
+    private Pos nearbySite(Observation player) {
+        if (navigator.gap() != null || search.bridging()) {
+            return null;
+        }
+        return footholds.keySet().stream()
+                .filter(pos -> Math.abs(pos.y() - player.y()) <= 1 && pos.distance(player) < 4)
+                .filter(pos -> supported(pos) && !unsafe(player, pos))
+                .filter(pos -> !ignored(new Mark(SHELTER, pos)))
+                .min(Comparator.comparingDouble(pos -> pos.distance(player) + Math.abs(pos.y() - player.y())))
+                .orElse(null);
+    }
+
+    private boolean supported(Pos here) {
+        return footholds.containsKey(here) && supportedSides(here) >= 3;
+    }
+
+    private int supportedSides(Pos here) {
         int sides = 0;
         for (int delta : new int[]{-1, 1}) {
             if (footholds.containsKey(here.offset(delta, 0, 0))) {
@@ -594,7 +756,7 @@ final class Pearls {
                 sides++;
             }
         }
-        return sides >= 3;
+        return sides;
     }
 
     private Controls attract(Observation player, Contact contact) {
@@ -671,7 +833,7 @@ final class Pearls {
         }
         if (now - nearSince >= 15 && distance > 3.05 && distance < 5 && lureSeen == now
                 && player.onGround() && !player.horizontalCollision() && !Explore.unsafe(player, aim.yaw())
-                && (camp == null || camp.distance(player) < 1)) {
+                && (camp == null || camp.distance(player) < 0.36)) {
             double angle = Math.toRadians(aim.yaw());
             Pos next = Pos.feet(player).offset((int) -Math.round(Math.sin(angle)), 0,
                     (int) Math.round(Math.cos(angle)));
@@ -724,15 +886,17 @@ final class Pearls {
                 return hit.aim(player);
             }
         }
-        var drop = closest(player, ITEM);
-        if (drop != null && PEARL.equals(drop.hit().item()) || now - lastStrike >= 45) {
+        if (now - lastStrike >= 45) {
             var old = enemy;
             enemy = null;
             ignore(old, 35);
             sweepUntil = now + 32;
             return null;
         }
-        return Controls.look(player.yaw() + 45, 17).sneaking();
+        if (now - lastStrike <= 4) {
+            return enemy.at().aim(player).pitch(38).sneaking();
+        }
+        return sweep(player);
     }
 
     private boolean crowded(Observation player, SeenEntity target) {
@@ -754,7 +918,7 @@ final class Pearls {
             }
             return Controls.look(player.yaw() + 35, 68);
         }
-        if (distance < 1.3 && height > 1.6) {
+        if (distance < 1.3 && height > 1.6 && !PEARL.equals(hit.item())) {
             ignore(contact.mark(), 70);
             return sweep(player);
         }
@@ -919,6 +1083,9 @@ final class Pearls {
         boolean sword = player.find(item -> item.endsWith("_sword")) != null;
         if (ORE.equals(block)) {
             return pick && now >= mineAfter && player.count(INGOT) < 48
+                    && (!search.inForest(player) || !wearingGold(player))
+                    && (Pos.of(face).distance(player) < 6 || Math.abs(face.y() - player.y()) <= 2
+                    && Pos.of(face).distance(player) < 11)
                     && (now >= piglinUntil || lastPiglin.distance(player) > 22)
                     && (shop.hasTable(player) || player.count(Crafting::planks) >= 4
                     || player.find(item -> Crafting.accepts('L', item)) != null);
@@ -931,8 +1098,8 @@ final class Pearls {
         if (Crafting.cobble(block)) {
             return pick && player.count(Crafting::cobble) < 5 && (!sword || Mining.pickUses(player) < 35);
         }
-        return pick && block.equals("minecraft:netherrack") && player.count(Mining::filler) < 15
-                && closest(player, ENDERMAN) != null;
+        return pick && block.equals(RACK) && now >= refillAfter && player.count(Mining::filler) < 15
+                && face.y() >= Pos.feet(player).y() && Pos.of(face).distance(player) < 4;
     }
 
     private Controls mine(Observation player) {
@@ -960,9 +1127,14 @@ final class Pearls {
             survey = ORE.equals(ore.block()) ? 8 : 0;
             digging = false;
         }
+        var cross = player.view().crosshair();
+        if (RACK.equals(ore.block()) && cross != null && RACK.equals(cross.block()) && !digging
+                && wanted(player, cross) && !unsafe(player, Pos.of(cross))
+                && !ignored(new Mark(RACK, Pos.of(cross)))) {
+            ore = cross;
+        }
         Pos pos = Pos.of(ore);
         var mark = new Mark(ore.block(), pos);
-        var cross = player.view().crosshair();
         boolean centered = pos.matches(cross) && ore.block().equals(cross.block());
         double distance = Math.hypot(pos.distance(player), pos.y() + 0.5 - player.eyeY());
         if (underfoot(player, pos) || unsafe(player, pos) || ORE.equals(ore.block()) && now < mineAfter) {
@@ -982,7 +1154,14 @@ final class Pearls {
             sweepUntil = now + 10;
             return pos.aim(player);
         }
-        if (!pursue(mark, distance, 240)) {
+        if (!pursue(mark, distance, RACK.equals(ore.block()) ? 24 : 240)) {
+            if (ORE.equals(ore.block())) {
+                // An unreachable vein can present a new face on every turn.
+                mineAfter = now + 1200;
+                veins.clear();
+            } else if (RACK.equals(ore.block())) {
+                refillAfter = now + 400;
+            }
             ore = null;
             return player.still();
         }
@@ -1014,6 +1193,9 @@ final class Pearls {
     }
 
     private boolean unsafe(Observation player, Pos pos) {
+        if (blocked.containsKey(pos)) {
+            return true;
+        }
         for (var hazard : hazards.keySet()) {
             int distance = Math.abs(hazard.x() - pos.x())
                     + Math.abs(hazard.y() - pos.y())
@@ -1076,7 +1258,8 @@ final class Pearls {
                 return player.still().sneaking();
             }
         }
-        if (action.forward() && player.onGround() && Explore.unsafe(player, action.yaw())) {
+        if (action.forward() && player.onGround() && !(action.sneak() && (search.bridging() || navigator.gap() != null))
+                && Explore.unsafe(player, action.yaw())) {
             return Controls.look(action.yaw(), 58).sneaking();
         }
         return action;
