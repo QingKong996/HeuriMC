@@ -610,6 +610,18 @@ final class Combat {
                     && Food.edible(stack.item()) && !Food.raw(stack.item()))) {
                 return null;
             }
+            if (nether && shield && player.onGround() && player.burning() && player.health() < 12
+                    && !player.inLava() && !immediateDanger(player) && volleyBearing != null
+                    && player.tick() >= deflectUntil && player.tick() < deflectUntil + 40
+                    && volleyFrom != null && volleyFrom.distance(player) < 6
+                    && (player.food() == 20 || Food.ready(player) == 0)) {
+                var equip = arm(player);
+                if (equip != null) {
+                    return equip;
+                }
+                guarding = player.tick();
+                return cover.shield(player, volleyBearing);
+            }
             if (scan > 0) {
                 scan--;
                 var look = Controls.look(player.yaw() + 65, 10).move(false, player.inWater());
@@ -756,7 +768,8 @@ final class Combat {
                         return equip != null ? equip : threat.aim(player).interact().sneaking();
                     }
                 }
-                if (player.health() < 11 && player.tick() >= shelterUntil + 60) {
+                if (player.tick() >= shelterUntil + 60 && (player.health() < 11
+                        || nearbyBlazes >= 2 && player.health() < 15 && player.food() >= 18)) {
                     shelterUntil = player.tick() + 100;
                 }
                 if (player.tick() < shelterUntil && player.health() < 16 && player.food() >= 18) {
