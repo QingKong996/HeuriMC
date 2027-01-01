@@ -102,6 +102,28 @@ final class WaterLanding {
             }
         }
         if (fall > 0.75 && ground == null && player.dimension().equals("minecraft:overworld")) {
+            if (hit != null && hit.block().equals("minecraft:lava")) {
+                Observation.BlockFace shore = null;
+                double bestShore = 4.3;
+                for (var face : player.view().blocks()) {
+                    if (!Navigator.dryGround(face.block()) || face.y() > player.y()) {
+                        continue;
+                    }
+                    double eyeDist = Math.hypot(Math.hypot(face.x() + 0.5 - player.x(), face.z() + 0.5 - player.z()),
+                            face.y() + 1.0 - player.eyeY());
+                    if (eyeDist < bestShore && Math.hypot(face.x() + 0.5 - x, face.z() + 0.5 - z) < 3.6) {
+                        bestShore = eyeDist;
+                        shore = face;
+                    }
+                }
+                if (shore != null) {
+                    water = Pos.adjacent(shore);
+                    placedAt = player.tick();
+                    useAfter = player.tick() + 5;
+                    collectUntil = player.tick() + 60;
+                    return Pos.aim(player, shore.x() + 0.5, shore.y() + 1.0, shore.z() + 0.5).interact();
+                }
+            }
             Pos stream = null;
             double best = 2.35;
             for (var face : player.view().blocks()) {

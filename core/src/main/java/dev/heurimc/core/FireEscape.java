@@ -73,31 +73,46 @@ final class FireEscape {
         }
         var bucket = player.find("minecraft:water_bucket"::equals);
         boolean overworldWater = bucket != null && player.dimension().equals("minecraft:overworld");
+        boolean pourTarget = false;
         if (overworldWater) {
-            if (bucket.slot() != player.selectedSlot()) {
-                return Crafting.equip(player, bucket.slot()).move(false, player.inLava());
-            }
-            if (player.tick() - used < 5) {
-                return player.still().move(false, player.inLava());
-            }
             var hit = player.view().crosshair();
-            if (hit != null && !Mining.liquid(hit.block()) && Pos.adjacent(hit).distance(player) < 1.6
-                    && Math.abs(Pos.adjacent(hit).y() - player.y()) < 1.3) {
+            if (hit != null && !Mining.liquid(hit.block()) && Pos.adjacent(hit).distance(player) < 3.6
+                    && Math.abs(Pos.adjacent(hit).y() - player.y()) < 2.2) {
+                pourTarget = true;
+                if (bucket.slot() != player.selectedSlot()) {
+                    return Crafting.equip(player, bucket.slot()).move(false, player.inLava());
+                }
+                if (player.tick() - used < 5) {
+                    return player.still().move(false, player.inLava());
+                }
                 used = player.tick();
                 return player.still().interact().move(false, player.inLava());
             }
             if (player.onGround() && !player.inLava()) {
+                if (bucket.slot() != player.selectedSlot()) {
+                    return Crafting.equip(player, bucket.slot());
+                }
+                if (player.tick() - used < 5) {
+                    return player.still();
+                }
                 return Controls.look(player.yaw(), 90);
             }
             if (player.inLava()) {
                 var wallAim = waterPourTarget(player);
                 if (wallAim != null) {
+                    pourTarget = true;
+                    if (bucket.slot() != player.selectedSlot()) {
+                        return Crafting.equip(player, bucket.slot()).move(false, true);
+                    }
+                    if (player.tick() - used < 5) {
+                        return player.still().move(false, true);
+                    }
                     return wallAim.move(false, true);
                 }
             }
         }
         if (lava.active(player)) {
-            var escape = lava.step(player, safe, previous, !overworldWater);
+            var escape = lava.step(player, safe, previous, !overworldWater || player.inLava() && !pourTarget);
             if (escape != null) {
                 return escape;
             }
@@ -123,8 +138,9 @@ final class FireEscape {
                     if (b.equals("minecraft:fire") || b.equals("minecraft:soul_fire")) {
                         Pos fp = Pos.of(face);
                         fires.add(fp);
-                        if (now < blazeUntil ? touching(player, fp) : Math.abs(face.y() - feet.y()) <= 1
-                                && fp.distance(player) < 1.25) {
+                        if (now < blazeUntil ? touching(player, fp) || player.health() <= 8
+                                && Math.abs(face.y() - feet.y()) <= 1 && fp.distance(player) < 1.05
+                                : Math.abs(face.y() - feet.y()) <= 1 && fp.distance(player) < 1.25) {
                             inFire = true;
                         }
                     } else if (Mining.liquid(b)) {
@@ -185,11 +201,16 @@ final class FireEscape {
             }
             Pos adj = Pos.adjacent(face);
             double d = adj.distance(player);
-            if (d < 1.6 && Math.abs(adj.y() - player.y()) < 1.3) {
+            if (d < 3.6 && Math.abs(adj.y() - player.y()) < 2.2) {
                 Pos w = Pos.of(face);
                 boolean side = !face.face().equals("up") && !face.face().equals("down");
                 double aimY = side && w.y() == footY && player.eyeY() > w.y() + 0.9
                         ? w.y() + 0.94 : (w.y() + adj.y() + 1) * 0.5;
+                double reach = Math.hypot(Math.hypot((w.x() + adj.x() + 1) * 0.5 - player.x(),
+                        (w.z() + adj.z() + 1) * 0.5 - player.z()), aimY - player.eyeY());
+                if (reach > 4.35) {
+                    continue;
+                }
                 double score = d + (w.y() > footY ? 0.0 : 0.4);
                 if (score < bestScore) {
                     bestScore = score;

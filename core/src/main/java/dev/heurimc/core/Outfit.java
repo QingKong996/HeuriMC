@@ -73,7 +73,7 @@ final class Outfit {
         var action = night.step(player, shop, ascending);
         if (action != null && night.active()) {
             int now = player.tick();
-            if (provisionsUntil > 0 && now < provisionsUntil + 15800) {
+            if (provisionsUntil > 0 && now < provisionsUntil + 6000) {
                 provisionsUntil++;
             }
             if (!underground && huntingStart > 0 && huntingUntil > 0) {
@@ -294,18 +294,27 @@ final class Outfit {
                 return gravel.step(player);
             }
         }
-        if (!diamondTool && player.y() <= -8 && player.y() >= -32 && !has(player, "_boots")
+        if (player.y() <= -8 && player.y() >= -56 && !has(player, "_boots")
                 && player.count("minecraft:gold_ingot") + player.count("minecraft:raw_gold") < 4
-                && pick != null && pick.item().equals("minecraft:iron_pickaxe") && pick.durability() > 12
-                && (pick.durability() > 24 || stoneDurability >= 16)
+                && pick != null && (pick.item().equals("minecraft:iron_pickaxe")
+                || pick.item().equals("minecraft:diamond_pickaxe")) && pick.durability() > 12
+                && (pick.item().equals("minecraft:diamond_pickaxe") || pick.durability() > 24 || stoneDurability >= 16)
                 && player.health() >= 14 && Backpack.occupied(player) < 35) {
-            // Mining reserves the last 24 iron uses for valuable ores, including these boots.
             boolean supplied = Food.ready(player) >= 8 || player.food() >= 18;
-            if (goldUntil == 0) {
-                goldUntil = player.tick() + (supplied ? 12500 : 4800);
-            }
-            if (player.tick() < goldUntil && (supplied || player.food() >= 14 && player.health() >= 17)) {
-                return gold.step(player);
+            boolean deep = diamondTool || player.y() < -34;
+            if (!deep) {
+                if (goldUntil == 0) {
+                    goldUntil = player.tick() + (supplied ? 12500 : 7200);
+                }
+                if (player.tick() < goldUntil && (supplied || player.food() >= 12 && player.health() >= 15)) {
+                    return gold.step(player);
+                }
+            } else if (player.view().blocks().stream().anyMatch(face -> face.block().endsWith("gold_ore")
+                    && Pos.of(face).distance(player) < 10)) {
+                var vein = gold.step(player, true);
+                if (vein != null) {
+                    return vein;
+                }
             }
         }
         return diamond.step(player);
@@ -461,7 +470,7 @@ final class Outfit {
     Controls provisions(Observation player) {
         int now = player.tick();
         if (provisionsUntil == 0) {
-            provisionsUntil = now + 17200;
+            provisionsUntil = now + 11000;
         }
         if (player.health() < 15 && player.onGround() && !player.burning() && !player.inWater()) {
             if (recoveryUntil == 0) {
@@ -485,9 +494,9 @@ final class Outfit {
         boolean tableOut = shop.hasTable(player) && player.count("minecraft:crafting_table") == 0;
         boolean furnaceOut = shop.hasFurnace(player) && player.count("minecraft:furnace") == 0;
         int packed = Backpack.occupied(player) + (tableOut ? 1 : 0) + (furnaceOut ? 1 : 0);
-        int hardFoodLimit = provisionsUntil + 8600;
-        int goal = now < provisionsUntil ? Food.TRIP_POINTS : now < hardFoodLimit ? 112
-                : now < hardFoodLimit + 7200 ? 72 : 0;
+        int hardFoodLimit = provisionsUntil + 5500;
+        int goal = now < provisionsUntil ? 160 : now < hardFoodLimit ? 112
+                : now < hardFoodLimit + 3600 ? 72 : 0;
         if (packed < 35 && !has(player, "_boots") && shop.hasTable(player)
                 && player.onGround() && !player.inWater() && !player.burning()
                 && player.food() >= 12 && player.health() >= 14) {
@@ -529,8 +538,8 @@ final class Outfit {
             return action != null ? action : player.still();
         }
         if (departBy == 0) {
-            departBy = now + 9800;
-            woodUntil = now + 3600;
+            departBy = now + 6000;
+            woodUntil = now + 2400;
         }
         if (player.burning() || player.inLava()) {
             return shop.pack(player);
@@ -666,7 +675,7 @@ final class Outfit {
         int feathers = player.count("minecraft:feather");
         boolean bow = player.count("minecraft:bow") > 0;
         if (feathersUntil == 0) {
-            feathersUntil = Math.min(departBy - 800, now + 2400);
+            feathersUntil = Math.min(departBy - 600, now + 1600);
         }
         if (now < feathersUntil && !bow && player.count("minecraft:string") < 3) {
             for (var face : player.view().blocks()) {

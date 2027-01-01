@@ -29,6 +29,13 @@ final class Pillar {
     private int pitTargetY;
     private int pitUntil;
     private Pos lastOverhead;
+    private int lavaBypassY = Integer.MIN_VALUE;
+    private int lavaBypassUntil;
+    private int lavaBypassHeading;
+    private int lavaBypassRuns;
+    private int jumpFails;
+    private Pos jumpBase;
+    private int clearVineUntil;
 
     Controls surface(Observation player) {
         if (player.y() < 62) {
@@ -331,15 +338,58 @@ final class Pillar {
         }
         if (base == null || base.distance(player) > 0.85 || player.y() < base.y() - 0.1) {
             base = Pos.feet(player);
+            jumpFails = 0;
+            clearVineUntil = 0;
+            centering = 0;
+        }
+        if (player.onGround() && !base.equals(Pos.feet(player))) {
+            var blockAtBase = player.view().crosshair();
+            if (blockAtBase != null && base.matches(blockAtBase) && Mining.falling(blockAtBase.block())
+                    && player.view().targeted() == null) {
+                return Mining.breakBlock(player);
+            }
+            for (var face : player.view().blocks()) {
+                if (base.matches(face) && !Mining.vegetation(face.block()) && !Mining.liquid(face.block())) {
+                    base = Pos.feet(player);
+                    centering = 0;
+                    break;
+                }
+            }
         }
         if (player.tick() - placed < 5) {
             return player.still();
         }
         if (player.onGround() && player.y() >= base.y() + 0.95) {
             base = Pos.feet(player);
+            jumpFails = 0;
+            clearVineUntil = 0;
+        }
+        if (player.onGround() && jumpUntil > 0 && player.tick() - placed >= 10) {
+            if (base.equals(jumpBase)) {
+                if (++jumpFails >= 2) {
+                    clearVineUntil = player.tick() + 16;
+                    jumpFails = 0;
+                }
+            } else {
+                jumpFails = 0;
+            }
+            jumpUntil = 0;
         }
         if (base.distance(player) > 0.21 && player.onGround()) {
-            return base.aim(player).move(true, false).sneaking();
+            if (++centering > 28) {
+                base = Pos.feet(player);
+                centering = 0;
+            } else {
+                return base.aim(player).move(true, false).sneaking();
+            }
+        } else {
+            centering = 0;
+        }
+        if (player.onGround()) {
+            var clearClimb = clearClimbable(player);
+            if (clearClimb != null) {
+                return clearClimb;
+            }
         }
         if (player.onGround() && (!base.equals(checked) || player.tick() > cleared)) {
             var clear = mineAbove(player);
@@ -363,9 +413,12 @@ final class Pillar {
         if (base.offset(0, -1, 0).matches(hit) && hit.face().equals("up") && !Mining.liquid(hit.block())) {
             if (player.y() >= base.y() + 1.01) {
                 placed = player.tick();
+                jumpFails = 0;
+                jumpUntil = 0;
                 return down.sneaking().interact();
             }
             if (player.onGround()) {
+                jumpBase = base;
                 jumpUntil = player.tick() + 14;
             }
             return down.move(false, player.onGround());
@@ -402,15 +455,27 @@ final class Pillar {
             return up;
         }
         if (player.dimension().equals("minecraft:overworld") && roof.capShaft(player, base)) {
-            for (var face : player.view().blocks()) {
-                if (face.block().equals("minecraft:lava") && face.y() <= base.y() + 3
-                        && Math.abs(face.x() - base.x()) + Math.abs(face.z() - base.z()) == 1) {
-                    heading = Math.round(Pos.of(face).aim(player).yaw() / 90) * 90 + 180;
-                    break;
+            int now = player.tick();
+            if (now < lavaBypassUntil && Math.abs(base.y() - lavaBypassY) <= 2) {
+                lavaBypassRuns++;
+                heading = lavaBypassHeading;
+                sidesteps = Math.min(18, 6 + lavaBypassRuns * 4);
+                bypassUntil = now + sidesteps * 140;
+            } else {
+                for (var face : player.view().blocks()) {
+                    if (face.block().equals("minecraft:lava") && face.y() <= base.y() + 3
+                            && Math.abs(face.x() - base.x()) + Math.abs(face.z() - base.z()) == 1) {
+                        heading = Math.round(Pos.of(face).aim(player).yaw() / 90) * 90 + 180;
+                        break;
+                    }
                 }
+                lavaBypassY = base.y();
+                lavaBypassHeading = heading;
+                lavaBypassRuns = 0;
+                sidesteps = 6;
+                bypassUntil = now + 750;
             }
-            sidesteps = 6;
-            bypassUntil = player.tick() + 750;
+            lavaBypassUntil = now + 2400;
             base = checked = null;
             return bypass(player);
         }
@@ -519,10 +584,68 @@ final class Pillar {
                 sidesteps--;
             } else {
                 heading = (heading + 90) % 360;
+                if (player.tick() < lavaBypassUntil) {
+                    lavaBypassHeading = heading;
+                }
             }
             detour = null;
         }
         started = player.tick();
         return player.still().sneaking();
+    }
+
+    private Controls clearClimbable(Observation player) {
+        Pos upper = base.offset(0, 1, 0);
+        var hit = player.view().crosshair();
+        if (hit != null && player.view().targeted() == null && climbable(hit.block())
+                && (base.matches(hit) || upper.matches(hit))) {
+            return player.still().mine();
+        }
+        Observation.BlockFace target = null;
+        for (var face : player.view().blocks()) {
+            if ((base.matches(face) || upper.matches(face)) && climbable(face.block())) {
+                boolean side = !face.face().equals("up") && !face.face().equals("down");
+                if (target == null || side && (target.face().equals("up") || target.face().equals("down"))) {
+                    target = face;
+                }
+            }
+        }
+        if (target != null) {
+            var aim = aimClimbable(player, target);
+            return Mining.aligned(player, aim) ? aim.mine() : aim;
+        }
+        if (player.tick() < clearVineUntil) {
+            if (hit != null && player.view().targeted() == null
+                    && (Mining.vegetation(hit.block()) || hit.block().endsWith("_leaves"))
+                    && (base.matches(hit) || upper.matches(hit) || base.offset(0, 2, 0).matches(hit))) {
+                return player.still().mine();
+            }
+            int phase = clearVineUntil - player.tick();
+            return Controls.look((phase / 2) * 90, phase % 2 == 0 ? 18 : -15);
+        }
+        return null;
+    }
+
+    private static Controls aimClimbable(Observation player, Observation.BlockFace face) {
+        double x = face.x() + 0.5;
+        double y = face.y() + 0.8;
+        double z = face.z() + 0.5;
+        switch (face.face()) {
+            case "south" -> z = face.z() + 0.04;
+            case "north" -> z = face.z() + 0.96;
+            case "east" -> x = face.x() + 0.04;
+            case "west" -> x = face.x() + 0.96;
+            case "down" -> y = face.y() + 0.96;
+            case "up" -> y = face.y() + 0.04;
+            default -> {}
+        }
+        return Pos.aim(player, x, y, z);
+    }
+
+    private static boolean climbable(String block) {
+        return block.equals("minecraft:vine") || block.equals("minecraft:cobweb")
+                || block.equals("minecraft:scaffolding") || block.equals("minecraft:sweet_berry_bush")
+                || block.equals("minecraft:powder_snow") || block.startsWith("minecraft:twisting_vines")
+                || block.startsWith("minecraft:weeping_vines") || block.startsWith("minecraft:cave_vines");
     }
 }

@@ -70,6 +70,7 @@ final class PortalBuilder {
     private int enterUntil;
     private int leaveUntil;
     private int climbFrom = Integer.MIN_VALUE;
+    private int climbAt;
     private int placing;
     private int lastCount;
     private boolean placedObsidian;
@@ -143,9 +144,16 @@ final class PortalBuilder {
         var part = frame.get(index);
         int desired = Math.max(stand.y(), part.target().y() - 1);
         if (player.onGround()) {
-            climbFrom = (int) Math.floor(player.y());
+            int y = (int) Math.floor(player.y());
+            if (y != climbFrom) {
+                climbFrom = y;
+                climbAt = player.tick();
+            }
         }
         if (climbFrom < desired) {
+            if (climbAt > 0 && player.tick() - climbAt > 180 && !placedObsidian) {
+                return abandon(player);
+            }
             var stack = player.find(Mining::filler);
             return stack != null ? scaffold.rise(player, stack) : scaffold.climb(player);
         }
@@ -308,6 +316,7 @@ final class PortalBuilder {
         index = 0;
         placing = 0;
         climbFrom = Integer.MIN_VALUE;
+        climbAt = 0;
         probe = -1;
         placedObsidian = false;
         climbingBack = false;
@@ -359,6 +368,12 @@ final class PortalBuilder {
             if (space.contains(pos) && !Mining.vegetation(block) && !block.endsWith("_leaves")
                     && !(nether && excavatable(block))) {
                 return abandon(player);
+            }
+            if ((site.stand().equals(pos) || site.stand().offset(0, 1, 0).equals(pos))
+                    && (block.equals("minecraft:vine") || block.equals("minecraft:cobweb"))) {
+                var aim = pos.aim(player);
+                var hit = player.view().crosshair();
+                return pos.matches(hit) ? player.still().mine() : aim;
             }
         }
         if (probe < 0) {
