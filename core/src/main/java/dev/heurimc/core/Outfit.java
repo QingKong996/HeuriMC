@@ -441,7 +441,8 @@ final class Outfit {
     private Controls start(Observation player) {
         boolean needTable = !shop.hasTable(player);
         boolean needSticks = player.count("minecraft:stick") < 2;
-        int planks = 26 + (needTable ? 4 : 0) + (needSticks ? 2 : 0);
+        int reserve = player.tick() < 2100 ? 26 : player.tick() < 4100 ? 18 : 10;
+        int planks = reserve + (needTable ? 4 : 0) + (needSticks ? 2 : 0);
         int supply = player.count(Crafting::planks);
         int stock = supply + GatherWood.logs(player) * 4;
         if (earlyUntil == 0 && stock >= 12 && stock < planks) {

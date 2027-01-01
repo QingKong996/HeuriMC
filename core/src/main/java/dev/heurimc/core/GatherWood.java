@@ -15,6 +15,9 @@ final class GatherWood {
     private int initialLogs;
     private int chasing;
     private int ignoreDrops;
+    private int nextProbe;
+    private int probeUntil;
+    private Pos probe;
 
     static boolean log(String item) {
         return item.endsWith("_log");
@@ -62,8 +65,13 @@ final class GatherWood {
             find(player);
         }
         if (target == null) {
+            var below = inspectCanopy(player);
+            if (below != null) {
+                return below;
+            }
             return explore.step(player);
         }
+        probe = null;
         double distance = target.distance(player);
         var cross = player.view().crosshair();
         var aim = target.aim(player);
@@ -106,6 +114,40 @@ final class GatherWood {
             }
         }
         return aim.move(distance > 0.9, Explore.jump(player));
+    }
+
+    private Controls inspectCanopy(Observation player) {
+        if (!player.onGround() || player.inWater() || player.tick() < nextProbe) {
+            return null;
+        }
+        var feet = Pos.feet(player);
+        var hit = player.view().crosshair();
+        if (probe != null) {
+            if (player.tick() < probeUntil && probe.distance(player) < 3.1) {
+                if (probe.matches(hit) && hit.block().endsWith("_leaves")) {
+                    return player.still().mine().sneaking();
+                }
+                var aim = probe.aim(player);
+                if (!Mining.aligned(player, aim)) {
+                    return aim.sneaking();
+                }
+            }
+            probe = null;
+            nextProbe = player.tick() + 35;
+            return null;
+        }
+        for (var face : player.view().blocks()) {
+            if (face.y() != feet.y() - 1 || !face.block().endsWith("_leaves")
+                    || !face.face().equals("up") || Pos.of(face).distance(player) > 2
+                    || Math.abs(face.x() + 0.5 - player.x()) < 0.88
+                    && Math.abs(face.z() + 0.5 - player.z()) < 0.88) {
+                continue;
+            }
+            probe = Pos.of(face);
+            probeUntil = player.tick() + 20;
+            return probe.aim(player).sneaking();
+        }
+        return null;
     }
 
     private void find(Observation player) {
