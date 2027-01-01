@@ -3,6 +3,8 @@ package dev.heurimc.core;
 import dev.heurimc.core.Observation.SeenEntity;
 import dev.heurimc.core.Observation.Stack;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 
 final class Food {
@@ -20,6 +22,12 @@ final class Food {
             "minecraft:golden_apple", "minecraft:sweet_berries", "minecraft:glow_berries",
             "minecraft:beetroot", "minecraft:pumpkin_pie");
     private final Combat combat;
+    private record Sighting(SeenEntity animal, int tick) {}
+    private final Map<Pos, Sighting> herds = new HashMap<>();
+    private final Navigator pursuitRoute = new Navigator();
+    private Pos herd;
+    private int approachUntil;
+    private int inspectUntil;
     private int eating;
     private int initialFood;
     private int pursuit;
@@ -109,7 +117,20 @@ final class Food {
     }
 
     Controls hunt(Observation player) {
-        return hunt(player, 18, false);
+        return hunt(player, 24, false);
+    }
+
+    void remember(Observation player) {
+        if (player.tick() % 100 == 0) {
+            herds.values().removeIf(s -> player.tick() - s.tick() > 6400);
+        }
+        for (var seen : player.view().entities()) {
+            if (GAME.contains(seen.type())) {
+                var area = new Pos((int) Math.floor(seen.hitX() / 6), (int) Math.floor(seen.hitY() / 6),
+                        (int) Math.floor(seen.hitZ() / 6));
+                herds.put(area, new Sighting(seen, player.tick()));
+            }
+        }
     }
 
     Controls hunt(Observation player, double range, boolean chickensOnly) {
@@ -149,6 +170,7 @@ final class Food {
             }
         }
         if (prey != null) {
+            herd = null;
             if (++pursuit > 175) {
                 return abandon(player);
             }
@@ -161,7 +183,46 @@ final class Food {
         if (player.tick() < collectUntil) {
             return Controls.look(player.yaw() + 20, 35);
         }
-        return null;
+        return range >= 16 ? approachHerd(player, chickensOnly) : null;
+    }
+
+    private Controls approachHerd(Observation player, boolean chickensOnly) {
+        int now = player.tick();
+        if (herd == null) {
+            double best = chickensOnly ? 36 : 72;
+            for (var entry : herds.entrySet()) {
+                var animal = entry.getValue().animal();
+                if (chickensOnly && !animal.type().equals("minecraft:chicken")) {
+                    continue;
+                }
+                double distance = animal.distance(player);
+                double cost = distance + (now - entry.getValue().tick()) / 220.0;
+                if (cost < best) {
+                    best = cost;
+                    herd = entry.getKey();
+                    approachUntil = now + 90 + (int) (distance * 12);
+                    inspectUntil = 0;
+                }
+            }
+        }
+        if (herd == null) {
+            return null;
+        }
+        var sighting = herds.get(herd);
+        if (sighting == null || now > approachUntil || inspectUntil > 0 && now >= inspectUntil) {
+            herds.remove(herd);
+            herd = null;
+            return null;
+        }
+        var animal = sighting.animal();
+        if (inspectUntil > 0) {
+            return Controls.look(player.yaw() + 60, 12);
+        }
+        if (Math.hypot(player.x() - animal.hitX(), player.z() - animal.hitZ()) < 3.5) {
+            inspectUntil = now + 7;
+            return animal.aim(player);
+        }
+        return pursuitRoute.toward(player, animal.hitX(), animal.hitZ(), 2.8);
     }
 
     private Controls abandon(Observation player) {

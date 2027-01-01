@@ -71,6 +71,7 @@ public final class SurvivalPolicy implements Policy {
         }
         if (overworld) {
             bucket.remember(player);
+            food.remember(player);
         }
         if (player.dimension().equals("minecraft:the_end")) {
             return dragon.step(player, food);
