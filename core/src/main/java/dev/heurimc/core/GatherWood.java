@@ -33,7 +33,11 @@ final class GatherWood {
     private double prevY = Double.NaN;
 
     static boolean log(String item) {
-        return item.endsWith("_log");
+        return item != null && (item.endsWith("_log")
+                || item.equals("minecraft:crimson_stem")
+                || item.equals("minecraft:stripped_crimson_stem")
+                || item.equals("minecraft:warped_stem")
+                || item.equals("minecraft:stripped_warped_stem"));
     }
 
     static int logs(Observation player) {

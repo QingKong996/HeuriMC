@@ -160,6 +160,9 @@ final class Crafting {
                 }
             }
         }
+        if (recipe == Recipe.PLANKS && canConvertInPlace(player, planLog(player))) {
+            return true;
+        }
         for (var entry : recipe.requirements.entrySet()) {
             char ingredient = entry.getKey();
             var stack = material(player, recipe, ingredient);
@@ -232,8 +235,9 @@ final class Crafting {
         source = -1;
         outputAttempts = 0;
         outputWait = 0;
+        Stack planned = recipe == Recipe.PLANKS ? planLog(player) : null;
         batch = recipe == Recipe.PLANKS && Backpack.occupied(player) >= 36
-                && canCompressLog(player, planLog(player));
+                && (canCompressLog(player, planned) || canConvertInPlace(player, planned));
         return step(player);
     }
 
@@ -294,7 +298,15 @@ final class Crafting {
             outputWait = 0;
             if (cursor != null) {
                 if (accepts(ingredient, cursor.item())) {
-                    int button = batch && active == Recipe.PLANKS && canCompressLog(player, cursor) ? 0 : 1;
+                    boolean fullStack = batch && active == Recipe.PLANKS
+                            && (canCompressLog(player, cursor)
+                            || Backpack.occupied(player) < 36 && canConvertInPlace(player, cursor));
+                    if (batch && active == Recipe.PLANKS && !fullStack
+                            && Backpack.occupied(player) >= 36
+                            && planksCapacity(player, planksFor(cursor.item())) == 0) {
+                        return fail(player, menu);
+                    }
+                    int button = fullStack ? 0 : 1;
                     return still.click(slot, button, Input.PICKUP);
                 }
                 var stow = stowCursor(player, source);
@@ -342,9 +354,19 @@ final class Crafting {
     }
 
     static String planksFor(String log) {
+        if (log == null) {
+            return null;
+        }
         String item = log.startsWith("minecraft:stripped_")
                 ? "minecraft:" + log.substring("minecraft:stripped_".length()) : log;
-        return item.endsWith("_log") ? item.substring(0, item.length() - 4) + "_planks" : item;
+        if (item.endsWith("_log")) {
+            return item.substring(0, item.length() - 4) + "_planks";
+        }
+        return switch (item) {
+            case "minecraft:crimson_stem" -> "minecraft:crimson_planks";
+            case "minecraft:warped_stem" -> "minecraft:warped_planks";
+            default -> item;
+        };
     }
 
     static int planksCapacity(Observation player, String planksItem) {
@@ -360,6 +382,12 @@ final class Crafting {
     static boolean canCompressLog(Observation player, Stack log) {
         return log != null && GatherWood.log(log.item())
                 && planksCapacity(player, planksFor(log.item())) >= log.count();
+    }
+
+    static boolean canConvertInPlace(Observation player, Stack log) {
+        return log != null && GatherWood.log(log.item())
+                && log.count() <= 16
+                && planksCapacity(player, planksFor(log.item())) == 0;
     }
 
     static Stack planLog(Observation player) {
