@@ -9,6 +9,8 @@ import java.util.Set;
 
 final class NetherCover {
     private final Map<Pos, Integer> footing = new HashMap<>();
+    private Pos lip;
+    private int lipUntil;
     private Pos support;
     private Pos origin;
     private int placeAfter;
@@ -46,15 +48,24 @@ final class NetherCover {
             footing.values().removeIf(until -> until <= now);
         }
         var feet = Pos.feet(player);
-        if (player.onGround() && !player.inLava() && feet.distance(player) < 0.3) {
+        if (player.onGround() && !player.inLava() && feet.distance(player) < 0.2) {
             footing.put(feet, now + 90);
-        } else if (player.onGround() && !player.inLava() && player.pitch() > 38) {
-            // A footing check can confirm support even when crossing the edge of a tile.
+        } else if (player.onGround() && !player.inLava()) {
+            // Sneaking can leave the player's center over air with just one edge still supported.
             for (var face : player.view().blocks()) {
-                if (face.x() == feet.x() && face.z() == feet.z() && face.y() == feet.y() - 1 && face.face().equals("up")
-                        && Navigator.dryGround(face.block()) && !Mining.falling(face.block())) {
+                if (face.y() != feet.y() - 1 || !face.face().equals("up")
+                        || Math.abs(face.x() + 0.5 - player.x()) > 0.81 || Math.abs(face.z() + 0.5 - player.z()) > 0.81
+                        || !Navigator.dryGround(face.block()) || Mining.falling(face.block())) {
+                    continue;
+                }
+                if (face.x() == feet.x() && face.z() == feet.z()) {
                     footing.put(feet, now + 90);
                     break;
+                }
+                var tile = Pos.of(face).offset(0, 1, 0);
+                if (lipUntil <= now || tile.distance(player) <= lip.distance(player)) {
+                    lip = tile;
+                    lipUntil = now + 12;
                 }
             }
         }
@@ -229,6 +240,58 @@ final class NetherCover {
         }
         var aim = centered ? player.still() : target.aim(player);
         return target.distance(player) < 1.8 && !counter ? shield(player, aim) : aim.interact().sneaking();
+    }
+
+    boolean supported(Observation player) {
+        return footing.getOrDefault(Pos.feet(player), 0) > player.tick();
+    }
+
+    Controls regainFooting(Observation player, Controls aim) {
+        if (lip == null || player.tick() >= lipUntil || lip.y() != Pos.feet(player).y()
+                || lip.distance(player) > 1.15 || lip.distance(player) < 0.25
+                || supported(player) && !lip.equals(Pos.feet(player))) {
+            return null;
+        }
+        float yaw = lip.aim(player).yaw();
+        double angle = Math.abs(Math.IEEEremainder(aim.yaw() - yaw, 360));
+        if (Explore.unsafe(player, yaw) || angle > 65 && angle < 115) {
+            return null;
+        }
+        var look = Controls.look(angle <= 65 ? yaw : yaw + 180, aim.pitch()).interact().sneaking();
+        return angle <= 65 ? look.move(true, false) : look.retreat();
+    }
+
+    boolean canJump(Observation player, float yaw) {
+        if (!supported(player)) {
+            return false;
+        }
+        var here = Pos.feet(player);
+        double angle = Math.toRadians(yaw);
+        int x = (int) Math.floor(player.x() - Math.sin(angle));
+        int z = (int) Math.floor(player.z() + Math.cos(angle));
+        // At a corner the wall can stop one component of a diagonal jump over a gap.
+        if (Math.abs(x - here.x()) + Math.abs(z - here.z()) != 1) {
+            return false;
+        }
+        int required = player.horizontalCollision() ? 0 : -1;
+        int top = -2;
+        for (var face : player.view().blocks()) {
+            int dy = face.y() - here.y();
+            if (face.x() == here.x() && face.z() == here.z() && dy == 2) {
+                return false;
+            }
+            if (face.x() != x || face.z() != z || dy < -1 || dy > 2) {
+                continue;
+            }
+            if (dy > 0 || !Navigator.dryGround(face.block()) || Mining.falling(face.block())) {
+                return false;
+            }
+            required = Math.max(required, dy);
+            if (face.face().equals("up")) {
+                top = Math.max(top, dy);
+            }
+        }
+        return top >= required;
     }
 
     Controls backstep(Observation player, Controls aim) {

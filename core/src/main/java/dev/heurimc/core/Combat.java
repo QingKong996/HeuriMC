@@ -4,6 +4,7 @@ import dev.heurimc.core.Observation.SeenEntity;
 import dev.heurimc.core.Observation.Stack;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -73,6 +74,8 @@ final class Combat {
     private final ArcherGuard archers = new ArcherGuard();
     private int archerSeen = -100;
     private int blockArrowUntil;
+    private int pairedUntil;
+    private List<SeenEntity> bowView = List.of();
     private SeenEntity lastRanged;
     private int lastRangedSeen = -100;
     private int drawStart = -100;
@@ -97,6 +100,8 @@ final class Combat {
     private int blazeJump;
     private float blazeYaw;
     private Pos advanceFrom;
+    private int advanceSince;
+    private int lastAdvance = -100;
     private int checkFooting;
 
     static boolean immediateThreat(Observation player) {
@@ -255,6 +260,7 @@ final class Combat {
         SeenEntity spider = null;
         boolean smallFireball = false;
         int nearbyBlazes = 0;
+        int skeletons = 0;
         int arrows = nether ? player.count("minecraft:arrow") : 0;
         boolean underFire = player.tick() < alert || fireGuard != null && player.tick() - deflectUntil < 180;
         int blazeRange = arrows == 0 || player.find("minecraft:bow"::equals) == null ? 13
@@ -266,6 +272,9 @@ final class Combat {
             }
             if (nether && entity.type().equals("minecraft:small_fireball") && entity.distance(player) < 23) {
                 smallFireball = true;
+            }
+            if (nether && entity.type().equals("minecraft:skeleton") && entity.distance(player) <= 13) {
+                skeletons++;
             }
             if (nether && entity.type().equals("minecraft:zombified_piglin") && player.tick() - struckAt < 30
                     && entity.distance(player) < 3.5
@@ -366,6 +375,9 @@ final class Combat {
                 threat = entity;
                 nearest = entity.distance(player);
             }
+        }
+        if (skeletons >= 2) {
+            pairedUntil = player.tick() + 12;
         }
         if (!shield && (threat != null || piglin != null || smallFireball || player.tick() < meleeUntil)
                 && player.tick() >= equipShieldAfter && player.menu().kind().equals("inventory")
@@ -795,10 +807,27 @@ final class Combat {
                         blockArrowUntil = player.tick() + 18;
                     }
                     archerSeen = player.tick();
-                    if (player.tick() < blockArrowUntil) {
+                    boolean paired = player.tick() < pairedUntil;
+                    var aim = threat.aim(player);
+                    var step = paired ? cover.regainFooting(player, aim) : null;
+                    if (paired && threat.type().equals(drawingAt) && launchedArrow(player)) {
+                        blockArrowUntil = player.tick() + 12;
+                    }
+                    if (player.tick() < blockArrowUntil || paired && (step != null || !cover.supported(player))) {
                         drawingAt = null;
-                        var equip = arm(player);
-                        return equip != null ? equip : threat.aim(player).interact().sneaking();
+                        var equip = paired ? prepareShield(player, aim) : arm(player);
+                        if (equip != null) {
+                            return equip;
+                        }
+                        guarding = player.tick();
+                        if (step != null) {
+                            return step;
+                        }
+                        if (paired && player.tick() >= checkFooting && !cover.supported(player)) {
+                            checkFooting = player.tick() + 20;
+                            return aim.pitch(67).interact().sneaking();
+                        }
+                        return aim.interact().sneaking();
                     }
                 }
                 if (player.tick() >= shelterUntil + 60 && (player.health() < 11
@@ -985,15 +1014,40 @@ final class Combat {
 
     private Controls approachRanged(Observation player, Controls aim, boolean advance, SeenEntity target) {
         if (player.dimension().equals("minecraft:the_nether")) {
-            if (target.type().equals("minecraft:blaze") && advance) {
+            if (target.type().equals("minecraft:blaze") && (advance || target.distance(player) <= 5)) {
                 if (advanceFrom == null || advanceFrom.distance(player) > 1
-                        || Math.abs(advanceFrom.y() - player.y()) > 1.5) {
+                        || Math.abs(advanceFrom.y() - player.y()) > 1.5 || player.tick() - lastAdvance > 40
+                        || lastHit > advanceSince) {
                     advanceFrom = Pos.feet(player);
+                    advanceSince = player.tick();
                     checkFooting = player.tick() + 16;
+                }
+                lastAdvance = player.tick();
+                // Let fortress navigation try a different line when a shielded approach makes no progress.
+                if (player.onGround() && target.distance(player) <= 5 && player.tick() - advanceSince >= 40
+                        && !immediateDanger(player)) {
+                    bypassed = target;
+                    bypassDistance = target.distance(player);
+                    bypassUntil = player.tick() + 28;
+                    scan = 0;
+                    fighting = 0;
+                    advanceFrom = null;
+                    lastRanged = null;
+                    firingFrom = null;
+                    return null;
                 }
                 if (player.onGround() && player.tick() >= checkFooting) {
                     checkFooting = player.tick() + 25;
                     return aim.pitch(67).interact().sneaking();
+                }
+                if (player.onGround() && (player.horizontalCollision() || player.tick() - advanceSince >= 16)) {
+                    var step = cover.regainFooting(player, aim);
+                    if (step != null) {
+                        return step;
+                    }
+                }
+                if (!advance) {
+                    return aim.interact().sneaking();
                 }
                 if (player.tick() < blazeJump && !player.onGround()) {
                     return Controls.look(blazeYaw, aim.pitch()).move(true, false).interact().sneaking();
@@ -1001,6 +1055,9 @@ final class Combat {
                 if (player.onGround() && (player.horizontalCollision()
                         || aim.pitch() < -15 && target.distance(player) < 3.9) && aim.pitch() < 4
                         && aim.pitch() > -62 && target.distance(player) < 6 && player.tick() >= blazeJump) {
+                    if (!cover.canJump(player, aim.yaw())) {
+                        return aim.move(true, false).interact().sneaking();
+                    }
                     blazeJump = player.tick() + 16;
                     blazeYaw = aim.yaw();
                     return aim.move(true, true).interact().sneaking();
@@ -1097,6 +1154,25 @@ final class Combat {
         return look;
     }
 
+    private boolean launchedArrow(Observation player) {
+        // Waiting for a second sighting can leave only four ticks to block after switching off the bow.
+        for (var arrow : player.view().entities()) {
+            if (!arrow.type().equals("minecraft:arrow") || bowView.stream().anyMatch(old ->
+                    old.type().equals("minecraft:arrow") && Math.abs(old.hitY() - arrow.hitY()) < 0.6
+                            && Math.hypot(old.hitX() - arrow.hitX(), old.hitZ() - arrow.hitZ()) < 0.6)) {
+                continue;
+            }
+            for (var shooter : player.view().entities()) {
+                if (shooter.type().equals("minecraft:skeleton") && shooter.distance(player) <= 13
+                        && Math.abs(shooter.hitY() - arrow.hitY()) < 1.6
+                        && Math.hypot(shooter.hitX() - arrow.hitX(), shooter.hitZ() - arrow.hitZ()) < 1.5) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private Controls returnFire(Observation player, SeenEntity threat, double distance) {
         int now = player.tick();
         var bow = player.find("minecraft:bow"::equals);
@@ -1125,6 +1201,9 @@ final class Combat {
             drawingAt = threat.type();
         }
         if (now - drawStart < 21) {
+            if (threat.type().equals("minecraft:skeleton") && player.dimension().equals("minecraft:the_nether")) {
+                bowView = player.view().entities();
+            }
             return aim.interact();
         }
         drawingAt = null;
