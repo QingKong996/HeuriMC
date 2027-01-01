@@ -63,6 +63,10 @@ final class Explore {
     private Pos pitFeet;
     private final int[] pitWalls = new int[4];
     private int pitStuck;
+    private Pos pitArea;
+    private final int[] pitAreaWalls = new int[4];
+    private int pitAreaTicks;
+    private int pitLastTick = -100;
     private boolean pitSurveying;
     private int pitSurveyTicks;
     private Pos pitCol;
@@ -403,6 +407,9 @@ final class Explore {
         if (pitGoalY > 0) {
             var feet = Pos.feet(player);
             var stack = player.find(Mining::filler);
+            if (stack == null) {
+                stack = player.find(Mining::falling);
+            }
             if (stack == null || pitLift == null || player.inWater() || player.inLava() || player.burning()
                     || now > pitDeadline || pitCol == null
                     || feet.x() != pitCol.x() || feet.z() != pitCol.z()) {
@@ -418,6 +425,8 @@ final class Explore {
                 pitLift = null;
                 pitCooldown = now + 120;
                 pitStuck = 0;
+                pitArea = null;
+                pitAreaTicks = 0;
                 searching = 0;
                 opening = null;
                 detourUntil = 0;
@@ -433,11 +442,37 @@ final class Explore {
             return null;
         }
         var feet = Pos.feet(player);
+        if (now - pitLastTick > 20 || pitArea == null || pitArea.distance(player) > 2.6
+                || Math.abs(pitArea.y() - feet.y()) > 2) {
+            pitArea = feet;
+            java.util.Arrays.fill(pitAreaWalls, 0);
+            pitAreaTicks = 0;
+            pitSurveying = false;
+        }
+        pitLastTick = now;
+        pitAreaTicks++;
+        for (var face : player.view().blocks()) {
+            int dx = face.x() - pitArea.x();
+            int dz = face.z() - pitArea.z();
+            int dy = face.y() - pitArea.y();
+            if (dy < 1 || dy > 6 || !Navigator.dryGround(face.block())) {
+                continue;
+            }
+            if (dx > 0 && dx <= 2 && Math.abs(dz) <= 1) {
+                pitAreaWalls[0] |= 1 << dy;
+            } else if (dx < 0 && dx >= -2 && Math.abs(dz) <= 1) {
+                pitAreaWalls[1] |= 1 << dy;
+            }
+            if (dz > 0 && dz <= 2 && Math.abs(dx) <= 1) {
+                pitAreaWalls[2] |= 1 << dy;
+            } else if (dz < 0 && dz >= -2 && Math.abs(dx) <= 1) {
+                pitAreaWalls[3] |= 1 << dy;
+            }
+        }
         if (!feet.equals(pitFeet)) {
             pitFeet = feet;
             java.util.Arrays.fill(pitWalls, 0);
             pitStuck = 0;
-            pitSurveying = false;
         }
         if (now < pitCooldown) {
             return null;
@@ -449,14 +484,25 @@ final class Explore {
             return null;
         }
         int goal = Pillar.pitRim(feet, pitWalls, 1);
+        boolean widePit = false;
         if (goal <= feet.y()) {
             pitStuck = 0;
+            int areaGoal = Pillar.pitRim(pitArea, pitAreaWalls, 1);
+            if (areaGoal > feet.y() && areaGoal <= feet.y() + 6 && pitAreaTicks >= 80) {
+                goal = areaGoal;
+                widePit = true;
+            }
+        }
+        if (goal <= feet.y()) {
             return null;
         }
-        if (!pitSurveying && ++pitStuck < 45) {
+        if (!pitSurveying && !widePit && ++pitStuck < 45) {
             return null;
         }
         var stack = player.find(Mining::filler);
+        if (stack == null) {
+            stack = player.find(Mining::falling);
+        }
         if (stack == null) {
             pitStuck = 0;
             return null;

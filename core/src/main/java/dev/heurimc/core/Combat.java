@@ -1047,7 +1047,8 @@ final class Combat {
                 && (!armed || player.health() < 8 || ArcherGuard.archer(threat.type()) && nearest > 4.0);
         boolean caveArcherFlee = !player.inWater() && !player.equipped("minecraft:shield")
                 && ArcherGuard.archer(threat.type())
-                && (player.health() < 8 && nearest > 3.5 || player.health() <= 12 && nearest > 5.5);
+                && (player.health() < 8 && nearest > 3.5 || player.health() <= 12 && nearest > 5.5
+                || threat.hitY() < player.y() - 0.8 && threat.aim(player).pitch() > 50 && nearest > 2.2);
         boolean fleeWitch = threat.type().equals("minecraft:witch")
                 && (nearest >= 3.5 || !player.equipped("minecraft:shield") || !armed || player.health() < 6);
         if (waterFlee || caveArcherFlee || !player.inWater() && (fleeWitch

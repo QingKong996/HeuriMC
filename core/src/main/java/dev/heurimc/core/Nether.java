@@ -22,6 +22,9 @@ final class Nether {
     private float exitYaw;
     private int turnAfter;
     private int clearAfter;
+    private int exitSince;
+    private int exitAfter;
+    private Pos exitOrigin;
     private Pos footing;
     private int overhang;
     private Pos retreat;
@@ -516,15 +519,34 @@ final class Nether {
     }
 
     Controls exit(Observation player) {
-        if (inside(player)) {
-            clearAfter = player.tick() + 21;
-        } else if (player.tick() >= clearAfter) {
+        int now = player.tick();
+        if (now < exitAfter) {
             return null;
         }
-        if (player.tick() >= turnAfter || player.horizontalCollision()
+        if (inside(player)) {
+            if (exitSince == 0 || exitOrigin != null && exitOrigin.distance(player) > 3.0) {
+                exitSince = now;
+                exitOrigin = Pos.feet(player);
+            }
+            if (now - exitSince > 140) {
+                exitAfter = now + 400;
+                clearAfter = 0;
+                exitSince = 0;
+                exitOrigin = null;
+                return null;
+            }
+            clearAfter = now + 21;
+        } else if (now >= clearAfter) {
+            if (exitOrigin != null && exitOrigin.distance(player) > 3.0 || now >= clearAfter + 120) {
+                exitSince = 0;
+                exitOrigin = null;
+            }
+            return null;
+        }
+        if (now >= turnAfter || player.horizontalCollision()
                 || Explore.unsafe(player, exitYaw)) {
             exitYaw = (exitYaw + 90) % 360;
-            turnAfter = player.tick() + 33;
+            turnAfter = now + 33;
         }
         departed = 0;
         return Controls.look(exitYaw, 43).move(!Explore.unsafe(player, exitYaw), false).sneaking();
