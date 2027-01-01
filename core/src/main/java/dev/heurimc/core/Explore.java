@@ -94,31 +94,31 @@ final class Explore {
         lastStepTick = now;
         wasInWater = player.inWater();
 
-        if (trees) {
-            Pos curMacro = macroRegion(player.x(), player.z());
-            if (lastMacro != null && !lastMacro.equals(curMacro)) {
-                macroVisits.put(lastMacro, now + 24000);
+        Pos curMacro = macroRegion(player.x(), player.z());
+        if (lastMacro != null && !lastMacro.equals(curMacro)) {
+            macroVisits.put(lastMacro, now + 24000);
+        }
+        lastMacro = curMacro;
+        if (hasExpedition && !player.inWater()) {
+            double outward = outwardProgress(player);
+            if (outward > bestOutward + 6.0) {
+                bestOutward = outward;
+                lastOutwardTick = now;
+                edgeTurns = 0;
             }
-            lastMacro = curMacro;
+            if (outward > lastRiverReset + 18.0) {
+                riverBlocks = 0;
+                lastRiverReset = outward;
+            }
+            if (now >= crossUntil && !caveExit.active() && now - lastOutwardTick > 650) {
+                rotateExpedition(player, now);
+            }
+        }
+        if (trees) {
             if (roamAnchor == null || roamAnchor.distance(player) > 28) {
                 roamAnchor = Pos.feet(player);
                 roamAnchorTick = now;
                 waterTurns = 0;
-            }
-            if (hasExpedition && !player.inWater()) {
-                double outward = outwardProgress(player);
-                if (outward > bestOutward + 6.0) {
-                    bestOutward = outward;
-                    lastOutwardTick = now;
-                    edgeTurns = 0;
-                }
-                if (outward > lastRiverReset + 18.0) {
-                    riverBlocks = 0;
-                    lastRiverReset = outward;
-                }
-                if (now >= crossUntil && !caveExit.active() && now - lastOutwardTick > 650) {
-                    rotateExpedition(player, now);
-                }
             }
             if (now < crossUntil) {
                 if (player.inWater()) {
@@ -191,7 +191,7 @@ final class Explore {
         if (now < detourUntil) {
             return detour.wander(player);
         }
-        if (walkTicks == 0 && scan == 0) {
+        if (walkTicks == 0 && nextScan == 0 && scan == 0) {
             heading = player.yaw();
             lastX = player.x();
             lastZ = player.z();
@@ -224,7 +224,7 @@ final class Explore {
             nextScan = walkTicks + (trees && hasExpedition && stuck == 0 ? 64 : 42);
             if (scan == 0) {
                 heading = candidate;
-                if (trees && (!hasExpedition || candidateFoliage)) {
+                if (!hasExpedition || trees && candidateFoliage) {
                     resetExpedition(player, heading, now);
                 }
                 if (trees && candidateFoliage && now >= crossCooldown && player.y() >= 58
@@ -267,6 +267,11 @@ final class Explore {
             return Controls.look(heading, 25);
         }
         if (player.onGround() && !player.inWater() && !support(player, heading)) {
+            var bank = !trees && !player.horizontalCollision() ? bankStep(player) : null;
+            if (bank != null) {
+                heading = bank.yaw();
+                return bank.pitch(38).move(true, false);
+            }
             if (!player.horizontalCollision()) {
                 var down = Controls.look(heading, 58);
                 if (!Mining.aligned(player, down)) {
@@ -293,6 +298,36 @@ final class Explore {
         bestOutward = 0;
         lastRiverReset = 0;
         lastOutwardTick = now;
+    }
+
+    private Controls bankStep(Observation player) {
+        Pos feet = Pos.feet(player);
+        boolean water = false;
+        Controls best = null;
+        double alignment = 0.3;
+        for (var face : player.view().blocks()) {
+            if (Math.abs(face.x() - feet.x()) > 2 || Math.abs(face.z() - feet.z()) > 2) {
+                continue;
+            }
+            if (face.block().equals("minecraft:water") && Math.abs(face.y() - feet.y()) <= 2) {
+                water = true;
+                continue;
+            }
+            if (Math.abs(face.x() - feet.x()) + Math.abs(face.z() - feet.z()) != 1
+                    || face.y() < feet.y() - 1 || face.y() > feet.y()
+                    || !face.face().equals("up") || !Navigator.dryGround(face.block())) {
+                continue;
+            }
+            var aim = Pos.of(face).aim(player);
+            double score = Math.cos(Math.toRadians(heading - aim.yaw()));
+            if (score > alignment && support(player, aim.yaw()) && !unsafe(player, aim.yaw())
+                    && !hasSolidAt(player, face.x(), face.y() + 1, face.z())
+                    && !hasSolidAt(player, face.x(), face.y() + 2, face.z())) {
+                best = aim;
+                alignment = score;
+            }
+        }
+        return water ? best : null;
     }
 
     private double outwardProgress(Observation player) {
@@ -500,12 +535,15 @@ final class Explore {
 
     private void consider(Observation player) {
         Pos currentMacro = macroRegion(player.x(), player.z());
-        double minDist = trees ? 2.5 : 4.0;
+        double minDist = trees ? 2.5 : 0.65;
         double maxUp = trees ? 8.0 : 5.0;
         for (var face : player.view().blocks()) {
             var point = Pos.of(face);
             boolean foliage = face.block().endsWith("_leaves");
             if (!foliage && (!face.face().equals("up") || Mining.liquid(face.block()) || dangerBlock(face.block()))) {
+                continue;
+            }
+            if (!trees && (foliage || !snowLayer(face) && !Navigator.dryGround(face.block()))) {
                 continue;
             }
             double distance = point.distance(player);
@@ -514,10 +552,10 @@ final class Explore {
                 continue;
             }
             float yaw = point.aim(player).yaw();
-            double score = (trees && hasExpedition ? 3.5 : 6.0) * Math.cos(Math.toRadians(heading - yaw))
+            double score = (hasExpedition ? 3.5 : 6.0) * Math.cos(Math.toRadians(heading - yaw))
                     + Math.min(14, distance) / 5.0;
-            if (trees && hasExpedition) {
-                score += 8.5 * Math.cos(Math.toRadians(expeditionYaw - yaw));
+            if (hasExpedition) {
+                score += (trees ? 8.5 : 6.5) * Math.cos(Math.toRadians(expeditionYaw - yaw));
                 Pos targetMacro = macroRegion(face.x(), face.z());
                 if (!targetMacro.equals(currentMacro) && macroVisits.containsKey(targetMacro)) {
                     score -= 14;
@@ -533,14 +571,23 @@ final class Explore {
                 score -= 30;
             }
             if (!foliage && waterInDirection(player, yaw, false)) {
+                if (!trees) {
+                    continue;
+                }
                 score -= 18;
             }
             if (!foliage && player.tick() < avoidWaterUntil
                     && Math.cos(Math.toRadians(yaw - avoidWaterYaw)) > 0.35) {
                 score -= 22;
             }
+            if (!trees && distance < 4) {
+                if (groundY > Math.floor(player.y()) || unsafe(player, yaw)) {
+                    continue;
+                }
+                score -= 8;
+            }
             if (foliage) {
-                score += trees ? 24 : -12;
+                score += 24;
             } else if (trees && greenGround(face.block())) {
                 score += 3;
             } else if (!trees && face.block().equals("minecraft:grass_block")) {
@@ -712,7 +759,7 @@ final class Explore {
                 continue;
             }
             if (face.y() >= playerY - 3 && face.y() <= playerY
-                    && !Mining.vegetation(face.block())
+                    && (!Mining.vegetation(face.block()) || face.block().endsWith("_leaves") && face.face().equals("up"))
                     && !face.block().equals("minecraft:lava") && !face.block().equals("minecraft:powder_snow")) {
                 if (face.face().equals("up")) {
                     return true;
@@ -728,7 +775,7 @@ final class Explore {
     private static boolean hasSolidAt(Observation player, int x, int y, int z) {
         for (var face : player.view().blocks()) {
             if (face.x() == x && face.y() == y && face.z() == z
-                    && !Mining.liquid(face.block()) && !Mining.vegetation(face.block())) {
+                    && !Mining.liquid(face.block()) && (!Mining.vegetation(face.block()) || face.block().endsWith("_leaves"))) {
                 return true;
             }
         }

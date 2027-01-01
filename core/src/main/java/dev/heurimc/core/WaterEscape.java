@@ -185,6 +185,13 @@ final class WaterEscape {
             shore = null;
             return null;
         }
+        // Hard walls can keep renewing the turn timer even as we pass a dry step.
+        if (!crossing && player.inWater() && player.onGround() && wet > 80 && turnCount >= 2
+                && player.tick() < until && ledge == null && digging == null && shore == null
+                && player.air() >= 296 && findStep(player)) {
+            until = searchAfter = blocked = 0;
+            return swimToShore(player);
+        }
         if (!crossing && (full && wet > 20 || wet > 45) && player.tick() >= until) {
             if (blocked < 12) {
                 return swimToShore(player);
@@ -553,6 +560,28 @@ final class WaterEscape {
         survey = 0;
         padSectors = 0;
         searchAfter = 0;
+    }
+
+    private boolean findStep(Observation player) {
+        double best = 2.6;
+        for (var face : player.view().blocks()) {
+            if (!face.face().equals("up") || face.y() != (int) Math.floor(player.y())
+                    || !Navigator.dryGround(face.block()) || Mining.falling(face.block())) {
+                continue;
+            }
+            var bank = Pos.of(face).offset(0, 1, 0);
+            double distance = bank.distance(player);
+            if (distance < 0.5 || distance >= best || rejected.getOrDefault(bank, 0) > player.tick()
+                    || floatingPad(player, face) || pocket.knownSolid(bank) || pocket.knownSolid(bank.offset(0, 1, 0))
+                    || pocket.nearLava(player, bank)
+                    || player.view().blocks().stream().anyMatch(other -> bank.matches(other) && Mining.liquid(other.block()))) {
+                continue;
+            }
+            shore = bank;
+            best = remaining = distance;
+            shoreUntil = player.tick() + 32;
+        }
+        return shore != null;
     }
 
     private Controls swimToShore(Observation player) {

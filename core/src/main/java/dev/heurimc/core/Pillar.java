@@ -6,6 +6,7 @@ final class Pillar {
     private Pos base;
     private int started;
     private int placed = -10;
+    private int jumpUntil;
     private int height;
     private Passage detour;
     private int heading;
@@ -23,6 +24,7 @@ final class Pillar {
     private int scanBank;
     private int bankAfter;
     private Pos pitCol;
+    private Pos surveyBase;
     private int pitTargetY;
     private int pitUntil;
     private Pos lastOverhead;
@@ -30,6 +32,7 @@ final class Pillar {
     Controls surface(Observation player) {
         if (player.y() < 62) {
             surfaceUntil = 0;
+            surveyBase = null;
             pitTargetY = 0;
             pitCol = null;
             return climb(player);
@@ -72,7 +75,15 @@ final class Pillar {
             }
             if (!roof) {
                 int[] walls = new int[4];
-                int rim = recordWalls(player, feet, walls) ? pitRim(feet, walls, 2) : 0;
+                int rim = 0;
+                if (recordWalls(player, feet, walls)) {
+                    rim = pitRim(feet, walls, 2);
+                    if (rim == 0 && surveyBase != null && surveyBase.distance(player) < 4
+                            && Math.abs(surveyBase.y() - feet.y()) <= 2 && player.tick() < surfaceUntil + 1200) {
+                        rim = grassyRim(player, feet);
+                    }
+                }
+                surveyBase = feet;
                 var stack = rim > feet.y() ? player.find(Mining::filler) : null;
                 if (stack != null) {
                     pitCol = feet;
@@ -127,6 +138,36 @@ final class Pillar {
             minTop = Math.min(minTop, top);
         }
         return feet.y() + minTop + 1;
+    }
+
+    // A wider open pit lets the player change columns without ever reaching the grass above.
+    private static int grassyRim(Observation player, Pos feet) {
+        int sides = 0;
+        int height = Integer.MAX_VALUE;
+        for (var face : player.view().blocks()) {
+            int dx = face.x() - feet.x();
+            int dz = face.z() - feet.z();
+            int dy = face.y() - feet.y();
+            if (Math.abs(dx) > 2 || Math.abs(dz) > 2 || dy < 0 || dy > 6) {
+                continue;
+            }
+            if (Mining.liquid(face.block()) || face.block().equals("minecraft:powder_snow")
+                    || dx == 0 && dz == 0) {
+                return 0;
+            }
+            if (dx != 0 && dz != 0 || dy < 2) {
+                continue;
+            }
+            if (face.block().equals("minecraft:grass_block")) {
+                if (Math.abs(dx) + Math.abs(dz) == 1) {
+                    height = Math.min(height, dy + 1);
+                }
+            } else if (!face.block().equals("minecraft:dirt") && !face.block().equals("minecraft:stone")) {
+                continue;
+            }
+            sides |= dx > 0 ? 1 : dx < 0 ? 2 : dz > 0 ? 4 : 8;
+        }
+        return sides == 15 && height <= 6 && player.count(Mining::filler) >= height ? feet.y() + height : 0;
     }
 
     Controls climb(Observation player) {
@@ -272,6 +313,17 @@ final class Pillar {
         return anchor.aim(player).move(true, false).sneaking();
     }
 
+    Controls finishJump(Observation player) {
+        if (player.onGround() || player.inWater() || player.inLava() || player.burning()
+                || player.tick() >= jumpUntil || base == null || base.distance(player) > 0.35
+                || player.y() < base.y()) {
+            jumpUntil = 0;
+            return null;
+        }
+        var stack = player.find(Mining::filler);
+        return stack == null ? null : rise(player, stack);
+    }
+
     Controls rise(Observation player, Stack stack) {
         if (sidesteps > 0) {
             return bypass(player);
@@ -311,6 +363,9 @@ final class Pillar {
             if (player.y() >= base.y() + 1.01) {
                 placed = player.tick();
                 return down.sneaking().interact();
+            }
+            if (player.onGround()) {
+                jumpUntil = player.tick() + 14;
             }
             return down.move(false, player.onGround());
         }

@@ -61,8 +61,10 @@ final class Outfit {
     }
 
     Controls shelter(Observation player, boolean ascending) {
+        boolean starter = !underground && !has(player, "shield")
+                && player.count("minecraft:iron_pickaxe") == 0 && player.count("minecraft:diamond_pickaxe") == 0;
         // A shield cannot recover lost health during a long, foodless night on the surface.
-        if (!night.active() && (player.y() < (ascending ? 48 : 58) || Food.ready(player) >= 18
+        if (!night.active() && !starter && (player.y() < (ascending ? 48 : 58) || Food.ready(player) >= 18
                 || !player.equipped("minecraft:shield") || Food.portions(player) >= 4
                 && player.health() >= 15 && shop.hasFurnace(player))) {
             return null;
@@ -86,6 +88,10 @@ final class Outfit {
     }
 
     Controls step(Observation player) {
+        var landing = restock.finishJump(player);
+        if (landing != null) {
+            return landing;
+        }
         var pick = Mining.pick(player);
         boolean obsidian = player.count("minecraft:obsidian") >= 10;
         boolean diamondTool = player.count("minecraft:diamond_pickaxe") > 0;
@@ -120,12 +126,6 @@ final class Outfit {
         if (geared && !underground && huntingStart == 0 && player.y() < 35
                 && (Food.ready(player) >= 16 || player.food() >= 18)) {
             underground = true;
-        }
-        if (!underground && needShield && !ironTool) {
-            var hide = night.step(player, shop);
-            if (hide != null) {
-                return hide;
-            }
         }
         if (underground && Food.ready(player) == 0 && player.food() <= 10) {
             underground = false;
@@ -230,8 +230,10 @@ final class Outfit {
             if (needed > ingots && Smelting.capacity(player) < needed - ingots) {
                 return moreWood(player);
             }
+            // Coal can cover all smelting and still leave us short of boards for the first shield.
             if (!obsidian && player.y() >= 55 && !player.inWater() && Backpack.occupied(player) < 34
-                    && Smelting.capacity(player) < needed - ingots + 16 && player.health() >= 15) {
+                    && (Smelting.capacity(player) < needed - ingots + 16
+                    || needShield && player.count(Crafting::planks) < 10) && player.health() >= 15) {
                 if (fuelUntil == 0) {
                     fuelUntil = player.tick() + 2400;
                 }
