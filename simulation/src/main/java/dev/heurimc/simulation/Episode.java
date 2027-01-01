@@ -16,6 +16,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.BufferedWriter;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -30,6 +31,13 @@ import java.util.zip.GZIPOutputStream;
 final class Episode implements AutoCloseable {
     private static final Logger LOG = LoggerFactory.getLogger(Episode.class);
     private static final Gson JSON = new GsonBuilder().serializeNulls().create();
+
+    private static final class TraceStream extends GZIPOutputStream {
+        TraceStream(OutputStream output) throws IOException {
+            super(output, 65536);
+            def.setLevel(3);
+        }
+    }
 
     private final Simulation.Settings settings;
     private final Policy policy;
@@ -54,7 +62,7 @@ final class Episode implements AutoCloseable {
         this.policy = policy;
         if (settings.ticks() >= 20000) {
             var file = Files.newOutputStream(Path.of("trace.jsonl.gz"), StandardOpenOption.CREATE_NEW);
-            var compressed = new GZIPOutputStream(file, 65536);
+            var compressed = new TraceStream(file);
             trace = new BufferedWriter(new OutputStreamWriter(compressed, StandardCharsets.UTF_8));
         } else {
             trace = Files.newBufferedWriter(Path.of("trace.jsonl"), StandardOpenOption.CREATE_NEW);
