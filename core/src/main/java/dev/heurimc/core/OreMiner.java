@@ -233,6 +233,10 @@ final class OreMiner {
             leavePadUntil = 0;
             bridge = null;
             bridgeGap = null;
+            if (descentTicks > 0) {
+                relocate.markBad(Pos.feet(player), player.tick());
+                descentTicks = descentNoSwing = 0;
+            }
             Pos targetBank = relocate.swimTarget();
             if (targetBank != null) {
                 swimBank = targetBank;
@@ -703,7 +707,10 @@ final class OreMiner {
             emptyAhead = 0;
             if (hit.block().equals("minecraft:water") && front.offset(0, -1, 0).matches(hit)
                     && hit.face().equals("up") && player.count(Mining::filler) >= 3
-                    && blocked.getOrDefault(front, 0) <= player.tick()) {
+                    && blocked.getOrDefault(front, 0) <= player.tick()
+                    && !relocate.isBadSpot(front, player.tick())
+                    && (ShaftRelocate.hasVisibleLanding(player, feet, heading)
+                    || dryWallAcross(player, ahead(front, heading)))) {
                 bridge = new Passage();
                 bridge.start(player, front.x() + 0.5, front.z() + 0.5);
                 return player.still().sneaking();
@@ -763,6 +770,25 @@ final class OreMiner {
             }
         }
         return false;
+    }
+
+    private static boolean dryWallAcross(Observation player, Pos bank) {
+        boolean wall = false;
+        for (var face : player.view().blocks()) {
+            if (Math.abs(face.x() - bank.x()) + Math.abs(face.z() - bank.z()) > 1
+                    || face.y() < bank.y() - 3 || face.y() > bank.y() + 1) {
+                continue;
+            }
+            if (face.block().equals("minecraft:lava") || face.block().equals("minecraft:powder_snow")) {
+                return false;
+            }
+            if (face.x() == bank.x() && face.z() == bank.z() && face.y() >= bank.y()
+                    && Navigator.dryGround(face.block()) && !Mining.falling(face.block())
+                    && !face.block().equals("minecraft:bedrock")) {
+                wall = true;
+            }
+        }
+        return wall;
     }
 
     private Controls turn(Observation player, Pos feet) {

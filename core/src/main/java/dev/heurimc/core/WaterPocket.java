@@ -32,6 +32,8 @@ final class WaterPocket {
     private Pos highTarget;
     private int highUntil;
     private double highDist;
+    private int highHops;
+    private int highWindowUntil;
     private Pos miningCeiling;
     private int miningTicks;
     private Pos foothold;
@@ -79,6 +81,8 @@ final class WaterPocket {
         highTarget = null;
         highUntil = 0;
         highDist = 0;
+        highHops = 0;
+        highWindowUntil = 0;
         miningCeiling = null;
         miningTicks = 0;
         foothold = null;
@@ -115,6 +119,8 @@ final class WaterPocket {
         highTarget = null;
         highUntil = 0;
         highDist = 0;
+        highHops = 0;
+        highWindowUntil = 0;
         miningCeiling = null;
         miningTicks = 0;
         foothold = null;
@@ -896,6 +902,8 @@ final class WaterPocket {
             anchorPos = null;
             anchorFace = null;
             highTarget = null;
+            highHops = 0;
+            highWindowUntil = 0;
             sidestepUntil = 0;
             if (pendingKind == PendingKind.FOOTHOLD) {
                 clearPending();
@@ -971,21 +979,26 @@ final class WaterPocket {
                 }
             }
 
-            Pos higher = findHigherCeiling(player, headY);
+            int now = player.tick();
+            if (now >= highWindowUntil) {
+                highHops = 0;
+            }
+            Pos ceilPos = Pos.of(hit);
+            boolean unmineable = Mining.falling(hit.block()) || hit.block().equals("minecraft:bedrock")
+                    || nearLava(player, ceilPos) || Mining.pick(player) == null && hardBlock(hit.block());
+            int minHopAir = unmineable ? 40 : player.onGround() || hasFloorInReach(ceilPos) ? 95 : 150;
+            Pos higher = highHops < 3 && player.air() >= minHopAir
+                    ? findHigherCeiling(player, headY) : null;
             if (higher != null) {
                 highTarget = higher;
                 highDist = Math.hypot(higher.x() + 0.5 - player.x(), higher.z() + 0.5 - player.z());
-                highUntil = player.tick() + 34;
+                highUntil = now + 34;
+                highHops++;
+                highWindowUntil = now + 220;
                 return swimToHighCeiling(player);
             }
 
-            Pos ceilPos = Pos.of(hit);
-            if (Mining.falling(hit.block()) || hit.block().equals("minecraft:bedrock")
-                    || nearLava(player, ceilPos)) {
-                skipped.put(ceilPos, player.tick() + 160);
-                return startSidestep(player);
-            }
-            if (Mining.pick(player) == null && hardBlock(hit.block())) {
+            if (unmineable) {
                 skipped.put(ceilPos, player.tick() + 160);
                 return startSidestep(player);
             }
@@ -1041,8 +1054,8 @@ final class WaterPocket {
             miningTicks = 0;
             return startSidestep(player);
         }
-        int limit = player.onGround() ? 160 : 320;
-        if (++miningTicks > limit) {
+        // Reaching the floor speeds up the remaining break, even after a long submerged start.
+        if (++miningTicks > 320) {
             skipped.put(miningCeiling, player.tick() + 160);
             miningCeiling = null;
             miningTicks = 0;
@@ -1072,8 +1085,10 @@ final class WaterPocket {
             highDist = dist;
             highUntil = player.tick() + 24;
         }
-        if (player.tick() >= highUntil || player.horizontalCollision() && stallTicks > 10) {
-            skipped.put(highTarget, player.tick() + 160);
+        if (player.air() < 35 || player.tick() >= highUntil || player.horizontalCollision() && stallTicks > 10) {
+            if (player.air() >= 35) {
+                skipped.put(highTarget, player.tick() + 160);
+            }
             highTarget = null;
             return null;
         }
@@ -1241,13 +1256,16 @@ final class WaterPocket {
         return Controls.look(player.yaw(), -90).move(false, true);
     }
 
-    private static boolean shouldJumpWhileMining(Observation player, Pos ceiling, String block) {
+    private boolean shouldJumpWhileMining(Observation player, Pos ceiling, String block) {
         if (!hardBlock(block)) {
             return true;
         }
         double dist = ceiling.y() - player.eyeY();
         if (player.onGround()) {
             return dist > 4.1;
+        }
+        if (player.air() <= 75 && !hasFloorInReach(ceiling)) {
+            return true;
         }
         return dist > 3.7;
     }

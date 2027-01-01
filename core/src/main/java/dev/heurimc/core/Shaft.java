@@ -50,6 +50,9 @@ final class Shaft {
             reset();
             return null;
         }
+        if (wetSeam(player, first, second)) {
+            return reposition(player);
+        }
         double centerX = alongZ ? row + 0.5 : border;
         double centerZ = alongZ ? border : row + 0.5;
         if (Math.abs(player.x() - centerX) > 0.2 || Math.abs(player.z() - centerZ) > 0.2) {
@@ -97,6 +100,21 @@ final class Shaft {
             return reposition(player);
         }
         return Mining.breakBlock(player);
+    }
+
+    private static boolean wetSeam(Observation player, Pos first, Pos second) {
+        for (var face : player.view().blocks()) {
+            if (!Mining.liquid(face.block()) || face.y() <= first.y() || face.y() > first.y() + 2) {
+                continue;
+            }
+            int dx = Math.max(Math.max(first.x() - face.x(), face.x() - second.x()), 0);
+            int dz = Math.max(Math.max(first.z() - face.z(), face.z() - second.z()), 0);
+            // An adjacent flow above the floor will enter either cut as soon as it opens.
+            if (dx + dz <= 1) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private Controls reposition(Observation player) {

@@ -63,6 +63,10 @@ final class CaveSafety {
         var feet = Pos.feet(player);
         boolean centered = Math.abs(player.x() - feet.x() - 0.5) < 0.2 && Math.abs(player.z() - feet.z() - 0.5) < 0.2;
         if (player.onGround()) {
+            // Inventory actions can otherwise release crouch while we still have momentum at a lip.
+            if (action.click() != null && !centered && player.eyeY() - player.y() < 1.45) {
+                action = action.sneaking();
+            }
             if (tick % 32 == 0) {
                 mined.values().removeIf(until -> until < tick);
             }

@@ -38,6 +38,7 @@ final class Obsidian {
     private int toolBefore;
     private int waterAfter;
     private int stopDigging;
+    private int lowAimUntil;
     private int resumeUntil;
     private int reserveUntil;
     private Pos reserveSite;
@@ -92,11 +93,13 @@ final class Obsidian {
                 stopDigging = 0;
             }
             source = null;
+            lowAimUntil = 0;
             draining = player.tick() + (age < 10 ? 0 : 45);
             scan = 5;
             return look.aim(player).sneaking();
         }
-        double height = age < 24 || age % 20 < 10 ? 0.6 : 0.12;
+        boolean low = lowCeiling(player);
+        double height = low ? 0.12 : age < 24 || age % 20 < 10 ? 0.6 : 0.12;
         var aim = Pos.aim(player, source.x() + 0.5, source.y() + height, source.z() + 0.5);
         var bucket = player.find("minecraft:bucket"::equals);
         if (age < 14 || bucket == null) {
@@ -106,6 +109,12 @@ final class Obsidian {
             return Crafting.equip(player, bucket.slot()).sneaking();
         }
         var hit = player.view().crosshair();
+        if (hit != null && hit.y() > source.y() && !Mining.liquid(hit.block())
+                && Pos.of(hit).distance(player) < source.distance(player)) {
+            lowAimUntil = player.tick() + 40;
+            return source.distance(player) < 3.3 && !Explore.unsafe(player, aim.yaw() + 180)
+                    ? aim.retreat().sneaking() : aim.sneaking();
+        }
         if (source.matches(hit) && hit.block().equals("minecraft:water") && age % 5 == 4) {
             return player.still().interact().sneaking();
         }
@@ -113,8 +122,11 @@ final class Obsidian {
                 && (player.inWater() || hit != null && hit.block().equals("minecraft:water"))) {
             return aim.interact().sneaking();
         }
+        if (low && source.distance(player) < 2.7) {
+            return aim.sneaking();
+        }
         boolean closer = source.distance(player) > 1.6 && !Explore.unsafe(player, aim.yaw());
-        return closer ? aim.move(true, player.inWater()) : aim.sneaking();
+        return closer ? aim.move(true, player.inWater() && !low) : aim.sneaking();
     }
 
     private Controls mineInCurrent(Observation player, int age) {
@@ -141,10 +153,42 @@ final class Obsidian {
 
     private Controls holdPosition(Observation player, Controls aim) {
         // The current flows away from the block. Walk into it without stepping onto the target.
+        if (lowCeiling(player) && source.distance(player) < 2.7) {
+            return aim.sneaking();
+        }
         if (player.inWater() && player.onGround() && !Explore.unsafe(player, aim.yaw())) {
             return aim.move(source.distance(player) > 1.5, false);
         }
         return aim.sneaking();
+    }
+
+    private boolean lowCeiling(Observation player) {
+        if (overhangAhead(player, source)) {
+            lowAimUntil = player.tick() + 40;
+        }
+        return player.tick() < lowAimUntil;
+    }
+
+    private static boolean overhangAhead(Observation player, Pos source) {
+        double dx = source.x() + 0.5 - player.x();
+        double dz = source.z() + 0.5 - player.z();
+        double len = Math.hypot(dx, dz);
+        if (len < 0.8) {
+            return false;
+        }
+        for (var face : player.view().blocks()) {
+            if (face.y() != source.y() + 1 || Mining.liquid(face.block()) || Mining.vegetation(face.block())) {
+                continue;
+            }
+            double rx = face.x() + 0.5 - player.x();
+            double rz = face.z() + 0.5 - player.z();
+            double along = (rx * dx + rz * dz) / len;
+            double cross = Math.abs(rx * dz - rz * dx) / len;
+            if (along > 0.3 && along < len - 0.3 && cross <= 0.75) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private Controls reserve(Observation player, int count) {
