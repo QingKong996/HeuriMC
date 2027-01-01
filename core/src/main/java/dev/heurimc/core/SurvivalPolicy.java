@@ -19,6 +19,7 @@ public final class SurvivalPolicy implements Policy {
     private final Stronghold stronghold = new Stronghold();
     private final DragonFight dragon = new DragonFight(combat);
     private boolean seekingStronghold;
+    private boolean surfacing;
     private Pos breaking;
     private int breakTicks;
 
@@ -228,9 +229,13 @@ public final class SurvivalPolicy implements Policy {
             }
             return player.count("minecraft:water_bucket") > 0 ? obsidian.step(player) : bucket.seek(player);
         }
-        var ascend = outfit.provisioning(player) ? null : pillar.surface(player);
-        if (ascend != null) {
-            return ascend;
+        // A jump can cross the provisioning threshold before there is room for the next block.
+        if (surfacing || !outfit.provisioning(player)) {
+            var ascend = pillar.surface(player);
+            surfacing = ascend != null;
+            if (surfacing) {
+                return ascend;
+            }
         }
         var prepare = outfit.provisions(player);
         return prepare != null ? prepare : portal.step(player);
