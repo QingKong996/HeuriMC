@@ -13,6 +13,7 @@ import java.util.ArrayList;
 
 public final class Perception {
     private boolean close;
+    private float lastYaw;
 
     public Observation observe(Player player, int tick, double verticalFov, double aspectRatio) {
         var inventory = player.getInventory();
@@ -23,7 +24,9 @@ public final class Perception {
                 items.add(stack(slot, stack));
             }
         }
-        var view = Vision.capture(player, verticalFov, aspectRatio, tick > 0 && close && tick % 10 != 0);
+        boolean scanning = tick > 0 && Math.cos(Math.toRadians(player.getYRot() - lastYaw)) < 0.85;
+        lastYaw = player.getYRot();
+        var view = Vision.capture(player, verticalFov, aspectRatio, tick > 0 && close && tick % 10 != 0, scanning);
         close = view.crosshair() != null && view.blocks().size() < 28 && view.entities().isEmpty();
         return new Observation(tick, player.level().dimension().identifier().toString(),
                 player.getX(), player.getY(), player.getZ(), player.getEyeY(), player.getYRot(), player.getXRot(),

@@ -3,6 +3,7 @@ package dev.heurimc.simulation;
 import carpet.patches.EntityPlayerMPFake;
 import com.google.gson.Gson;
 import dev.heurimc.core.Observation.View;
+import dev.heurimc.game.Perception;
 import dev.heurimc.game.Vision;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -142,8 +143,27 @@ public final class VisionTest implements ModInitializer {
         stand.discard();
         put(0, 0, 6, Blocks.AIR);
         put(0, 0, 25, Blocks.GOLD_BLOCK);
-        check("Targets beyond 24 blocks hidden", !sees(Vision.capture(player, 70, WIDE), 0, 0, 25));
+        check("Normal view is limited to 24 blocks", !sees(Vision.capture(player, 70, WIDE), 0, 0, 25));
+        var survey = new Perception();
+        player.setYRot(90);
+        survey.observe(player, 0, 70, WIDE);
+        player.setYRot(0);
+        var horizon = survey.observe(player, 1, 70, WIDE).view();
+        check("Surface sweep can spot a distant target", sees(horizon, 0, 0, 25));
+        check("Surface sweep preserves interaction reach", horizon.crosshair() == null);
+        wall(Blocks.STONE);
+        player.setYRot(90);
+        survey.observe(player, 2, 70, WIDE);
+        player.setYRot(0);
+        check("Wall blocks the distant target during a sweep", !sees(survey.observe(player, 3, 70, WIDE).view(), 0, 0, 25));
+        wall(Blocks.AIR);
         put(0, 0, 25, Blocks.AIR);
+        put(0, 0, 49, Blocks.GOLD_BLOCK);
+        player.setYRot(90);
+        survey.observe(player, 4, 70, WIDE);
+        player.setYRot(0);
+        check("Surface sweep is limited to 48 blocks", !sees(survey.observe(player, 5, 70, WIDE).view(), 0, 0, 49));
+        put(0, 0, 49, Blocks.AIR);
     }
 
     private void endTargets() {

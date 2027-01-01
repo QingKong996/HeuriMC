@@ -90,13 +90,15 @@ public final class Vision {
     }
 
     public static View capture(Player player, double verticalFov, double aspectRatio) {
-        return capture(player, verticalFov, aspectRatio, false);
+        return capture(player, verticalFov, aspectRatio, false, false);
     }
 
-    static View capture(Player player, double verticalFov, double aspectRatio, boolean close) {
+    static View capture(Player player, double verticalFov, double aspectRatio, boolean close, boolean scanning) {
         boolean inEnd = player.level().dimension() == Level.END;
         boolean trackEye = player.getMainHandItem().is(Items.ENDER_EYE) && player.getXRot() < 12;
-        boolean detailed = trackEye || inEnd && player.getXRot() < 0;
+        boolean surface = scanning && player.level().dimension() == Level.OVERWORLD
+                && player.getY() >= 56 && Math.abs(player.getXRot()) < 20;
+        boolean detailed = trackEye || inEnd && player.getXRot() < 0 || surface;
         int columns = detailed ? 57 : close ? 17 : 33;
         int rows = detailed ? 33 : close ? 11 : 19;
         double halfHeight = Math.tan(Math.toRadians(verticalFov / 2));
@@ -108,7 +110,7 @@ public final class Vision {
         var fluid = level.getFluidState(eyeBlock);
         boolean submerged = fluid.getType().getFogType() == FogType.WATER
                 && eye.y < eyeBlock.getY() + fluid.getHeightForCamera(level, eyeBlock);
-        boolean survey = level.dimension() == Level.NETHER && !close && Math.abs(player.getXRot()) < 20;
+        boolean survey = surface || level.dimension() == Level.NETHER && !close && Math.abs(player.getXRot()) < 20;
         double range = submerged ? 4 : inEnd ? 64 : survey ? 48 : RANGE;
         Vec3 forward = Vec3.directionFromRotation(player.getXRot(), player.getYRot());
         Vec3 right = Vec3.directionFromRotation(0, player.getYRot() + 90);
