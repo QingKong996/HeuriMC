@@ -60,6 +60,16 @@ final class Stronghold {
     private boolean descend;
     private Pos portal, rim;
     private int rimUntil, rimTurns;
+    private int entryTick = -1;
+
+    static boolean activePortal(Observation player) {
+        return player.view().blocks().stream().anyMatch(face -> PORTAL.equals(face.block())
+                && Pos.of(face).distance(player) < 4.5 && Math.abs(face.y() + 1 - player.y()) < 2);
+    }
+
+    boolean entering(Observation player) {
+        return entryTick == player.tick();
+    }
 
     boolean travelling() {
         return stage == Stage.TRAVEL;
@@ -107,7 +117,7 @@ final class Stronghold {
             if (face.eye() != null || !frames.containsKey(frame)) {
                 frames.put(frame, face.eye());
             }
-        } else if (PORTAL.equals(face.block())) {
+        } else if (portal == null && PORTAL.equals(face.block())) {
             portal = Pos.of(face);
         }
     }
@@ -463,6 +473,12 @@ final class Stronghold {
                 return navigator.toward(player, portal.x() + 0.5, portal.z() + 0.5, 0.3);
             }
             boolean onFrame = frames.containsKey(Pos.feet(player).offset(0, -1, 0));
+            // An active portal has no supporting floor. Walk off the rim only into the witnessed opening.
+            if (distance <= 3.3 && player.y() >= portal.y() + 0.65 && player.y() < portal.y() + 1.55
+                    && (onFrame || distance < 2) && activePortal(player)) {
+                entryTick = player.tick();
+                return portal.aim(player).move(distance > 0.18, false);
+            }
             return portal.aim(player).move(distance > 0.18, player.onGround()
                     && (onFrame && distance > 0.45 || distance > 1.2 && player.y() < portal.y() + 0.8));
         }

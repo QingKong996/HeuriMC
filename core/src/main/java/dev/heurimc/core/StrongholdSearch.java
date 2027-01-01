@@ -29,6 +29,7 @@ final class StrongholdSearch {
     private final Shaft shaft = new Shaft();
     private final Map<Pos, List<Exit>> routes = new HashMap<>();
     private final Map<Attempt, Integer> blocked = new HashMap<>();
+    private final Map<Pos, Integer> boreAttempts = new HashMap<>();
     private final Set<Pos> landmarks = new HashSet<>();
     private final Set<Pos> cleared = new HashSet<>();
     private final Map<Pos, String> visible = new HashMap<>();
@@ -37,6 +38,8 @@ final class StrongholdSearch {
     private Probe probe = Probe.DOWN;
     private Pillar lift;
     private Passage passage;
+    private Pos passageFrom, nearbyFloor;
+    private int floorSeen;
     private Pos bore, contact, focus;
     private int boreDirection, boreLength = 1, boreLeft = 1;
     private int low, surveyY, sweep, shifts;
@@ -83,6 +86,11 @@ final class StrongholdSearch {
                     && (support == null || support.y() != pos.y() || pos.distance(player) < support.distance(player))
                     && Navigator.dryGround(block) && !unsafe(block)) {
                 support = pos;
+            }
+            if (passage != null && face.face().equals("up") && masonry(block)
+                    && Math.abs(pos.y() + 1 - here.y()) <= 1 && pos.distance(player) < 2.5) {
+                nearbyFloor = pos;
+                floorSeen = player.tick();
             }
             if (stage == Stage.SCAN) {
                 cleared.remove(pos);
@@ -151,6 +159,7 @@ final class StrongholdSearch {
 
     private void nextBore(Observation player) {
         bore = bore.offset(DX[boreDirection] * 8, 0, DZ[boreDirection] * 8);
+        boreAttempts.clear();
 
         if (--boreLeft == 0) {
             boreDirection = (boreDirection + 1) % 4;
@@ -255,7 +264,8 @@ final class StrongholdSearch {
                 return action;
             }
 
-            if (!passage.crossed(player)) {
+            boolean crossed = passage.crossed(player);
+            if (!crossed) {
                 passLeft = 0;
                 passDirection = (passDirection + 1) % 4;
                 shifts++;
@@ -264,6 +274,17 @@ final class StrongholdSearch {
             passage = null;
             shaft.reset();
             probeUntil = player.tick() + 180;
+            // A familiar floor can lead to a new entrance even if every visible brick was recorded earlier.
+            if (crossed && frames.isEmpty() && nearbyFloor != null
+                    && player.tick() - floorSeen <= 12 && nearbyFloor.distance(player) < 2.5
+                    && Math.abs(nearbyFloor.y() + 1 - here.y()) <= 1
+                    && (!routes.containsKey(here) || choose(player) != null)) {
+                previous = routes.containsKey(passageFrom) ? passageFrom : null;
+                focus = nearbyFloor;
+                contact = null;
+                passLeft = 0;
+                return beginScan(player);
+            }
             return player.still();
         }
 
@@ -307,8 +328,14 @@ final class StrongholdSearch {
             shifts++;
             passLeft = 3;
             probeUntil = player.tick() + 180;
-        } else if (here.y() < 34 && bore.distance(player) > 1.3 && passLeft == 0 && shifts == 0) {
-            return startPassage(player, bore.x() + 0.5, bore.z() + 0.5);
+        } else if (here.y() < 34 && bore.distance(player) > 1.3 && passLeft == 0 && shifts == 0
+                && player.tick() >= boreAttempts.getOrDefault(here, 0)) {
+            var move = startPassage(player, bore.x() + 0.5, bore.z() + 0.5);
+            if (passage != null) {
+                // Returning to this footing is not progress toward the same bore.
+                boreAttempts.put(here, player.tick() + 600);
+            }
+            return move;
         }
 
         if (passLeft > 0) {
@@ -347,6 +374,8 @@ final class StrongholdSearch {
         if (passLeft > 0) {
             passLeft--;
         }
+        passageFrom = Pos.feet(player);
+        nearbyFloor = null;
         passage = new Passage();
         passage.start(player, x, z);
         return down;
@@ -436,14 +465,31 @@ final class StrongholdSearch {
             }
         }
 
-        if (previous != null && distance(previous, here) < 1.8
-                && exits.stream().noneMatch(e -> !e.mine() && e.to().equals(previous))) {
-            exits.add(new Exit(here, previous, false, 0));
+        // A rescan at the edge of a tile may miss the next floor. Walking still requires a fresh floor hit.
+        if (frames.isEmpty()) {
+            for (var old : routes.getOrDefault(here, List.of())) {
+                Pos to = old.to();
+                if (old.mine() || !routes.containsKey(to) && !landmarks.contains(below(to))
+                        || visible.containsKey(to) || visible.containsKey(to.offset(0, 1, 0))
+                        || unsafe(visible.get(below(to)))) {
+                    continue;
+                }
+                if (exits.stream().noneMatch(e -> e.to().x() == to.x() && e.to().z() == to.z())) {
+                    exits.add(old);
+                }
+            }
         }
-
+        addReturn(exits, here);
         routes.put(here, exits);
         stage = Stage.EXPLORE;
         return explore(player);
+    }
+
+    private void addReturn(List<Exit> exits, Pos here) {
+        if (previous != null && !previous.equals(here) && distance(previous, here) < 1.8
+                && exits.stream().noneMatch(e -> !e.mine() && e.to().equals(previous))) {
+            exits.add(new Exit(here, previous, false, 0));
+        }
     }
 
     private void addExit(List<Exit> exits, Pos from, double standingY, int dx, int dz) {
@@ -659,6 +705,7 @@ final class StrongholdSearch {
             checked = false;
 
             if (routes.containsKey(target) && !onRim(target)) {
+                addReturn(routes.get(target), target);
                 return player.still();
             }
             return beginScan(player);

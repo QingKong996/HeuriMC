@@ -27,7 +27,7 @@ public final class SurvivalPolicy implements Policy {
         var action = act(player);
         var guarded = switch (player.dimension()) {
             case "minecraft:the_nether" -> nether.guard(player, action);
-            case "minecraft:overworld" -> cave.guard(player, action);
+            case "minecraft:overworld" -> stronghold.entering(player) ? action : cave.guard(player, action);
             default -> action;
         };
         var hit = player.view().crosshair();
@@ -44,7 +44,7 @@ public final class SurvivalPolicy implements Policy {
         if (player.tick() == 0) {
             backpack.remember(player);
             seekingStronghold = player.dimension().equals("minecraft:overworld")
-                    && player.count("minecraft:ender_eye") >= 12;
+                    && (player.count("minecraft:ender_eye") >= 12 || Stronghold.activePortal(player));
         }
         boolean inNether = player.dimension().equals("minecraft:the_nether");
         if (inNether) {
