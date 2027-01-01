@@ -2,9 +2,6 @@ package dev.heurimc.core;
 
 import dev.heurimc.core.Crafting.Recipe;
 
-import java.util.ArrayList;
-import java.util.List;
-
 final class Nether {
     static final int EYES = 18;
     private static final String EYE = "minecraft:ender_eye";
@@ -17,22 +14,13 @@ final class Nether {
     private final Pearls pearls;
     private final Navigator navigator = new Navigator();
     private final LavaSeal seal = new LavaSeal();
-    private final Pillar pillar = new Pillar();
-    private final Shaft shaft = new Shaft();
-    private final List<Pos> trail = new ArrayList<>();
+    private final NetherReturn home = new NetherReturn();
     private Pos entry;
-    private Pos gate;
     private int departed;
-    private int stepUntil;
     private boolean returning;
-    private boolean climbing;
     private float exitYaw;
     private int turnAfter;
     private int clearAfter;
-    private int gateStuck;
-    private int gateFlankUntil;
-    private int gateSide = 1;
-    private int trailStuck;
     private Pos footing;
     private int overhang;
     private Pos retreat;
@@ -79,16 +67,8 @@ final class Nether {
             exitYaw = Math.round(player.yaw() / 90) * 90;
             turnAfter = player.tick() + 42;
         }
-        for (var face : player.view().blocks()) {
-            if (!PORTAL.equals(face.block())) {
-                continue;
-            }
-            Pos pos = Pos.of(face);
-            if (gate == null || pos.distance(player) < 3 && pos.y() < gate.y()) {
-                gate = pos;
-            }
-        }
         fortress.observe(player);
+        home.observe(player, fortress, returning);
         driftX = player.x() - lastX;
         driftZ = player.z() - lastZ;
         lastX = player.x();
@@ -120,20 +100,6 @@ final class Nether {
             dislodged = player.tick() + 28;
         }
         health = player.health();
-        if (returning) {
-            return;
-        }
-        if (player.onGround() && !player.inLava() && !player.inWater()) {
-            Pos here = Pos.feet(player);
-            if (here.distance(player) < 0.45 && (trail.isEmpty() || !here.equals(trail.getLast()))) {
-                int previous = trail.lastIndexOf(here);
-                if (previous >= 0) {
-                    trail.subList(previous + 1, trail.size()).clear();
-                } else {
-                    trail.add(here);
-                }
-            }
-        }
     }
 
     private Pos ledge(Observation player, Pos feet) {
@@ -322,10 +288,11 @@ final class Nether {
                 return pack;
             }
             if (player.tick() < departed + 310) {
+                var gate = home.gate();
                 return gate == null ? navigator.wander(player) : gate.aim(player);
             }
             returning = true;
-            return home(player);
+            return home.step(player, fortress);
         }
         boolean hunt = !enoughRods;
         if (fortress.close(player, hunt)) {
@@ -358,78 +325,5 @@ final class Nether {
         }
         departed = 0;
         return Controls.look(exitYaw, 43).move(!Explore.unsafe(player, exitYaw), false).sneaking();
-    }
-
-    private Controls home(Observation player) {
-        Pos destination = gate != null ? gate : entry;
-        if (near(player, destination, 3.4)) {
-            if (gate == null) {
-                return Controls.look(player.yaw() + 50, 8);
-            }
-            double distance = gate.distance(player);
-            if (distance < 0.3) {
-                return player.still();
-            }
-            var aim = gate.aim(player);
-            if (player.tick() < gateFlankUntil) {
-                float sideYaw = aim.yaw() + gateSide * 90;
-                return Controls.look(sideYaw, 28).move(true, player.onGround() && player.horizontalCollision()).sneaking();
-            }
-            var hit = player.view().crosshair();
-            boolean blockedByFrame = player.horizontalCollision()
-                    || hit != null && "minecraft:obsidian".equals(hit.block()) && Pos.of(hit).distance(player) < 1.8;
-            if (blockedByFrame) {
-                if (++gateStuck >= 14) {
-                    gateFlankUntil = player.tick() + 24;
-                    gateSide = -gateSide;
-                    gateStuck = 0;
-                    return Controls.look(aim.yaw() + gateSide * 90, 28).move(true, false).sneaking();
-                }
-            } else {
-                gateStuck = 0;
-            }
-            return aim.move(true, player.onGround() && (player.horizontalCollision() || gate.y() > player.y() + 0.4));
-        }
-        if (climbing && !player.onGround()) {
-            return pillar.climb(player);
-        }
-        climbing = false;
-        if (stepUntil > 0 && player.tick() > stepUntil) {
-            navigator.reset();
-            shaft.reset();
-            stepUntil = 0;
-            if (!trail.isEmpty() && ++trailStuck >= 2) {
-                trail.removeLast();
-                trailStuck = 0;
-            }
-        }
-        Pos here = Pos.feet(player);
-        while (!trail.isEmpty() && player.onGround()
-                && here.equals(trail.getLast()) && trail.getLast().distance(player) < 0.55) {
-            trail.removeLast();
-            stepUntil = 0;
-            trailStuck = 0;
-        }
-        if (stepUntil == 0) {
-            stepUntil = player.tick() + 260;
-            shaft.reset();
-        }
-        Pos next = trail.isEmpty() ? destination : trail.getLast();
-        double distance = next.distance(player);
-        int dy = next.y() - here.y();
-        if (distance < 2) {
-            if ((dy >= 2 || dy == 1 && distance < 0.5) && player.find(Mining::filler) != null) {
-                climbing = true;
-                return pillar.climb(player);
-            }
-            if ((dy <= -2 || dy == -1 && distance < 0.5) && Mining.pick(player) != null) {
-                return shaft.descend(player).sneaking();
-            }
-        }
-        return navigator.toward(player, next.x() + 0.5, next.z() + 0.5, 0.4);
-    }
-
-    private static boolean near(Observation player, Pos mark, double range) {
-        return mark.distance(player) < range && Math.abs(mark.y() - player.y()) < Math.max(1.5, range);
     }
 }
