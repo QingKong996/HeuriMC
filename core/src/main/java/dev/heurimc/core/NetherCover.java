@@ -236,7 +236,8 @@ final class NetherCover {
         boolean reach = !crowded && target.distance(player) >= 2.35 && sinceBlock > 22;
         boolean timeout = (!crowded && (player.health() > 12 || target.distance(player) >= 2.2) && elapsed >= 22)
                 || crowded && elapsed >= 42 && player.attackReady();
-        boolean centered = target.equals(player.view().targeted());
+        boolean centered = player.view().targeted() != null
+                && player.view().targeted().type().equals("minecraft:wither_skeleton");
         if (timeout || now == swingAt && centered) {
             return null;
         }

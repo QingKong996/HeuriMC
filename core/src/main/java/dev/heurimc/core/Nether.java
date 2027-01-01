@@ -34,6 +34,7 @@ final class Nether {
     private int dislodged;
     private int hitAt = -20;
     private int lastGround;
+    private int lastJump = -100;
     private int grazed = -1;
     private int catchAfter;
     private int restockAfter;
@@ -134,6 +135,9 @@ final class Nether {
         }
         boolean pushed = player.tick() - lastGround == 1 && !player.onGround()
                 && Math.hypot(player.x() - groundX, player.z() - groundZ) > 0.28;
+        boolean tossed = !player.onGround() && !player.inLava() && footing != null
+                && player.tick() - lastGround <= 4 && player.tick() - lastJump > 5
+                && Math.hypot(player.x() - groundX, player.z() - groundZ) > 0.35;
         if (!player.onGround() && !player.inLava() && footing != null
                 && player.tick() - lastGround <= 14 && player.y() < footing.y() - 1.3
                 && !fortress.landingBelow(player)) {
@@ -142,7 +146,7 @@ final class Nether {
         if (health > player.health() && player.tick() - lastGround < 5 && !player.inLava()) {
             hitAt = player.tick();
         }
-        if ((hitAt == player.tick() || pushed) && player.tick() - lastGround < 5 && !player.inLava()) {
+        if ((hitAt == player.tick() || pushed || tossed) && player.tick() - lastGround < 5 && !player.inLava()) {
             dislodged = player.tick() + 28;
         }
         health = player.health();
@@ -168,6 +172,9 @@ final class Nether {
 
     Controls guard(Observation player, Controls action) {
         var guarded = protect(player, action);
+        if (guarded.jump() && player.onGround()) {
+            lastJump = player.tick();
+        }
         var hit = player.view().crosshair();
         // Collecting materials can remove a block that the route still remembers as a floor.
         if (guarded.attack() && hit != null && player.view().targeted() == null) {

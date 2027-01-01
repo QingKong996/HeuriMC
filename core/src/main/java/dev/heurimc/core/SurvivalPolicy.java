@@ -88,11 +88,19 @@ public final class SurvivalPolicy implements Policy {
         }
         boolean overworld = player.dimension().equals("minecraft:overworld");
         var obstruction = player.view().crosshair();
-        if (obstruction != null && Mining.vegetation(obstruction.block())
+        if (obstruction != null && !Mining.liquid(obstruction.block())
+                && !obstruction.block().equals("minecraft:bedrock")
+                && !obstruction.block().equals("minecraft:nether_portal")
+                && !obstruction.block().equals("minecraft:end_portal")
                 && obstruction.x() == (int) Math.floor(player.x())
                 && obstruction.y() == (int) Math.floor(player.eyeY())
                 && obstruction.z() == (int) Math.floor(player.z())) {
-            return player.still().mine();
+            if (Mining.vegetation(obstruction.block())) {
+                return player.still().mine();
+            }
+            if (Mining.falling(obstruction.block()) || Navigator.dryGround(obstruction.block())) {
+                return Mining.breakBlock(player);
+            }
         }
         if (overworld) {
             if (player.y() < 0 && !player.inLava() && !player.burning() && !player.inWater()

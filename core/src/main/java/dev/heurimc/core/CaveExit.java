@@ -62,14 +62,14 @@ final class CaveExit {
         }
         rememberSoft(player, feet, now);
         if (!active && !checkingRoof) {
-            if (boxAnchor == null || boxAnchor.distance(player) > 42 || feet.y() >= boxAnchor.y() + 6) {
+            if (boxAnchor == null || feet.y() >= 40 && boxAnchor.distance(player) > 42 || feet.y() >= boxAnchor.y() + 6) {
                 boxAnchor = feet;
                 confinedTicks = 0;
             }
             if (player.onGround()) {
                 confinedTicks++;
             }
-            int threshold = feet.y() < 56 ? 160 : 320;
+            int threshold = feet.y() < 40 ? 40 : feet.y() < 56 ? 160 : 320;
             if (now < checkAfter || confinedTicks < threshold || !player.onGround()) {
                 return null;
             }

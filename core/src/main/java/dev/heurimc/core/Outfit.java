@@ -171,7 +171,11 @@ final class Outfit {
             }
         }
         // A reserve of sticks is not worth leaving a deep tunnel with a usable pick.
-        boolean needPick = stoneDurability < 16 || !ironTool && ingots >= 3
+        int climbReserve = player.y() < 55 && player.count("minecraft:stick") < 2
+                && player.count(Crafting::planks) + GatherWood.logs(player) * 4 < 2
+                ? Math.max(24, 68 - (int) Math.floor(player.y())) : 0;
+        boolean needPick = stoneDurability < 16 || climbReserve > 0 && Mining.pickUses(player) < climbReserve
+                || !ironTool && ingots >= 3
                 || !diamondTool && player.count("minecraft:diamond") >= 3;
         if (player.count("minecraft:stick") < 2 && (!underground || player.y() >= 55
                 || needPick || !has(player, "_sword") || needSword && ingots >= 2
@@ -235,10 +239,11 @@ final class Outfit {
             if (needed > ingots && Smelting.capacity(player) < needed - ingots) {
                 return moreWood(player);
             }
-            // Coal can cover all smelting and still leave us short of boards for the first shield.
+            // Coal can cover all smelting and still leave us short of boards for the first shield or spare picks.
+            int woodStock = player.count(Crafting::planks) + GatherWood.logs(player) * 4;
             if (!obsidian && player.y() >= 55 && !player.inWater() && Backpack.occupied(player) < 34
                     && (Smelting.capacity(player) < needed - ingots + 16
-                    || needShield && player.count(Crafting::planks) < 14) && player.health() >= 15) {
+                    || woodStock < (needShield ? 16 : 12)) && player.health() >= 15) {
                 if (fuelUntil == 0) {
                     fuelUntil = player.tick() + 2400;
                 }

@@ -48,6 +48,9 @@ final class WaterPocket {
     private int exitTries;
     private int sidestepUntil;
     private float sidestepYaw;
+    private int sidestepSteps;
+    private Pos sidestepOrigin;
+    private int sidestepLastTick = -100;
     private Pos platTarget;
     private Pos platAnchor;
     private String platFace;
@@ -98,6 +101,8 @@ final class WaterPocket {
         exitTries = 0;
         sidestepUntil = 0;
         sidestepYaw = 0;
+        sidestepSteps = 0;
+        sidestepOrigin = null;
         platTarget = null;
         platAnchor = null;
         platFace = null;
@@ -130,6 +135,8 @@ final class WaterPocket {
         anchorFace = null;
         footholdUntil = 0;
         sidestepUntil = 0;
+        sidestepSteps = 0;
+        sidestepOrigin = null;
         if (pendingKind == PendingKind.FOOTHOLD || pendingKind == PendingKind.EXIT_LEDGE) {
             clearPending();
         }
@@ -1027,6 +1034,7 @@ final class WaterPocket {
 
             miningCeiling = ceilPos;
             miningTicks = 0;
+            floatLowY = player.y();
             return mineCeiling(player, hit);
         }
 
@@ -1052,6 +1060,7 @@ final class WaterPocket {
             miningCeiling = null;
             miningTicks = 0;
             stallTicks = 0;
+            floatLowY = player.y();
             return centerAndRise(player, pocket);
         }
         if (Mining.falling(hit.block()) || hit.block().equals("minecraft:bedrock")
@@ -1072,11 +1081,12 @@ final class WaterPocket {
     }
 
     private Controls mineCeiling(Observation player, BlockFace hit) {
-        var action = mineBlock(player, hit, shouldJumpWhileMining(player, miningCeiling, hit.block()));
+        boolean lift = shouldJumpWhileMining(player, miningCeiling, hit.block());
+        var action = mineBlock(player, hit, lift);
         if (action.attack() && (Math.abs(player.x() - miningCeiling.x() - 0.5) > 0.28
                 || Math.abs(player.z() - miningCeiling.z() - 0.5) > 0.28)) {
             // Yaw can correct drift without releasing attack on the same straight-up hit.
-            return miningCeiling.aim(player).pitch(-90).move(true, !player.onGround()).mine();
+            return miningCeiling.aim(player).pitch(-90).move(true, lift).mine();
         }
         return action;
     }
@@ -1247,8 +1257,17 @@ final class WaterPocket {
     }
 
     private Controls startSidestep(Observation player) {
-        sidestepYaw = (player.yaw() + 90) % 360;
-        sidestepUntil = player.tick() + 16;
+        int now = player.tick();
+        boolean stalled = sidestepOrigin != null && sidestepOrigin.distance(player) < 0.85;
+        if (now - sidestepLastTick > 40 || sidestepOrigin == null
+                || player.horizontalCollision() || stalled || ++sidestepSteps >= 4) {
+            sidestepYaw = (sidestepOrigin == null ? player.yaw() : sidestepYaw) + 90;
+            sidestepYaw %= 360;
+            sidestepSteps = 0;
+        }
+        sidestepOrigin = Pos.feet(player);
+        sidestepLastTick = now;
+        sidestepUntil = now + 16;
         stallTicks = 0;
         return Controls.look(sidestepYaw, -15).move(true, true);
     }

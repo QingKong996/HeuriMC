@@ -665,7 +665,8 @@ final class CaveSafety {
                     && !solidAt(player, x1, feet.y(), z1)) {
                 return action.move(true, false);
             }
-            if (openLanding && cliffConeAhead(player, feet, sx, sz)) {
+            if (openLanding && (cliffConeAhead(player, feet, sx, sz)
+                    || !hasSafeFloor(x2, feet.y(), z2, tick) && !hasSafeFloor(x3, feet.y(), z3, tick))) {
                 return groundSneak(action);
             }
         }
