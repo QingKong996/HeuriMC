@@ -8,6 +8,7 @@ final class Outfit {
     private final GatherWood wood = new GatherWood();
     private final Explore forage = new Explore(false);
     private final OreMiner iron = new OreMiner(16, "iron_ore", "minecraft:raw_iron");
+    private final OreMiner gold = new OreMiner(-16, "gold_ore", "minecraft:raw_gold");
     private final OreMiner diamond = new OreMiner(-53, "diamond_ore", "minecraft:diamond");
     private final OreMiner gravel = new OreMiner(16, "gravel", "minecraft:gravel");
     private final Flint flint = new Flint();
@@ -30,6 +31,8 @@ final class Outfit {
     private int departBy;
     private int woodUntil;
     private int timberUntil;
+    private int armorUntil;
+    private int goldUntil;
 
     Outfit(Workshop shop, Food food) {
         this.shop = shop;
@@ -189,6 +192,12 @@ final class Outfit {
                         : shop.smelt(player, "minecraft:raw_iron", batch);
             }
         }
+        if (ingots >= needed && !obsidian && !diamondTool && !needChest && !needSword && !needShield) {
+            var armor = reinforce(player, ingots - tools);
+            if (armor != null) {
+                return armor;
+            }
+        }
         var pack = shop.pack(player);
         if (pack != null) {
             return pack;
@@ -211,7 +220,45 @@ final class Outfit {
                 return gravel.step(player);
             }
         }
+        if (!diamondTool && player.y() <= -12 && player.y() >= -26 && !has(player, "_boots")
+                && player.count("minecraft:gold_ingot") + player.count("minecraft:raw_gold") < 4
+                && player.inventory().stream().anyMatch(s -> s.item().equals("minecraft:iron_pickaxe") && s.durability() > 14)
+                && Food.ready(player) >= 14 && player.health() >= 15 && Backpack.occupied(player) < 35) {
+            if (goldUntil == 0) {
+                goldUntil = player.tick() + 5600;
+            }
+            if (player.tick() < goldUntil) {
+                return gold.step(player);
+            }
+        }
         return diamond.step(player);
+    }
+
+    private Controls reinforce(Observation player, int spare) {
+        int legs = has(player, "_leggings") ? 0 : 7;
+        int helmet = has(player, "_helmet") ? 0 : 5;
+        int needed = legs + helmet - spare;
+        if (needed <= 0 || player.y() < -6 || player.y() > 45 || player.health() < 14
+                || player.food() < 12 || Backpack.occupied(player) >= 35) {
+            return null;
+        }
+        int now = player.tick();
+        if (armorUntil == 0) {
+            armorUntil = now + 10000;
+        }
+        int available = player.count("minecraft:raw_iron");
+        int budget = Math.min(available, Smelting.capacity(player));
+        int piece = (legs > 0 ? legs : helmet) - spare;
+        if (now < armorUntil && piece > 0 && budget >= piece && player.onGround()
+                && !player.inWater() && (shop.hasFurnace(player) || player.count(Crafting::cobble) >= 8)) {
+            return shop.smelt(player, "minecraft:raw_iron", budget >= needed ? needed : piece);
+        }
+        if (now >= armorUntil || available >= needed || Food.ready(player) < 14
+                || Mining.pickUses(player) <= 38 && player.count(Crafting::planks) < 4) {
+            return null;
+        }
+        var pack = shop.pack(player);
+        return pack != null ? pack : iron.step(player);
     }
 
     private Controls stockFood(Observation player, int goal) {
@@ -344,9 +391,9 @@ final class Outfit {
             return action != null ? action : player.still();
         }
         if (departBy == 0) {
-            departBy = now + 7600;
-            feathersUntil = now + 1600;
-            woodUntil = now + 2600;
+            departBy = now + 9800;
+            feathersUntil = now + 3000;
+            woodUntil = now + 4800;
         }
         if (now >= departBy) {
             return shop.pack(player);
@@ -393,8 +440,8 @@ final class Outfit {
                 }
             }
         }
-        if (now < woodUntil && player.count(Crafting::planks) < 18
-                && player.count(Crafting::planks) + GatherWood.logs(player) * 4 < 22) {
+        if (now < woodUntil && player.count(Crafting::planks) < 32
+                && player.count(Crafting::planks) + GatherWood.logs(player) * 4 < 36) {
             return moreWood(player);
         }
         int time = Math.max(0, (departBy - now - 600) / 200);
@@ -495,7 +542,7 @@ final class Outfit {
     private Controls start(Observation player) {
         boolean needTable = !shop.hasTable(player);
         boolean needSticks = player.count("minecraft:stick") < 2;
-        int reserve = player.tick() < 2100 ? 26 : player.tick() < 4100 ? 18 : 10;
+        int reserve = player.tick() < 2100 ? 34 : player.tick() < 4100 ? 22 : 10;
         int planks = reserve + (needTable ? 4 : 0) + (needSticks ? 2 : 0);
         int supply = player.count(Crafting::planks);
         int stock = supply + GatherWood.logs(player) * 4;
