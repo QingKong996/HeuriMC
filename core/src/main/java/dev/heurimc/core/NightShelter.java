@@ -22,6 +22,10 @@ final class NightShelter {
     private int digProgressTick;
     private int coverSweeps;
 
+    boolean active() {
+        return start != null;
+    }
+
     Controls step(Observation player, Workshop shop) {
         int now = player.tick();
         var feet = Pos.feet(player);

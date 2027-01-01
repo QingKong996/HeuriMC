@@ -102,6 +102,10 @@ final class Food {
         if (food == null && (player.food() <= 12 || player.health() < 16)) {
             food = player.find(item -> raw(item) && !item.equals("minecraft:chicken"));
         }
+        if (food == null && player.health() <= 12 && player.food() < 18
+                && player.dimension().equals("minecraft:overworld") && player.onGround() && !player.inWater()) {
+            food = player.find("minecraft:rotten_flesh"::equals);
+        }
         if (food == null && player.food() <= 6) {
             food = player.find(item -> item.equals("minecraft:rotten_flesh") || item.equals("minecraft:chicken"));
         }

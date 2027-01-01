@@ -37,6 +37,7 @@ final class Outfit {
     private int bootsUntil;
     private int fuelUntil;
     private int recoveryUntil;
+    private int replacePickUntil;
 
     Outfit(Workshop shop, Food food) {
         this.shop = shop;
@@ -57,6 +58,30 @@ final class Outfit {
                 || shop.hasTable(player) && player.count("minecraft:crafting_table") == 0);
     }
 
+    Controls shelter(Observation player) {
+        // A shield cannot recover lost health during a long, foodless night on the surface.
+        if (!night.active() && (player.y() < 58 || Food.ready(player) >= 18
+                || !player.equipped("minecraft:shield") || Food.portions(player) >= 4
+                && player.health() >= 15 && shop.hasFurnace(player))) {
+            return null;
+        }
+        var action = night.step(player, shop);
+        if (action != null && night.active()) {
+            int now = player.tick();
+            if (provisionsUntil > 0 && now < provisionsUntil + 15800) {
+                provisionsUntil++;
+            }
+            if (!underground && huntingStart > 0 && huntingUntil > 0) {
+                huntingUntil++;
+                huntingStart++;
+            }
+            if (departBy > now) {
+                departBy++;
+            }
+        }
+        return action;
+    }
+
     Controls step(Observation player) {
         var pick = Mining.pick(player);
         boolean obsidian = player.count("minecraft:obsidian") >= 10;
@@ -71,6 +96,22 @@ final class Outfit {
         boolean geared = !needShield && !needChest && !needSword
                 && lighter && (obsidian || diamondTool && bucket);
         if (geared && obsidian) {
+            if (pick == null && player.y() < 60 && player.onGround() && !player.inWater()
+                    && shop.hasTable(player) && Backpack.occupied(player) < 35
+                    && (player.count("minecraft:diamond") >= 3 || player.count(Crafting::cobble) >= 3)) {
+                if (replacePickUntil == 0) {
+                    replacePickUntil = player.tick() + 340;
+                }
+                if (player.tick() < replacePickUntil) {
+                    if (player.count("minecraft:stick") >= 2) {
+                        return shop.craft(player, player.count("minecraft:diamond") >= 3
+                                ? Recipe.DIAMOND_PICK : Recipe.STONE_PICK);
+                    }
+                    if (player.count(Crafting::planks) >= 2) {
+                        return shop.craft(player, Recipe.STICKS);
+                    }
+                }
+            }
             return provisionsUntil == 0 ? shop.pack(player) : null;
         }
         if (geared && !underground && huntingStart == 0 && player.y() < 35

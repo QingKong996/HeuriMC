@@ -25,6 +25,7 @@ final class Pillar {
     private Pos pitCol;
     private int pitTargetY;
     private int pitUntil;
+    private Pos lastOverhead;
 
     Controls surface(Observation player) {
         if (player.y() < 62) {
@@ -136,6 +137,7 @@ final class Pillar {
             bank = null;
             scanBank = 0;
             sidesteps = 0;
+            lastOverhead = null;
             return Controls.look(player.yaw(), -82).move(false, true);
         }
         if (sidesteps > 0) {
@@ -160,6 +162,7 @@ final class Pillar {
             height = feet.y();
             started = player.tick();
             detour = null;
+            lastOverhead = null;
         }
         Stack stack = player.find(Mining::filler);
         int planks = stack == null && player.dimension().equals("minecraft:overworld")
@@ -169,7 +172,8 @@ final class Pillar {
         if (spare != null && player.y() + boards >= 62) {
             stack = spare;
         }
-        if (detour == null && player.onGround() && (stack == null || player.tick() - started > 130)) {
+        int stallLimit = unarmedOverhead(player, feet) ? 380 : 130;
+        if (detour == null && player.onGround() && (stack == null || player.tick() - started > stallLimit)) {
             int available = player.count("minecraft:crafting_table") > 0 && Mining.pickUses(player) > 12
                     ? planks : boards;
             if (bank != null && (stack != null || feet.y() != bank.y() || feet.equals(bank)
@@ -188,6 +192,7 @@ final class Pillar {
             detour.start(player, player.x() - Math.sin(angle) * 3, player.z() + Math.cos(angle) * 3);
             base = null;
             checked = null;
+            lastOverhead = null;
         }
         if (detour != null) {
             if (bank != null && planks > 0 && bank.distance(player) > 1.4) {
@@ -364,9 +369,31 @@ final class Pillar {
             return up;
         }
         if (overhead && !Mining.liquid(hit.block())) {
+            Pos ceiling = Pos.of(hit);
+            if (lastOverhead != null && ceiling.x() == lastOverhead.x() && ceiling.z() == lastOverhead.z()
+                    && ceiling.y() > lastOverhead.y()) {
+                started = player.tick();
+            }
+            lastOverhead = ceiling;
             return Mining.breakBlock(player);
         }
+        if (lastOverhead != null) {
+            started = player.tick();
+            lastOverhead = null;
+        }
         return null;
+    }
+
+    private static boolean unarmedOverhead(Observation player, Pos feet) {
+        if (Mining.pick(player) != null) {
+            return false;
+        }
+        var hit = player.view().crosshair();
+        return hit != null && hit.x() == feet.x() && hit.z() == feet.z()
+                && hit.y() > feet.y() && hit.y() <= feet.y() + 3
+                && !Mining.liquid(hit.block())
+                && !hit.block().equals("minecraft:bedrock")
+                && !hit.block().endsWith("obsidian");
     }
 
     private Controls bypass(Observation player) {
