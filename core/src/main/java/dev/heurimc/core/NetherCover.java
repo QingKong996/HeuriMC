@@ -230,11 +230,12 @@ final class NetherCover {
         int sinceBlock = now - witherBlock;
         boolean crowded = now < crowdedUntil;
         // Allow time to lower the shield and swing, then raise it before the next melee contact.
+        int elapsed = now - Math.max(witherSince, lastHit);
         boolean counter = witherBlock > lastHit && sinceBlock <= 2
-                && (!crowded || sinceBlock >= 1 && (player.health() > 12 || target.distance(player) >= 2.0));
+                && (!crowded || sinceBlock >= 1 && (player.health() > 12 || target.distance(player) >= 2.0 || elapsed >= 24));
         boolean reach = !crowded && target.distance(player) >= 2.35 && sinceBlock > 22;
-        boolean timeout = !crowded && (player.health() > 12 || target.distance(player) >= 2.2)
-                && now - Math.max(witherSince, lastHit) >= 22;
+        boolean timeout = (!crowded && (player.health() > 12 || target.distance(player) >= 2.2) && elapsed >= 22)
+                || crowded && elapsed >= 42 && player.attackReady();
         boolean centered = target.equals(player.view().targeted());
         if (timeout || now == swingAt && centered) {
             return null;

@@ -141,7 +141,7 @@ final class NightShelter {
                 return null;
             }
             start = feet;
-            digUntil = now + 560;
+            digUntil = now + (Mining.pick(player) == null ? 860 : 560);
             dawn = now + 24300 - time;
             lastDepth = 0;
             digNoSwing = 0;
@@ -188,7 +188,8 @@ final class NightShelter {
                 reset(now, 90);
                 return null;
             }
-            if (depth > 0 && depth < 3 && (digNoSwing >= 85 || now - digProgressTick > 220)) {
+            int progressLimit = Mining.pick(player) == null && hit != null && hardGround(hit.block()) ? 380 : 220;
+            if (depth > 0 && depth < 3 && (digNoSwing >= 85 || now - digProgressTick > progressLimit)) {
                 badSpots.put(start, now + 1800);
                 dawn = now;
                 return player.still().sneaking();

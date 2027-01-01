@@ -47,6 +47,8 @@ final class Combat {
     private int escapeStallTurns;
     private int blazeBlocks;
     private int lastBlazeBlock = -200;
+    private int piglinBlocks;
+    private int lastPiglinBlock = -200;
     private int shieldDisabledUntil;
     private SeenEntity closeBear;
     private int bearSeen = -100;
@@ -286,7 +288,7 @@ final class Combat {
                                 && Pos.of(hitFace).distance(player) < 2.5 && player.view().targeted() == null) {
                             return player.still().mine();
                         }
-                        int[] wide = fleeingArcher ? new int[]{90, -90, 110, -110}
+                        int[] wide = fleeingArcher ? new int[]{90, -90, 135, -135, 180, 45, -45}
                                 : new int[]{115, -115, 150, -150, 90, -90};
                         escapeYaw = away + wide[escapeStallTurns++ % wide.length];
                         escapeProgressTick = player.tick();
@@ -306,7 +308,9 @@ final class Combat {
                     colliding = 0;
                 }
                 boolean support = Explore.support(player, escapeYaw);
-                if (player.onGround() && !support && (fleeingArcher || unshielded && cautiousEscape(player))) {
+                boolean stepUp = player.horizontalCollision() && !escapeWall(player, escapeYaw)
+                        && !Explore.unsafe(player, escapeYaw);
+                if (player.onGround() && !support && !stepUp && (fleeingArcher || unshielded && cautiousEscape(player))) {
                     return Controls.look(escapeYaw, 55).move(true, false).sneaking();
                 }
                 boolean jump = !ceilingAbove(player) && Explore.jump(player);
@@ -523,10 +527,10 @@ final class Combat {
                 return flee(player, bear, 32);
             }
         }
-        if (cave && shield && nearbyCreeper && archers.recent(player) && player.tick() >= mixedGuardUntil + 40) {
+        if (guardArchers && nearbyCreeper && archers.recent(player) && player.tick() >= mixedGuardUntil + 40) {
             mixedGuardUntil = player.tick() + 16;
         }
-        boolean mixed = cave && nearbyCreeper && player.tick() < mixedGuardUntil;
+        boolean mixed = guardArchers && nearbyCreeper && player.tick() < mixedGuardUntil;
         if (creeper != null && (!player.inWater() || shield)) {
             if (player.tick() >= protectUntil) {
                 creeperStall = 0;
@@ -538,7 +542,7 @@ final class Combat {
         } else if (player.tick() < protectUntil && lastCreeper != null && (!player.inWater() || shield)
                 && player.equipped("minecraft:shield") && lastCreeper.distance(player) < 5.5) {
             var aim = lastCreeper.aim(player);
-            if (cave) {
+            if (guardArchers) {
                 aim = archers.coverBlast(player, aim);
             }
             var equip = guardArchers ? prepareShield(player, aim) : arm(player);
@@ -700,6 +704,14 @@ final class Combat {
                 return response;
             }
         }
+        if (nether && shieldHit && piglin != null && piglin.distance(player) < 4.0) {
+            if (player.tick() - lastPiglinBlock > 100) {
+                piglinBlocks = 1;
+            } else {
+                piglinBlocks++;
+            }
+            lastPiglinBlock = player.tick();
+        }
         // Keep an active piglin guard when a brute first comes into view beyond sword reach.
         if (piglin != null && (threat == null
                 || ranged(threat.type()) && nearest > 3.2 && piglin.distance(player) < nearest
@@ -709,9 +721,13 @@ final class Combat {
                 drawingAt = null;
                 return lowerBow(player);
             }
-            if (!shield) {
+            boolean piglinDrain = shield && piglin.distance(player) < 3.5 && !player.inLava()
+                    && (piglinBlocks >= 4 && player.tick() - lastPiglinBlock < 40
+                    || shieldDur > 0 && shieldDur <= 80 && player.count("minecraft:shield") == 0);
+            if (!shield || piglinDrain) {
                 if (!player.inLava()
-                        && (player.tick() < alert || piglin.distance(player) < 4.5)) {
+                        && (piglinDrain || player.tick() < alert || piglin.distance(player) < 4.5)) {
+                    piglinBlocks = 0;
                     fleeingBrute = true;
                     fleeingArcher = false;
                     escapeUntil = player.tick() + 50;
@@ -954,7 +970,7 @@ final class Combat {
         if (threat.type().equals("minecraft:creeper") && (!player.inWater() || player.equipped("minecraft:shield"))) {
             if (player.equipped("minecraft:shield")) {
                 var aim = threat.aim(player);
-                if (cave) {
+                if (guardArchers) {
                     aim = archers.coverBlast(player, aim);
                 }
                 var equip = guardArchers ? prepareShield(player, aim) : arm(player);
@@ -992,7 +1008,8 @@ final class Combat {
                 if ((nearest < 2.9 || player.tick() < creeperRetreatUntil) && !Explore.unsafe(player, aim.yaw() + 180)) {
                     return aim.retreat().interact().sneaking();
                 }
-                boolean closer = nearest > 3.2 && !mixed && !belowLedge && !Explore.unsafe(player, aim.yaw());
+                boolean closer = nearest > 3.2 && !mixed && !archers.recent(player) && !belowLedge
+                        && !Explore.unsafe(player, aim.yaw());
                 return aim.move(closer, false).interact().sneaking();
             }
             return flee(player, threat, 48);

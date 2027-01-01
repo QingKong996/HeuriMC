@@ -12,6 +12,7 @@ final class Obsidian {
     private final Navigator shore = new Navigator();
     private final LavaRoute route = new LavaRoute();
     private final ObsidianApproach approach = new ObsidianApproach();
+    private final LavaSeal seal = new LavaSeal();
     private final Map<Pos, Integer> cooled = new HashMap<>();
     private final Map<Pos, Integer> missed = new HashMap<>();
     private final Map<Pos, Integer> skipped = new HashMap<>();
@@ -65,6 +66,28 @@ final class Obsidian {
     }
 
     Controls tend(Observation player) {
+        if (!player.inLava()) {
+            var plug = seal.closeBreach(player);
+            if (plug != null) {
+                source = null;
+                draining = 0;
+                target = null;
+                mining = false;
+                stopDigging = 0;
+                return plug;
+            }
+            if (lavaAtFace(player)) {
+                source = null;
+                draining = 0;
+                target = null;
+                mining = false;
+                stopDigging = 0;
+                var emergency = seal.step(player);
+                if (emergency != null) {
+                    return emergency;
+                }
+            }
+        }
         if (source == null) {
             if (player.tick() >= draining) {
                 return resume(player);
@@ -145,7 +168,11 @@ final class Obsidian {
             } else if (pick.slot() != player.selectedSlot()) {
                 return Crafting.equip(player, pick.slot()).sneaking();
             } else {
-                return holdPosition(player, targetSurface(player)).mine();
+                var dig = holdPosition(player, targetSurface(player)).mine();
+                if (target.y() >= Pos.feet(player).y()) {
+                    seal.watch(player, dig);
+                }
+                return dig;
             }
         }
         return age < stopDigging ? holdPosition(player, source.aim(player)) : null;
@@ -586,7 +613,11 @@ final class Obsidian {
             }
             mining = true;
             pickupUntil = player.tick() + 45;
-            return Mining.breakBlock(player).sneaking();
+            var dig = Mining.breakBlock(player).sneaking();
+            if (target.y() >= feet.y()) {
+                seal.watch(player, dig);
+            }
+            return dig;
         }
         if (mining) {
             var drop = collect(player);
@@ -610,5 +641,16 @@ final class Obsidian {
         skipped.put(target, player.tick() + 160);
         target = null;
         return player.still();
+    }
+
+    private static boolean lavaAtFace(Observation player) {
+        Pos feet = Pos.feet(player);
+        for (var face : player.view().blocks()) {
+            if (face.block().equals(LAVA) && face.y() >= feet.y() && face.y() <= feet.y() + 2
+                    && Pos.of(face).distance(player) < 2.2) {
+                return true;
+            }
+        }
+        return false;
     }
 }
