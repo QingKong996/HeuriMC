@@ -312,9 +312,9 @@ final class Combat {
                     if (escapeOrigin == null || escapeOrigin.distance(player) > 0.8) {
                         escapeOrigin = Pos.feet(player);
                         escapeProgressTick = player.tick();
-                    } else if (player.tick() - escapeProgressTick >= 8 && player.onGround()) {
+                    } else if (player.tick() - escapeProgressTick >= 5 && player.onGround()) {
                         var hitFace = player.view().crosshair();
-                        if (hitFace != null && hitFace.block().endsWith("_leaves")
+                        if (escapeStallTurns >= 2 && hitFace != null && hitFace.block().endsWith("_leaves")
                                 && Pos.of(hitFace).distance(player) < 2.5 && player.view().targeted() == null) {
                             return player.still().mine();
                         }
@@ -1406,9 +1406,31 @@ final class Combat {
     // A visible step can still have a low ceiling, even when its top counts as support.
     private static boolean escapeWall(Observation player, float yaw) {
         double angle = Math.toRadians(yaw);
-        int x = (int) Math.floor(player.x() - Math.sin(angle));
-        int z = (int) Math.floor(player.z() + Math.cos(angle));
         int y = (int) Math.floor(player.y());
+        for (double dist : new double[]{0.65, 1.0}) {
+            int x = (int) Math.floor(player.x() - Math.sin(angle) * dist);
+            int z = (int) Math.floor(player.z() + Math.cos(angle) * dist);
+            if (escapeWallAt(player, x, y, z)) {
+                return true;
+            }
+        }
+        var hit = player.view().crosshair();
+        if (player.horizontalCollision() && hit != null
+                && Math.abs(Math.IEEEremainder(player.yaw() - yaw, 360)) < 35
+                && Pos.of(hit).distance(player) < 1.5
+                && !Mining.liquid(hit.block())
+                && (!Mining.vegetation(hit.block()) || hit.block().endsWith("_leaves"))) {
+            if (hit.y() == y + 1) {
+                return true;
+            }
+            if (hit.y() == y && escapeWallAt(player, hit.x(), y, hit.z())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean escapeWallAt(Observation player, int x, int y, int z) {
         boolean step = false;
         boolean ceiling = false;
         for (var face : player.view().blocks()) {
@@ -1429,19 +1451,25 @@ final class Combat {
     private boolean steerEscape(Observation player) {
         var danger = closingOn(player, escapeYaw);
         boolean wall = player.onGround() && escapeWall(player, escapeYaw);
+        boolean unshielded = player.dimension().equals("minecraft:overworld")
+                && !player.equipped("minecraft:shield");
+        int hitLimit = unshielded ? 3 : 6;
         if (danger == null && !wall && !Explore.unsafe(player, escapeYaw)
-                && (colliding < 6 || !player.onGround() && Explore.support(player, escapeYaw)
+                && (colliding < hitLimit || !player.onGround() && Explore.support(player, escapeYaw)
                 && !escapeWall(player, escapeYaw))) {
             return true;
         }
         if (danger != null) {
             away = danger.aim(player).yaw() + 180;
         }
-        int start = danger != null ? ESCAPE_TURNS.length - 1 : escapeTurns++ % ESCAPE_TURNS.length;
+        int[] turns = unshielded
+                ? new int[]{72, -72, 45, -45, 0, 115, -115, 150, -150}
+                : ESCAPE_TURNS;
+        int start = danger != null ? ESCAPE_TURNS.length - 1 : escapeTurns++ % turns.length;
         float fallback = Float.NaN;
-        for (int i = 0; i < ESCAPE_TURNS.length; i++) {
-            float yaw = away + ESCAPE_TURNS[(start + i) % ESCAPE_TURNS.length];
-            if ((colliding >= 6 || wall) && (Math.abs(Math.IEEEremainder(yaw - escapeYaw, 360)) < 25
+        for (int i = 0; i < turns.length; i++) {
+            float yaw = away + turns[(start + i) % turns.length];
+            if ((colliding >= hitLimit || wall) && (Math.abs(Math.IEEEremainder(yaw - escapeYaw, 360)) < 25
                     || escapeWall(player, yaw))
                     || closingOn(player, yaw) != null || Explore.unsafe(player, yaw)) {
                 continue;

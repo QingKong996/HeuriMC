@@ -912,13 +912,24 @@ final class Fortress {
                 boolean working = action.attack() || action.hotbar() >= 0 || action.click() != null;
                 if (working && hit != null && (next.matches(hit) || next.offset(0, 1, 0).matches(hit))) {
                     boolean plant = Mining.vegetation(hit.block());
-                    boolean conserve = pickUses <= PICK_RESERVE && hit.block().equals("minecraft:netherrack");
+                    boolean soft = hit.block().equals("minecraft:soul_sand")
+                            || hit.block().equals("minecraft:soul_soil")
+                            || hit.block().equals("minecraft:gravel");
+                    boolean conserve = pickUses <= PICK_RESERVE && (hit.block().equals("minecraft:netherrack")
+                            || soft || Mining.wartBlock(hit.block()) || hit.block().equals("minecraft:shroomlight"));
                     if (plant || conserve) {
                         if (player.view().targeted() != null || nearHazard(Pos.of(hit))
                                 || plant && ++plantHits > 8) {
                             return failed(player);
                         }
-                        var hand = player.find(Mining::filler);
+                        var hand = soft ? player.find(item -> item.endsWith("_shovel")) : null;
+                        if (hand == null) {
+                            hand = player.find(Mining::filler);
+                        }
+                        if (hand == null) {
+                            hand = player.find(item -> !item.endsWith("_pickaxe") && !item.endsWith("_sword")
+                                    && !item.endsWith("_shovel") && !item.endsWith("_axe") && !item.endsWith("_hoe"));
+                        }
                         if (hand == null) {
                             return failed(player);
                         }

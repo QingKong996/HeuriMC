@@ -77,13 +77,13 @@ final class Obsidian {
                 return plug;
             }
             if (lavaAtFace(player)) {
-                source = null;
-                draining = 0;
-                target = null;
-                mining = false;
-                stopDigging = 0;
                 var emergency = seal.step(player);
                 if (emergency != null) {
+                    source = null;
+                    draining = 0;
+                    target = null;
+                    mining = false;
+                    stopDigging = 0;
                     return emergency;
                 }
             }

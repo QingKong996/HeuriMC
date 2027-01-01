@@ -320,7 +320,7 @@ final class CaveSafety {
             }
             return record(groundSneak(action), tick);
         }
-        for (int dy = 1; dy <= 3; dy++) {
+        for (int dy = 0; dy <= 3; dy++) {
             if (floor.getOrDefault(new Pos(x, feet.y() - dy, z), -1) >= tick) {
                 return record(action, tick);
             }
@@ -629,7 +629,9 @@ final class CaveSafety {
         if (isCliffColumn(player, x1, feet.y(), z1, tick)) {
             return groundSneak(action);
         }
-        if (tick <= crouchedUntil && (!hasSafeFloor(feet.x(), feet.y(), feet.z(), tick)
+        if (tick <= crouchedUntil && !waterAt(player, x1, feet.y(), z1)
+                && !stepUpAhead(player, feet, sx, sz, x1, z1, tick)
+                && (!hasSafeFloor(feet.x(), feet.y(), feet.z(), tick)
                 || !hasSafeFloor(x1, feet.y(), z1, tick))) {
             return groundSneak(action);
         }
@@ -767,9 +769,21 @@ final class CaveSafety {
         if (tx == feet.x() && tz == feet.z()) {
             return false;
         }
+        if (solidAt(player, tx, feet.y() + 1, tz) || solidAt(player, tx, feet.y() + 2, tz)) {
+            return false;
+        }
         return floor.getOrDefault(new Pos(tx, feet.y(), tz), -1) >= tick
-                && !solidAt(player, tx, feet.y() + 1, tz)
-                && !solidAt(player, tx, feet.y() + 2, tz);
+                || solidAt(player, tx, feet.y(), tz) && !hasLiquidOrCliff(player, feet, tx, tz, tick);
+    }
+
+    private static boolean waterAt(Observation player, int x, int feetY, int z) {
+        for (var face : player.view().blocks()) {
+            if (face.x() == x && face.z() == z && face.y() <= feetY && face.y() >= feetY - 2
+                    && face.block().equals("minecraft:water")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean hasLanding(int x, int feetY, int z, int tick) {

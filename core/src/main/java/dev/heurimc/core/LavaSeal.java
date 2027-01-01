@@ -268,6 +268,10 @@ final class LavaSeal {
                 if (nether && player.view().targeted() != null && player.view().targeted().item() != null) {
                     return aim.sneaking();
                 }
+            } else if (block != null && now >= sealUntil && !closed
+                    && !player.dimension().equals("minecraft:the_nether")
+                    && !breaches.containsKey(opening)) {
+                recheck = Math.max(recheck, now + 240);
             }
             support = null;
             opening = null;

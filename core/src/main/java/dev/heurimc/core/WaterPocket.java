@@ -250,6 +250,15 @@ final class WaterPocket {
         } else {
             floatLowY = Math.min(floatLowY, player.y());
         }
+        if (player.onGround()) {
+            Pos under = new Pos(px, py - 1, pz);
+            var prev = memory.get(under);
+            if (prev == null || Mining.liquid(prev.block())) {
+                memory.put(under, new Seen("minecraft:stone", UP, tick));
+            } else {
+                memory.put(under, new Seen(prev.block(), prev.faces() | UP, tick));
+            }
+        }
         for (var face : player.view().blocks()) {
             recordFace(face, px, py, pz, tick);
         }
@@ -1024,7 +1033,8 @@ final class WaterPocket {
                 return ceilPos.aim(player).pitch(-90).move(true, true);
             }
 
-            if (centered && !player.onGround() && hardBlock(hit.block()) && !hasFloorInReach(ceilPos)
+            if (centered && !player.onGround() && hardBlock(hit.block())
+                    && !knownSolid(ceilPos.offset(0, -3, 0))
                     && player.find(Mining::filler) != null && tryPlanFoothold(player, ceilPos)) {
                 var action = placeFoothold(player);
                 if (action != null) {
