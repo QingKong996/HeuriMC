@@ -9,6 +9,8 @@ final class OreMiner {
     private final Map<Pos, Integer> skip = new HashMap<>();
     private final Map<Pos, Integer> visited = new HashMap<>();
     private final Map<Pos, Integer> blocked = new HashMap<>();
+    private final Map<Pos, Integer> banks = new HashMap<>();
+    private final LavaSeal seal = new LavaSeal();
     private final int depth;
     private final String ore;
     private final String drop;
@@ -44,6 +46,49 @@ final class OreMiner {
     }
 
     Controls step(Observation player, boolean visibleOnly) {
+        if (ore == null || player.inWater()) {
+            return mine(player, visibleOnly);
+        }
+        int now = player.tick();
+        if (!banks.isEmpty() && now % 32 == 0) {
+            banks.values().removeIf(until -> until <= now);
+        }
+        for (var face : player.view().blocks()) {
+            if (face.block().equals("minecraft:lava") && Math.abs(face.y() - player.y()) < 5
+                    && Pos.of(face).distance(player) < 6) {
+                Pos lava = Pos.of(face);
+                banks.put(lava, now + 1200);
+                banks.put(lava.offset(0, -1, 0), now + 1200);
+                for (int yaw = 0; yaw < 360; yaw += 90) {
+                    banks.put(ahead(lava, yaw), now + 1200);
+                }
+            }
+        }
+        var close = seal.closeBreach(player);
+        if (close != null) {
+            return close;
+        }
+        var action = mine(player, visibleOnly);
+        if (action == null) {
+            return null;
+        }
+        var hit = player.view().crosshair();
+        if (action.attack() && hit != null && banks.getOrDefault(Pos.of(hit), 0) > now) {
+            if (target != null) {
+                skip.put(target, now + 1200);
+                target = null;
+                mined = 0;
+            }
+            bridge = null;
+            shaft.reset();
+            nextDescent = now + 180;
+            return turn(player, Pos.feet(player));
+        }
+        seal.watch(player, action);
+        return action;
+    }
+
+    private Controls mine(Observation player, boolean visibleOnly) {
         if (player.inWater()) {
             bridge = null;
             wetUntil = player.tick() + 240;
@@ -206,7 +251,8 @@ final class OreMiner {
             var pos = Pos.of(face);
             double height = Math.abs(pos.y() + 0.5 - player.eyeY());
             double distance = Math.hypot(pos.distance(player), height);
-            if (distance < nearest && (distance <= 4.2 || height < 3.5) && !skip.containsKey(pos)) {
+            if (distance < nearest && (distance <= 4.2 || height < 3.5) && !skip.containsKey(pos)
+                    && banks.getOrDefault(pos, 0) <= player.tick()) {
                 nearest = distance;
                 target = pos;
                 mined = 0;
@@ -234,6 +280,9 @@ final class OreMiner {
             }
         }
         Pos front = ahead(feet, heading);
+        if (unsafeBank(front, player.tick())) {
+            return turn(player, feet);
+        }
         if (stalled > 140 || Explore.unsafe(player, heading)) {
             if (!hazardAhead(player, front) && player.count(Mining::filler) >= 3
                     && blocked.getOrDefault(front, 0) <= player.tick()) {
@@ -302,6 +351,11 @@ final class OreMiner {
         };
     }
 
+    private boolean unsafeBank(Pos front, int tick) {
+        return !banks.isEmpty() && (banks.getOrDefault(front, 0) > tick
+                || banks.getOrDefault(front.offset(0, 1, 0), 0) > tick);
+    }
+
     private static boolean hazardAhead(Observation player, Pos front) {
         for (var face : player.view().blocks()) {
             if (face.x() == front.x() && face.z() == front.z() && face.y() >= front.y() - 1
@@ -327,6 +381,9 @@ final class OreMiner {
             int yaw = (heading + turn) % 360;
             Pos front = ahead(feet, yaw);
             int cost = Math.max(0, visited.getOrDefault(front, 0) - tick);
+            if (unsafeBank(front, tick)) {
+                cost += 10000;
+            }
             if (blocked.containsKey(front)) {
                 cost += 3000 + blocked.get(front) - tick;
             }

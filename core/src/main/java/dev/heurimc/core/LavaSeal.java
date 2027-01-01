@@ -44,7 +44,7 @@ final class LavaSeal {
         return false;
     }
 
-    Controls step(Observation player) {
+    Controls closeBreach(Observation player) {
         int now = player.tick();
         if (opening != null && support == null && now < watchUntil && exposed(player)) {
             support = anchor(player, opening);
@@ -52,6 +52,15 @@ final class LavaSeal {
             watchUntil = 0;
             recheck = now + 18;
         }
+        return place(player);
+    }
+
+    Controls step(Observation player) {
+        var closing = closeBreach(player);
+        if (closing != null) {
+            return closing;
+        }
+        int now = player.tick();
         if (support == null && player.onGround() && !player.inLava() && now >= recheck) {
             Pos leak = nearbyLava(player);
             if (leak != null) {
