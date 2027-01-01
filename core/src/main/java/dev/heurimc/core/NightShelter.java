@@ -1,8 +1,12 @@
 package dev.heurimc.core;
 
+import java.util.HashMap;
+import java.util.Map;
+
 final class NightShelter {
     private final Shaft shaft = new Shaft();
     private final Pillar exit = new Pillar();
+    private final Map<Pos, Integer> badSpots = new HashMap<>();
     private Pos start;
     private int digUntil;
     private int dawn;
@@ -11,18 +15,41 @@ final class NightShelter {
     private Pos ceiling;
     private Pos anchor;
     private int nextUse;
+    private int lastTick = -100;
+    private int lastDepth;
+    private int digNoSwing;
+    private int digProgressTick;
+    private int coverSweeps;
 
     Controls step(Observation player, Workshop shop) {
         int now = player.tick();
+        if (!badSpots.isEmpty() && now % 64 == 0) {
+            badSpots.values().removeIf(until -> until <= now);
+        }
         if (player.inWater() || player.inLava() || player.burning() || player.freezing()) {
-            reset(now);
+            if (start != null && start.y() - Pos.feet(player).y() <= 0) {
+                badSpots.put(start, now + 1200);
+            }
+            reset(now, 120);
             return null;
         }
         var feet = Pos.feet(player);
+        if (start != null && now - lastTick > 20 && start.y() - feet.y() <= 0) {
+            reset(now, 40);
+        }
+        lastTick = now;
         if (start == null) {
             int time = now % 24000;
             if (now < retry || time < 11700 || time > 21700 || !player.onGround() || player.y() < 58
                     || player.find(item -> item.endsWith("_sword")) != null && Food.ready(player) >= 18) {
+                return null;
+            }
+            if (badSpots.getOrDefault(feet, 0) > now) {
+                return null;
+            }
+            if (liquidAdjacent(player, feet)) {
+                badSpots.put(feet, now + 600);
+                retry = now + 45;
                 return null;
             }
             var pack = shop.pack(player);
@@ -34,39 +61,84 @@ final class NightShelter {
                 return down;
             }
             var hit = player.view().crosshair();
-            if (!feet.offset(0, -1, 0).matches(hit) || !ground(hit.block())) {
+            if (hit != null && feet.matches(hit) && Mining.vegetation(hit.block())) {
+                return player.still().mine();
+            }
+            if (liquidAdjacent(player, feet)) {
+                badSpots.put(feet, now + 600);
+                retry = now + 45;
+                return null;
+            }
+            if (!feet.offset(0, -1, 0).matches(hit) || !ground(player, hit.block())) {
+                badSpots.put(feet, now + 300);
                 retry = now + 45;
                 return null;
             }
             start = feet;
             digUntil = now + 560;
             dawn = now + 24300 - time;
+            lastDepth = 0;
+            digNoSwing = 0;
+            digProgressTick = now;
+            coverSweeps = 0;
         }
         if (start.distance(player) > 3 || now > dawn + 650 || feet.y() < start.y() - 6) {
-            reset(now);
+            reset(now, 120);
             return null;
         }
         int depth = start.y() - feet.y();
         if (now >= dawn) {
             if (player.onGround() && depth <= 0) {
-                reset(now);
+                reset(now, 120);
                 return null;
             }
             var stack = player.find(NightShelter::building);
             return stack != null ? exit.rise(player, stack) : exit.climb(player);
         }
         if (now < digUntil && depth < 4 && coverUntil == 0) {
-            return shaft.descend(player).sneaking();
+            if (depth > lastDepth) {
+                lastDepth = depth;
+                digNoSwing = 0;
+                digProgressTick = now;
+            }
+            if (depth == 0 && liquidAdjacent(player, feet)) {
+                badSpots.put(start, now + 1200);
+                badSpots.put(feet, now + 1200);
+                reset(now, 60);
+                return null;
+            }
+            var hit = player.view().crosshair();
+            if (hit != null && Mining.vegetation(hit.block()) && hit.y() >= feet.y()
+                    && hit.y() <= feet.y() + 1 && Pos.of(hit).distance(player) < 2.3) {
+                digNoSwing = 0;
+                return player.still().mine().sneaking();
+            }
+            var dig = shaft.descend(player).sneaking();
+            digNoSwing = dig.attack() ? 0 : digNoSwing + 1;
+            if (depth == 0 && (digNoSwing >= 55 || now - digProgressTick > 160)) {
+                badSpots.put(start, now + 1800);
+                badSpots.put(feet, now + 1800);
+                reset(now, 90);
+                return null;
+            }
+            if (depth > 0 && depth < 3 && (digNoSwing >= 85 || now - digProgressTick > 220)) {
+                badSpots.put(start, now + 1800);
+                dawn = now;
+                return player.still().sneaking();
+            }
+            return dig;
         }
         if (!player.onGround()) {
             return player.still();
         }
         if (depth < 3) {
+            badSpots.put(start, now + 1800);
             dawn = now;
             return player.still();
         }
         if (coverUntil == 0) {
-            coverUntil = now + 100;
+            coverUntil = now + 140;
+            coverSweeps = 0;
         }
         if (now < coverUntil) {
             var cap = cover(player, shop, feet, depth);
@@ -78,63 +150,134 @@ final class NightShelter {
     }
 
     private Controls cover(Observation player, Workshop shop, Pos feet, int depth) {
-        var stack = player.find(item -> Mining.filler(item) || item.equals("minecraft:sandstone"));
-        if (stack == null && player.count("minecraft:sand") >= depth + 4) {
-            return shop.craft(player, Crafting.Recipe.SANDSTONE);
-        }
-        if (stack == null || player.count(NightShelter::building) <= depth) {
+        if (player.count(NightShelter::building) <= depth) {
             return null;
         }
-        if (stack.slot() != player.selectedSlot()) {
-            return Crafting.equip(player, stack.slot());
+        var stack = player.find(NightShelter::solidCover);
+        boolean canCraftSandstone = stack == null && player.count("minecraft:sand") >= depth + 4;
+        if (stack == null && !canCraftSandstone) {
+            return null;
         }
         if (anchor != null) {
             if (player.tick() < nextUse) {
                 return player.still();
+            }
+            if (stack == null) {
+                return shop.craft(player, Crafting.Recipe.SANDSTONE);
+            }
+            if (stack.slot() != player.selectedSlot()) {
+                return Crafting.equip(player, stack.slot());
+            }
+            var aim = Pos.aim(player, (anchor.x() + ceiling.x() + 1) / 2.0, anchor.y() + 0.5,
+                    (anchor.z() + ceiling.z() + 1) / 2.0);
+            if (!Mining.aligned(player, aim)) {
+                return aim;
             }
             var hit = player.view().crosshair();
             boolean matches = anchor.matches(hit) && ceiling.equals(Pos.adjacent(hit));
             anchor = null;
             if (matches) {
                 nextUse = player.tick() + 5;
+                coverSweeps = 0;
                 return player.still().interact();
             }
         }
-        if (player.pitch() > -60) {
-            return Controls.look(player.yaw(), -80);
+        if (player.pitch() > -45) {
+            return Controls.look(player.yaw(), -60);
         }
-        double best = 1.15;
+        double best = 1.65;
         for (var face : player.view().blocks()) {
             if (!Navigator.dryGround(face.block()) || face.y() != feet.y() + 2
                     || face.face().equals("up") || face.face().equals("down")) {
                 continue;
             }
             Pos target = Pos.adjacent(face);
-            if (target.distance(player) < best) {
+            if (Math.abs(target.x() - feet.x()) + Math.abs(target.z() - feet.z()) > 1
+                    || occupied(player, target)) {
+                continue;
+            }
+            double dist = target.distance(player);
+            if (dist < best) {
                 ceiling = target;
                 anchor = Pos.of(face);
-                best = target.distance(player);
+                best = dist;
             }
         }
         if (anchor == null) {
-            return Controls.look(player.yaw() + 90, -70);
+            if (++coverSweeps >= 4) {
+                coverUntil = player.tick();
+                return null;
+            }
+            return Controls.look(player.yaw() + 90, -55);
+        }
+        if (stack == null) {
+            return shop.craft(player, Crafting.Recipe.SANDSTONE);
+        }
+        if (stack.slot() != player.selectedSlot()) {
+            return Crafting.equip(player, stack.slot());
         }
         return Pos.aim(player, (anchor.x() + ceiling.x() + 1) / 2.0, anchor.y() + 0.5,
                 (anchor.z() + ceiling.z() + 1) / 2.0);
     }
 
-    private static boolean ground(String block) {
-        return building(block) || block.equals("minecraft:grass_block") || block.equals("minecraft:podzol");
+    private static boolean occupied(Observation player, Pos pos) {
+        for (var face : player.view().blocks()) {
+            if (pos.matches(face) && Navigator.dryGround(face.block())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean liquidAdjacent(Observation player, Pos feet) {
+        for (var face : player.view().blocks()) {
+            if (Mining.liquid(face.block()) && face.y() >= feet.y() - 1 && face.y() <= feet.y()
+                    && Math.abs(face.x() - feet.x()) + Math.abs(face.z() - feet.z()) <= 1) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean ground(Observation player, String block) {
+        return softGround(block) || Mining.pick(player) != null && hardGround(block);
+    }
+
+    private static boolean softGround(String block) {
+        return switch (block) {
+            case "minecraft:grass_block", "minecraft:dirt", "minecraft:coarse_dirt",
+                    "minecraft:rooted_dirt", "minecraft:podzol", "minecraft:mud",
+                    "minecraft:clay", "minecraft:moss_block", "minecraft:mycelium",
+                    "minecraft:snow_block", "minecraft:dirt_path", "minecraft:farmland",
+                    "minecraft:sand", "minecraft:red_sand", "minecraft:gravel" -> true;
+            default -> false;
+        };
+    }
+
+    private static boolean hardGround(String block) {
+        return Mining.filler(block) || block.equals("minecraft:stone") || block.equals("minecraft:deepslate")
+                || block.equals("minecraft:sandstone") || block.equals("minecraft:red_sandstone")
+                || block.equals("minecraft:terracotta") || block.endsWith("_terracotta");
+    }
+
+    private static boolean solidCover(String item) {
+        return Mining.filler(item) || item.equals("minecraft:sandstone") || item.equals("minecraft:red_sandstone")
+                || item.equals("minecraft:terracotta") || item.endsWith("_terracotta")
+                || item.equals("minecraft:coarse_dirt") || item.equals("minecraft:rooted_dirt")
+                || item.equals("minecraft:mud") || item.equals("minecraft:moss_block");
     }
 
     private static boolean building(String item) {
-        return Mining.filler(item) || Mining.falling(item) || item.equals("minecraft:sandstone");
+        return solidCover(item) || Mining.falling(item);
     }
 
-    private void reset(int now) {
+    private void reset(int now, int delay) {
         start = anchor = null;
-        retry = now + 120;
+        retry = now + delay;
         coverUntil = 0;
+        digNoSwing = 0;
+        lastDepth = 0;
+        coverSweeps = 0;
         shaft.reset();
     }
 }
