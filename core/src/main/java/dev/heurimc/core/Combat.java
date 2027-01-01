@@ -81,6 +81,7 @@ final class Combat {
     private int firingSince;
     private int struckAt = -100;
     private int volleyStart = -200;
+    private boolean sustainedVolley;
     private Pos volleyFrom;
     private Controls volleyBearing;
     private SeenEntity flankBlaze;
@@ -421,6 +422,16 @@ final class Combat {
             var guard = splitGuard(player, incoming, melee);
             return nether ? cover.shield(player, guard) : guard.interact().sneaking();
         }
+        // At sword range the first shot can hit the shield between observations.
+        if (nether && shieldHit && !smallFireball && melee == null && piglin == null
+                && threat != null && threat.type().equals("minecraft:blaze") && nearest < 5.5
+                && player.tick() - volleyStart > 40 && player.tick() >= deflectUntil) {
+            volleyStart = player.tick();
+            volleyFrom = Pos.feet(player);
+            sustainedVolley = false;
+            fireGuard = volleyBearing = threat.aim(player);
+            deflectUntil = player.tick() + 18;
+        }
         // After a confirmed block, leave enough of the lull for a full meal. A new projectile still preempts it.
         if (nether && shieldHit && !smallFireball && deflectUntil == player.tick() + VOLLEY_GUARD - 1
                 && nearbyBlazes >= 2 && nearest >= 5.5 && player.burning() && player.food() < 18
@@ -449,6 +460,14 @@ final class Combat {
             return equip != null ? equip : cover.shield(player, piglin.aim(player));
         }
         if (nether && drawingAt != null && (threat == null || !drawingAt.equals(threat.type()))) {
+            // The ballistic correction can briefly move a partially visible blaze out of sight.
+            // Reacquire at the original angle, but never release on a remembered target.
+            if (threat == null && drawingAt.equals("minecraft:blaze") && lastRanged != null
+                    && player.tick() - lastRangedSeen <= 2 && player.tick() - drawStart <= 23
+                    && player.onGround() && !immediateDanger(player) && !cover.building(player)
+                    && !obstructed(player, lastRanged, lastRanged.distance(player) + 2)) {
+                return lastRanged.aim(player).interact().sneaking();
+            }
             drawingAt = null;
             return lowerBow(player);
         }
@@ -473,14 +492,28 @@ final class Combat {
                 }
                 if (nearest >= 5.5) {
                     var equip = arm(player);
-                    var look = threat == null ? player.still().pitch(0) : threat.aim(player);
-                    return equip != null ? equip : shield ? look.interact().sneaking() : look.sneaking();
+                    if (equip != null) {
+                        return equip;
+                    }
+                    var look = threat == null ? cover.watchOpening(player) : threat.aim(player);
+                    if (shield) {
+                        guarding = player.tick();
+                        return look.interact().sneaking();
+                    }
+                    return look.sneaking();
                 }
             }
-            var screen = cover.screen(player, threat, !shield || deflectUntil > 0 && player.tick() - deflectUntil < 70,
+            boolean urgent = threat != null && threat.type().equals("minecraft:blaze") && nearest >= 3.6
+                    && player.burning() && player.health() <= 11
+                    && player.food() < 20 && Food.ready(player) > 0;
+            boolean lull = !shield || urgent || deflectUntil > 0 && player.tick() - deflectUntil < 70;
+            var screen = cover.screen(player, threat, lull,
                     player.tick() < withdrawUntil && player.food() < 18);
             if (screen != null) {
-                drawingAt = null;
+                if (drawingAt != null) {
+                    drawingAt = null;
+                    return lowerBow(player);
+                }
                 return screen;
             }
         }
@@ -548,6 +581,13 @@ final class Combat {
                 return approachRanged(player, aim, advance, lastRanged);
             }
             fighting = 0;
+            // A four-tick rear scan also releases the use key just before a meal finishes.
+            if (nether && deflectUntil > 0 && player.tick() - deflectUntil < 120
+                    && player.health() < 18 && player.food() < 20 && !imminentHit(player)
+                    && player.inventory().stream().anyMatch(stack -> stack.slot() == player.selectedSlot()
+                    && Food.edible(stack.item()) && !Food.raw(stack.item()))) {
+                return null;
+            }
             if (scan > 0) {
                 scan--;
                 var look = Controls.look(player.yaw() + 65, 10).move(false, player.inWater());
@@ -885,6 +925,11 @@ final class Combat {
                     : !underground && player.tick() >= alert && player.tick() % 24000 < 11500 ? 80 : 36);
             facing = player.yaw();
             sweepPitch = deck ? 6 : 18;
+            if (nether && !deck && player.pitch() > 55 && player.tick() >= alert && !immediateDanger(player)
+                    && bystanders.entrySet().stream().anyMatch(entry -> entry.getValue() > player.tick()
+                    && entry.getKey().type().equals("minecraft:enderman") && entry.getKey().distance(player) < 6)) {
+                sweepPitch = 50;
+            }
             turns = 4;
             if (emerged && player.find(item -> item.endsWith("_sword")) != null) {
                 var equip = arm(player);
@@ -915,7 +960,7 @@ final class Combat {
         }
         if (bow == null || now < releaseAfter || player.count("minecraft:arrow") == 0
                 || threat.type().equals("minecraft:blaze") && distance < 4.5 && threat.hitY() < player.eyeY() + 1
-                && threat.aim(player).pitch() < 20 && !player.horizontalCollision()
+                && threat.aim(player).pitch() < 20 && !player.horizontalCollision() && bow.slot() != player.selectedSlot()
                 || !threat.type().equals("minecraft:blaze") && distance < 5.5) {
             drawingAt = null;
             return null;
@@ -940,7 +985,8 @@ final class Combat {
 
     private boolean expectVolley(Observation player) {
         int elapsed = player.tick() - volleyStart;
-        return elapsed >= 162 && elapsed <= 190 && volleyFrom != null && volleyFrom.distance(player) < 8
+        return elapsed >= (sustainedVolley ? 154 : 162) && elapsed <= 190
+                && volleyFrom != null && volleyFrom.distance(player) < 8
                 && Math.abs(volleyFrom.y() - player.y()) < 3 && player.dimension().equals("minecraft:the_nether");
     }
 
@@ -1030,6 +1076,8 @@ final class Combat {
                 if (!expectVolley(player) || incoming.distance(player) > 6) {
                     volleyBearing = incoming.aim(player);
                 }
+                // A second group can start before the first one finishes. Allow time to raise the shield.
+                sustainedVolley = now < deflectUntil;
                 volleyStart = now;
                 volleyFrom = Pos.feet(player);
                 fireGuard = volleyBearing;

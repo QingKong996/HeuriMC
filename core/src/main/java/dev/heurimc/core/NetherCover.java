@@ -13,6 +13,7 @@ final class NetherCover {
     private int buildUntil;
     private int retry;
     private int recoverUntil;
+    private float exposedYaw;
     private SeenEntity piglin;
     private int piglinSeen = -100;
     private int closeAt = -100;
@@ -215,20 +216,23 @@ final class NetherCover {
                 return null;
             }
             retry = now + 140;
-            recoverUntil = now + 90;
+            exposedYaw = look.yaw() + 180;
+            recoverUntil = now + (player.food() < 18 && Food.ready(player) == 0 ? 24 : 90);
             return look;
         }
         var stack = player.find(Mining::filler);
-        // An earlier landing block can already form the bottom half of the screen.
+        // A landing block or the cage itself can form the bottom half of the screen.
+        boolean cage = hit != null && hit.block().equals("minecraft:spawner") && hit.y() == origin.y();
         if (support.y() < origin.y() && support.offset(0, 1, 0).matches(hit)
-                && Mining.filler(hit.block()) && Navigator.dryGround(hit.block())
+                && (cage || Mining.filler(hit.block()) && Navigator.dryGround(hit.block()))
                 && player.view().targeted() == null && openFlank(player)) {
             support = Pos.of(hit);
             footing.remove(support);
             return Pos.aim(player, support.x() + 0.5, support.y() + 0.99, support.z() + 0.5).sneaking();
         }
         if (stack == null || player.view().targeted() != null || !support.matches(hit)
-                || !hit.face().equals("up") || !Navigator.dryGround(hit.block()) || Mining.falling(hit.block())) {
+                || !hit.face().equals("up") || Mining.falling(hit.block())
+                || !cage && !Navigator.dryGround(hit.block())) {
             support = null;
             return null;
         }
@@ -269,5 +273,10 @@ final class NetherCover {
     boolean sheltered(Observation player) {
         return player.tick() < recoverUntil && player.onGround() && origin.equals(Pos.feet(player))
                 && player.health() < 16;
+    }
+
+    Controls watchOpening(Observation player) {
+        return player.food() < 18 && Food.ready(player) == 0
+                ? Controls.look(exposedYaw, 32) : player.still().pitch(0);
     }
 }

@@ -28,7 +28,7 @@ final class FireEscape {
             if (player.equipped("minecraft:shield")) {
                 for (var entity : player.view().entities()) {
                     if (entity.type().equals("minecraft:small_fireball") && entity.distance(player) < 23
-                            || entity.type().equals("minecraft:blaze") && entity.distance(player) < 13) {
+                            || entity.type().equals("minecraft:blaze") && entity.distance(player) < 22) {
                         blazeUntil = player.tick() + 14;
                         break;
                     }
