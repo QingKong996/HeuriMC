@@ -11,6 +11,7 @@ final class Obsidian {
     private final OreMiner tunnel = new OreMiner(-54);
     private final Navigator shore = new Navigator();
     private final LavaRoute route = new LavaRoute();
+    private final ObsidianApproach approach = new ObsidianApproach();
     private final Map<Pos, Integer> cooled = new HashMap<>();
     private final Map<Pos, Integer> missed = new HashMap<>();
     private final Map<Pos, Integer> skipped = new HashMap<>();
@@ -23,6 +24,12 @@ final class Obsidian {
     private int deadline;
     private int approachUntil;
     private int approachDeadline;
+    private int approachHardDeadline;
+    private int approachProgressTick;
+    private double approachBestDist = Double.POSITIVE_INFINITY;
+    private int depositCooldownUntil;
+    private Pos failedSpot;
+    private int failedDeposits;
     private Pos deposit;
     private int picked;
     private int pickupUntil;
@@ -164,19 +171,36 @@ final class Obsidian {
         if (drop != null) {
             return drop;
         }
-        if (player.tick() % 100 == 0) {
-            skipped.values().removeIf(end -> end < player.tick());
-            cooled.values().removeIf(end -> end < player.tick());
-            missed.values().removeIf(end -> end < player.tick());
+        approach.observe(player);
+        if (!local && deposit != null && approach.active() && !player.onGround()) {
+            var stepAct = approach.step(player);
+            if (stepAct != null) {
+                return stepAct;
+            }
+        }
+        int now = player.tick();
+        if (now % 100 == 0) {
+            skipped.values().removeIf(end -> end < now);
+            cooled.values().removeIf(end -> end < now);
+            missed.values().removeIf(end -> end < now);
+        }
+        Pos feet = Pos.feet(player);
+        if (failedSpot != null && (feet.y() != failedSpot.y() || failedSpot.distance(player) > 8.0)) {
+            failedSpot = null;
+            failedDeposits = 0;
+            depositCooldownUntil = 0;
+            approach.resetSession();
         }
         // A freshly opened hole can expose lava between us and the next block.
-        if (player.onGround() && player.tick() < pickupUntil + 10 && pickupUntil > 0) {
+        if (player.onGround() && now < pickupUntil + 10 && pickupUntil > 0) {
             var pour = cool(player, 2.4);
             if (pour != null) {
                 return pour;
             }
         }
         double nearest = local ? 4.15 : 13;
+        Pos bestDeposit = null;
+        double bestDepositDist = nearest;
         for (var face : player.view().blocks()) {
             if (!face.block().equals(OBSIDIAN)) {
                 continue;
@@ -186,32 +210,89 @@ final class Obsidian {
                 continue;
             }
             double distance = Math.hypot(pos.distance(player), pos.y() + 0.5 - player.eyeY());
-            if (distance < nearest && skipped.getOrDefault(pos, -1) < player.tick()) {
+            if (skipped.getOrDefault(pos, -1) >= now) {
+                continue;
+            }
+            if (distance < 4.15 && distance < nearest) {
                 nearest = distance;
-                if (distance < 4.15) {
-                    target = pos;
-                } else if (Math.abs(pos.y() + 1 - player.y()) < 2 && deposit == null) {
-                    deposit = pos;
-                    approachDeadline = player.tick() + 210;
-                }
+                target = pos;
+            } else if (!local && deposit == null && now >= depositCooldownUntil
+                    && pos.y() >= player.y() - 3.5 && pos.y() <= player.y() + 1.5
+                    && distance < bestDepositDist) {
+                bestDepositDist = distance;
+                bestDeposit = pos;
             }
         }
         if (target != null) {
+            if (!local && player.onGround() && player.count(WATER) > 0
+                    && target.distance(player) > 2.4 && lavaNearForeground(player, target)) {
+                var pour = cool(player, 2.8);
+                if (pour != null) {
+                    target = null;
+                    deposit = null;
+                    approach.resetSession();
+                    route.found(player);
+                    return pour;
+                }
+            }
             deposit = null;
+            approach.resetSession();
+            failedDeposits = 0;
+            failedSpot = null;
             route.found(player);
-            approachUntil = player.tick() + 34;
-            deadline = player.tick() + 319;
+            approachUntil = now + 34;
+            deadline = now + 319;
             picked = player.count(OBSIDIAN);
             mining = false;
             return target.aim(player);
         }
+        if (!local && deposit == null && bestDeposit != null) {
+            deposit = bestDeposit;
+            approachDeadline = now + 210;
+            approachHardDeadline = now + 260;
+            approachProgressTick = now;
+            approachBestDist = bestDepositDist;
+            approach.resetSession();
+        }
         if (!local && deposit != null) {
-            if (player.tick() < approachDeadline && deposit.distance(player) > 2.8) {
+            if (approach.active()) {
+                var stepAct = approach.step(player);
+                if (stepAct != null) {
+                    return stepAct;
+                }
+                if (approach.madeProgress() && now < approachHardDeadline) {
+                    shore.reset();
+                    approachProgressTick = now;
+                    double d = Math.hypot(deposit.distance(player), deposit.y() + 0.5 - player.eyeY());
+                    approachBestDist = Math.min(approachBestDist, d);
+                    approachDeadline = Math.min(approachHardDeadline, Math.max(approachDeadline, now + 90));
+                } else {
+                    failDeposit(player, deposit);
+                    return Controls.look(--scan < 0 ? 0 : scan * 72, 41);
+                }
+            }
+            double dist3d = Math.hypot(deposit.distance(player), deposit.y() + 0.5 - player.eyeY());
+            if (dist3d + 0.35 < approachBestDist) {
+                approachBestDist = dist3d;
+                approachProgressTick = now;
+            }
+            boolean stalled = now - approachProgressTick >= 40 || deposit.distance(player) <= 2.8;
+            if (stalled && now < approachDeadline) {
+                if (approach.begin(player, deposit, approachBestDist)) {
+                    shore.reset();
+                    var stepAct = approach.step(player);
+                    if (stepAct != null) {
+                        return stepAct;
+                    }
+                } else {
+                    failDeposit(player, deposit);
+                    return Controls.look(player.yaw() + 72, 41);
+                }
+            }
+            if (now < approachDeadline && now < approachHardDeadline && deposit.distance(player) > 2.8) {
                 return shore.toward(player, deposit.x() + 0.5, deposit.z() + 0.5, 2.5);
             }
-            skipped.put(deposit, player.tick() + 240);
-            deposit = null;
-            scan = 5;
+            failDeposit(player, deposit);
         }
         if (scan > 0) {
             return Controls.look(--scan * 72, 41);
@@ -228,6 +309,59 @@ final class Obsidian {
         }
         var backtrack = route.backtrack(player);
         return backtrack != null ? backtrack : tunnel.step(player);
+    }
+
+    private void failDeposit(Observation player, Pos failed) {
+        int now = player.tick();
+        skipped.put(failed, now + 1200);
+        Pos feet = Pos.feet(player);
+        if (failedSpot == null || feet.y() != failedSpot.y() || failedSpot.distance(player) > 8.0) {
+            failedSpot = feet;
+            failedDeposits = 1;
+        } else {
+            failedDeposits++;
+        }
+        if (failedDeposits >= 2) {
+            for (var face : player.view().blocks()) {
+                if (face.block().equals(OBSIDIAN)) {
+                    Pos p = Pos.of(face);
+                    if (Math.hypot(p.x() - failed.x(), p.z() - failed.z()) <= 6.0
+                            && Math.abs(p.y() - failed.y()) <= 2) {
+                        skipped.put(p, now + 900);
+                    }
+                }
+            }
+            depositCooldownUntil = now + 450;
+        }
+        deposit = null;
+        shore.reset();
+        approach.resetSession();
+        scan = 5;
+    }
+
+    private boolean lavaNearForeground(Observation player, Pos obs) {
+        double dx = obs.x() + 0.5 - player.x();
+        double dz = obs.z() + 0.5 - player.z();
+        double len = Math.hypot(dx, dz);
+        for (var face : player.view().blocks()) {
+            if (!face.block().equals(LAVA) || !face.face().equals("up")
+                    || face.y() >= player.y() || face.y() < player.y() - 2.1) {
+                continue;
+            }
+            Pos p = Pos.of(face);
+            if (p.distance(player) <= 2.8 && cooled.getOrDefault(p, -1) < player.tick()) {
+                if (Math.hypot(p.x() - obs.x(), p.z() - obs.z()) <= 2.2) {
+                    return true;
+                }
+                if (len > 0.1) {
+                    double dot = ((p.x() + 0.5 - player.x()) * dx + (p.z() + 0.5 - player.z()) * dz) / len;
+                    if (dot > 0.3) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     private Controls cool(Observation player, double radius) {
@@ -379,7 +513,8 @@ final class Obsidian {
         }
         if (!mining && hit != null && hit.y() >= feet.y() && Navigator.dryGround(hit.block())
                 && !hit.block().equals("minecraft:bedrock") && !hit.block().equals(OBSIDIAN)
-                && !supporting(player, Pos.of(hit)) && !Explore.unsafe(player, player.yaw())) {
+                && !supporting(player, Pos.of(hit)) && !Explore.unsafe(player, player.yaw())
+                && approach.safeToMine(player, Pos.of(hit))) {
             return Mining.breakBlock(player).sneaking();
         }
         if (mining && player.tick() < pickupUntil) {
