@@ -34,6 +34,9 @@ final class OreMiner {
     private int scanLevel = Integer.MAX_VALUE;
     private int fallingUntil;
     private Passage bridge;
+    private Pos swimBank;
+    private int swimUntil;
+    private int lastSwimTick = -100;
 
     OreMiner(int depth) {
         this(depth, null, null);
@@ -84,6 +87,7 @@ final class OreMiner {
                 mined = 0;
             }
             bridge = null;
+            swimBank = null;
             relocate.reset();
             shaft.reset();
             nextDescent = now + 180;
@@ -96,9 +100,24 @@ final class OreMiner {
     private Controls mine(Observation player, boolean visibleOnly) {
         if (player.inWater()) {
             bridge = null;
+            Pos targetBank = relocate.swimTarget();
+            if (targetBank != null) {
+                swimBank = targetBank;
+                swimUntil = player.tick() + 140;
+                heading = cardinalToward(Pos.feet(player), targetBank, heading);
+            }
             relocate.reset();
             wetUntil = player.tick() + 240;
+            lastSwimTick = player.tick();
             shaft.follow(heading);
+            if (swimBank != null && player.tick() < swimUntil) {
+                if (swimBank.distance(player) < 0.45) {
+                    swimBank = null;
+                } else {
+                    float yaw = Pos.aim(player, swimBank.x() + 0.5, swimBank.y(), swimBank.z() + 0.5).yaw();
+                    return Controls.look(yaw, 16).move(true, true);
+                }
+            }
             return Controls.look(heading, -8).move(true, true);
         }
         var feet = Pos.feet(player);
@@ -113,13 +132,27 @@ final class OreMiner {
             stalled = 0;
             turnsAtFeet = 0;
             if (relocate.relocated(feet)) {
+                if (relocate.crossedWater()) {
+                    heading = relocate.movedHeading(feet, heading);
+                    shaft.follow(heading);
+                }
                 nextDescent = 0;
             } else {
                 nextDescent = Math.max(nextDescent, player.tick() + 160);
             }
         }
         if (!player.onGround()) {
+            if (swimBank != null && player.tick() < swimUntil && player.tick() - lastSwimTick <= 12) {
+                float yaw = Pos.aim(player, swimBank.x() + 0.5, swimBank.y(), swimBank.z() + 0.5).yaw();
+                return Controls.look(yaw, 16).move(true, false);
+            }
             return player.still();
+        }
+        if (swimBank != null) {
+            swimBank = null;
+            stalled = 0;
+            turnsAtFeet = 0;
+            shaft.follow(heading);
         }
         if (bridge != null) {
             var action = bridge.advance(player);
@@ -231,8 +264,9 @@ final class OreMiner {
             return scan >= 4 ? Controls.look(player.yaw(), scan == 4 ? -65 : 68) : Controls.look(90 * scan, 15);
         }
         if (feet.y() > depth && player.tick() >= nextDescent && player.tick() >= wetUntil) {
+            boolean allowWaterSwim = player.count(Mining::filler) < 3;
             if (relocate.isBadSpot(feet, player.tick())) {
-                if (relocate.begin(player, feet)) {
+                if (relocate.begin(player, feet, allowWaterSwim)) {
                     var move = relocate.step(player, banks);
                     if (move != null) {
                         return move;
@@ -248,7 +282,7 @@ final class OreMiner {
                 relocate.markBad(feet, player.tick());
                 descentTicks = 0;
                 descentNoSwing = 0;
-                if (relocate.begin(player, feet)) {
+                if (relocate.begin(player, feet, allowWaterSwim)) {
                     var move = relocate.step(player, banks);
                     if (move != null) {
                         return move;
@@ -436,14 +470,29 @@ final class OreMiner {
         blocked.put(ahead(feet, heading), player.tick() + 1200);
         heading = choose(feet, player.tick());
         stalled = 0;
-        if (turnsAtFeet >= 4 && relocate.begin(player, feet)) {
-            turnsAtFeet = 0;
-            var move = relocate.step(player, banks);
-            if (move != null) {
-                return move;
+        if (turnsAtFeet >= 4) {
+            relocate.markBad(feet, player.tick());
+            if (relocate.begin(player, feet, true)) {
+                turnsAtFeet = 0;
+                var move = relocate.step(player, banks);
+                if (move != null) {
+                    return move;
+                }
             }
         }
         return Controls.look(heading, 0);
+    }
+
+    private static int cardinalToward(Pos from, Pos to, int fallback) {
+        int dx = to.x() - from.x();
+        int dz = to.z() - from.z();
+        if (dx == 0 && dz == 0) {
+            return fallback;
+        }
+        if (Math.abs(dx) >= Math.abs(dz)) {
+            return dx > 0 ? 270 : 90;
+        }
+        return dz > 0 ? 0 : 180;
     }
 
     private int choose(Pos feet, int tick) {

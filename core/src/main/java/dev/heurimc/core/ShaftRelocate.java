@@ -12,7 +12,7 @@ final class ShaftRelocate {
     private static final int[][] CARDINALS = {{0, 1}, {-1, 0}, {0, -1}, {1, 0}};
     private static final int[][] DIAGONALS = {{1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
 
-    private enum Mode { IDLE, CENTER, SCAN, WALK, DIAGONAL, BRIDGE_PLACE }
+    private enum Mode { IDLE, CENTER, SCAN, BANK_SCAN, WALK, DIAGONAL, BRIDGE_PLACE, SWIM_ENTRY }
 
     private final Map<Pos, Integer> badSpots = new HashMap<>();
     private final Map<Pos, Integer> skipSteps = new HashMap<>();
@@ -20,6 +20,12 @@ final class ShaftRelocate {
     private final Set<Pos> solidBody = new HashSet<>();
     private final Set<Pos> hazards = new HashSet<>();
     private final Set<Pos> lavaSeen = new HashSet<>();
+    private final Set<Pos> waterTop = new HashSet<>();
+    private final Set<Pos> waterBody = new HashSet<>();
+    private final Set<Pos> bankDryTop = new HashSet<>();
+    private final Set<Pos> bankSolids = new HashSet<>();
+    private final Set<Pos> bankLava = new HashSet<>();
+    private final Set<Pos> placedBridge = new HashSet<>();
     private Mode mode = Mode.IDLE;
     private Pos startSpot;
     private Pos origin;
@@ -27,6 +33,8 @@ final class ShaftRelocate {
     private Pos dest;
     private Pos gapFloor;
     private Pos landFloor;
+    private Pos swimBank;
+    private Pos swimEntry;
     private int dx;
     private int dz;
     private int scanStep;
@@ -37,6 +45,10 @@ final class ShaftRelocate {
     private boolean centered;
     private boolean cornerReached;
     private boolean tryNearEdge;
+    private boolean allowWaterSwim;
+    private boolean bankScanned;
+    private boolean waterGap;
+    private boolean crossedWater;
     private Pos cooldownPos;
     private int cooldownUntil;
 
@@ -48,12 +60,36 @@ final class ShaftRelocate {
         return startSpot != null && !startSpot.equals(feet);
     }
 
+    Pos swimTarget() {
+        return mode == Mode.SWIM_ENTRY ? swimBank : null;
+    }
+
+    boolean crossedWater() {
+        return crossedWater;
+    }
+
+    int movedHeading(Pos feet, int fallback) {
+        if (startSpot == null || startSpot.equals(feet)) {
+            return fallback;
+        }
+        int mdx = feet.x() - startSpot.x();
+        int mdz = feet.z() - startSpot.z();
+        if (Math.abs(mdx) >= Math.abs(mdz)) {
+            return mdx > 0 ? 270 : 90;
+        }
+        return mdz > 0 ? 0 : 180;
+    }
+
     void reset() {
         mode = Mode.IDLE;
-        origin = dest = prevOrigin = gapFloor = landFloor = null;
+        origin = dest = prevOrigin = gapFloor = landFloor = swimBank = swimEntry = null;
         centered = false;
         cornerReached = false;
         tryNearEdge = false;
+        allowWaterSwim = false;
+        bankScanned = false;
+        waterGap = false;
+        placedBridge.clear();
     }
 
     void markBad(Pos feet, int tick) {
@@ -68,6 +104,10 @@ final class ShaftRelocate {
     }
 
     boolean begin(Observation player, Pos feet) {
+        return begin(player, feet, false);
+    }
+
+    boolean begin(Observation player, Pos feet, boolean allowWaterSwim) {
         int now = player.tick();
         if (cooldownPos != null && cooldownPos.equals(feet) && now < cooldownUntil) {
             return false;
@@ -76,13 +116,23 @@ final class ShaftRelocate {
         solidBody.clear();
         hazards.clear();
         lavaSeen.clear();
+        waterTop.clear();
+        waterBody.clear();
+        bankDryTop.clear();
+        bankSolids.clear();
+        bankLava.clear();
+        placedBridge.clear();
         observe(player);
         Pos footing = supportingFoot(player, feet);
         mode = Mode.CENTER;
         startSpot = footing;
         origin = footing;
         prevOrigin = null;
-        dest = gapFloor = landFloor = null;
+        dest = gapFloor = landFloor = swimBank = swimEntry = null;
+        this.allowWaterSwim = allowWaterSwim;
+        bankScanned = false;
+        waterGap = false;
+        crossedWater = false;
         hops = 0;
         scanStep = 0;
         stepDeadline = now + 24;
@@ -103,14 +153,19 @@ final class ShaftRelocate {
                 float yaw = Pos.aim(player, dest.x() + 0.5, dest.y(), dest.z() + 0.5).yaw();
                 return Controls.look(yaw, 25).move(true, false);
             }
+            if (mode == Mode.SWIM_ENTRY && swimEntry != null && player.tick() <= stepDeadline) {
+                return stepSwimEntry(player);
+            }
             return player.still();
         }
         return switch (mode) {
             case CENTER -> stepCenter(player, banks);
             case SCAN -> stepScan(player, banks);
+            case BANK_SCAN -> stepBankScan(player, banks);
             case WALK -> stepWalk(player, banks);
             case DIAGONAL -> stepDiagonal(player, banks);
             case BRIDGE_PLACE -> stepBridgePlace(player, banks);
+            case SWIM_ENTRY -> stepSwimEntry(player);
             case IDLE -> null;
         };
     }
@@ -191,16 +246,34 @@ final class ShaftRelocate {
         return chooseNextStep(player, banks);
     }
 
+    private Controls stepBankScan(Observation player, Map<Pos, Integer> banks) {
+        if (origin.distance(player) > 0.9 || player.tick() > stepDeadline) {
+            return chooseNextStep(player, banks);
+        }
+        var look = Controls.look(scanStep * 90, 18).sneaking();
+        if (!Mining.aligned(player, look)) {
+            return look;
+        }
+        if (++scanStep < 4) {
+            return Controls.look(scanStep * 90, 18).sneaking();
+        }
+        return chooseNextStep(player, banks);
+    }
+
     private Controls chooseNextStep(Observation player, Map<Pos, Integer> banks) {
         int now = player.tick();
         skipSteps.values().removeIf(until -> until <= now);
         origin = Pos.feet(player);
         int curFresh = freshCardinalDry(origin, now);
-        if (hops >= 1 && !isBadSpot(origin, now) && (curFresh >= 3 || hops >= 3 && curFresh >= 1)) {
+        boolean onBridge = placedBridge.contains(origin);
+        boolean byWater = waterAdjacent(origin);
+        int maxHops = crossedWater ? 4 : 3;
+        if (hops >= 1 && !onBridge && !isBadSpot(origin, now)
+                && (curFresh >= 3 && (!crossedWater || !byWater) || hops >= maxHops && curFresh >= 1)) {
             reset();
             return null;
         }
-        if (hops >= 3) {
+        if (hops >= maxHops) {
             finishWithoutTarget(origin, now);
             return null;
         }
@@ -218,10 +291,12 @@ final class ShaftRelocate {
                 }
                 int fresh = freshCardinalDry(cand, now);
                 int area = areaDryCount(cand);
-                if (hops >= 1 && curFresh >= 1 && (fresh < curFresh || fresh == curFresh && area <= curArea)) {
+                boolean candWet = crossedWater && waterAdjacent(cand);
+                if (hops >= 1 && !onBridge && (!crossedWater || !byWater) && curFresh >= 1
+                        && (fresh < curFresh || fresh == curFresh && area <= curArea)) {
                     continue;
                 }
-                int score = fresh * 25 + area * 4 - Math.abs(dy) * 18;
+                int score = fresh * 25 + area * 4 - Math.abs(dy) * 18 - (candWet ? 14 : 0);
                 if (score > bestWalkScore) {
                     bestWalkScore = score;
                     bestWalk = cand;
@@ -238,7 +313,7 @@ final class ShaftRelocate {
             return stepWalk(player, banks);
         }
 
-        if (hops >= 1 && !isBadSpot(origin, now) && curFresh >= 1) {
+        if (hops >= 1 && !onBridge && !isBadSpot(origin, now) && curFresh >= 1) {
             reset();
             return null;
         }
@@ -268,57 +343,203 @@ final class ShaftRelocate {
             return stepDiagonal(player, banks);
         }
 
-        // Tier 3: bounded 1-to-2-block air-gap bridge ONLY toward legally seen safe dry ground
+        if (byWater && !bankScanned) {
+            bankScanned = true;
+            mode = Mode.BANK_SCAN;
+            scanStep = 0;
+            stepDeadline = now + 14;
+            return stepBankScan(player, banks);
+        }
+
+        // Tier 3a: bounded 1-to-2-block bridge over air gap (any landing) or water gap (real bank)
         int avail = bridgeBlockCount(player);
-        if (avail >= 1) {
-            int bestGap = 0;
-            int bestDx = 0;
-            int bestDz = 0;
-            int bestDy = 0;
-            int bestBridgeScore = Integer.MIN_VALUE;
-            for (int gap = 1; gap <= Math.min(2, avail); gap++) {
-                for (int[] dir : CARDINALS) {
-                    Pos stepCell = origin.offset(dir[0], 0, dir[1]);
-                    if (skipSteps.getOrDefault(stepCell, 0) > now || stepCell.equals(prevOrigin)) {
-                        continue;
-                    }
-                    if (!airGapClear(origin, dir[0], dir[1], gap, banks, now)) {
-                        continue;
-                    }
-                    for (int dy : gap == 1 ? new int[]{0, -1} : new int[]{0}) {
-                        Pos land = origin.offset(dir[0] * (gap + 1), dy, dir[1] * (gap + 1));
-                        if (isBadSpot(land, now) || !safeLanding(land, banks, now)) {
-                            continue;
-                        }
-                        int score = freshCardinalDry(land, now) * 25 + areaDryCount(land) * 4
-                                - gap * 30 - Math.abs(dy) * 12;
-                        if (score > bestBridgeScore) {
-                            bestBridgeScore = score;
-                            bestGap = gap;
-                            bestDx = dir[0];
-                            bestDz = dir[1];
-                            bestDy = dy;
-                        }
-                    }
-                }
-            }
-            if (bestGap > 0) {
-                mode = Mode.BRIDGE_PLACE;
-                dx = bestDx;
-                dz = bestDz;
-                dest = origin.offset(dx, 0, dz);
-                gapFloor = origin.offset(dx, -1, dz);
-                landFloor = bestGap == 1 && bestDy == 0 ? origin.offset(2 * dx, -1, 2 * dz) : null;
-                tryNearEdge = landFloor == null;
-                placeTries = 0;
-                placeWait = 0;
-                stepDeadline = now + 80;
-                return stepBridgePlace(player, banks);
-            }
+        if (avail >= 1 && startBridge(player, banks, now, avail, false)) {
+            return stepBridgePlace(player, banks);
+        }
+
+        // Tier 4: on water-surrounded platform, safely step into water toward best visible bank
+        if (allowWaterSwim && byWater && startSwim(player, banks, now)) {
+            return stepSwimEntry(player);
+        }
+
+        // Tier 3b: fallback bridge over water even to an isolated stepping stone if no bigger bank was found
+        if (avail >= 1 && byWater && startBridge(player, banks, now, avail, true)) {
+            return stepBridgePlace(player, banks);
         }
 
         finishWithoutTarget(origin, now);
         return null;
+    }
+
+    private boolean startBridge(Observation player, Map<Pos, Integer> banks, int now,
+                                int avail, boolean allowIsolatedWaterLanding) {
+        int bestGap = 0;
+        int bestDx = 0;
+        int bestDz = 0;
+        int bestDy = 0;
+        int bestScore = Integer.MIN_VALUE;
+        for (int gap = 1; gap <= Math.min(2, avail); gap++) {
+            for (int[] dir : CARDINALS) {
+                Pos stepCell = origin.offset(dir[0], 0, dir[1]);
+                if (skipSteps.getOrDefault(stepCell, 0) > now || stepCell.equals(prevOrigin)) {
+                    continue;
+                }
+                boolean hasWater = gapHasWater(origin, dir[0], dir[1], gap);
+                if (!gapClear(origin, dir[0], dir[1], gap, hasWater, banks, now)) {
+                    continue;
+                }
+                int[] dys = hasWater ? new int[]{0} : (gap == 1 ? new int[]{0, -1} : new int[]{0});
+                for (int dy : dys) {
+                    Pos land = origin.offset(dir[0] * (gap + 1), dy, dir[1] * (gap + 1));
+                    if (isBadSpot(land, now) || !safeLanding(land, banks, now)) {
+                        continue;
+                    }
+                    int cluster = bankCluster(land.offset(0, -1, 0), origin, dir[0], dir[1], gap);
+                    if (hasWater && !allowIsolatedWaterLanding && cluster == 0) {
+                        continue;
+                    }
+                    int score = freshCardinalDry(land, now) * 25 + areaDryCount(land) * 4 + cluster * 8
+                            - gap * 30 - Math.abs(dy) * 12;
+                    if (score > bestScore) {
+                        bestScore = score;
+                        bestGap = gap;
+                        bestDx = dir[0];
+                        bestDz = dir[1];
+                        bestDy = dy;
+                    }
+                }
+            }
+        }
+        if (bestGap <= 0) {
+            return false;
+        }
+        mode = Mode.BRIDGE_PLACE;
+        dx = bestDx;
+        dz = bestDz;
+        dest = origin.offset(dx, 0, dz);
+        gapFloor = origin.offset(dx, -1, dz);
+        waterGap = waterBody.contains(gapFloor);
+        landFloor = bestGap == 1 && bestDy == 0 ? origin.offset(2 * dx, -1, 2 * dz) : null;
+        tryNearEdge = landFloor == null;
+        placeTries = 0;
+        placeWait = 0;
+        stepDeadline = now + 80;
+        return true;
+    }
+
+    private boolean startSwim(Observation player, Map<Pos, Integer> banks, int now) {
+        if (player.air() < 290) {
+            return false;
+        }
+        int waterY = origin.y() - 1;
+        Pos bestBank = null;
+        Pos bestEntry = null;
+        double bestScore = Double.NEGATIVE_INFINITY;
+        for (Pos floor : bankDryTop) {
+            if (floor.y() != waterY) {
+                continue;
+            }
+            Pos stand = floor.offset(0, 1, 0);
+            if (stand.equals(origin) || stand.equals(startSpot)
+                    || skipSteps.getOrDefault(stand, 0) > now || isBadSpot(stand, now)) {
+                continue;
+            }
+            double dist = Math.hypot(stand.x() - origin.x(), stand.z() - origin.z());
+            if (dist < 1.5 || dist > 18.0) {
+                continue;
+            }
+            if (!swimBankSafe(stand, floor, banks, now)) {
+                continue;
+            }
+            int cluster = bankCluster(floor, origin, 0, 0, 0);
+            if (cluster == 0) {
+                continue;
+            }
+            Pos entry = bestWaterEntry(player, stand, banks, now);
+            if (entry == null || !swimPathClear(entry, stand, banks, now)) {
+                continue;
+            }
+            double ex = stand.x() - origin.x();
+            double ez = stand.z() - origin.z();
+            double dot = ((entry.x() - origin.x()) * ex + (entry.z() - origin.z()) * ez) / dist;
+            double score = 40.0 + Math.min(cluster, 6) * 8.0 - dist * 5.0 + dot * 6.0;
+            if (hostileNear(player, stand, 4.5)) {
+                score -= 60.0;
+            }
+            if (score > bestScore) {
+                bestScore = score;
+                bestBank = stand;
+                bestEntry = entry;
+            }
+        }
+        // Fallback: if no y==waterY climbable bank was seen, swim toward a solid shoreline wall when carrying a pick
+        if (bestBank == null && Mining.pick(player) != null) {
+            for (Pos wall : bankSolids) {
+                if (wall.y() != waterY || wall.equals(origin.offset(0, -1, 0))
+                        || !bankSolids.contains(wall.offset(0, 1, 0))) {
+                    continue;
+                }
+                Pos stand = wall.offset(0, 1, 0);
+                double dist = Math.hypot(stand.x() - origin.x(), stand.z() - origin.z());
+                if (dist < 2.0 || dist > 14.0 || skipSteps.getOrDefault(stand, 0) > now) {
+                    continue;
+                }
+                if (nearBankLava(stand, banks, now) || hostileNear(player, stand, 4.5)) {
+                    continue;
+                }
+                Pos entry = bestWaterEntry(player, stand, banks, now);
+                if (entry == null || !swimPathClear(entry, stand, banks, now)) {
+                    continue;
+                }
+                double score = 10.0 - dist * 4.0;
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestBank = stand;
+                    bestEntry = entry;
+                }
+            }
+        }
+        if (bestBank == null || bestEntry == null) {
+            return false;
+        }
+        mode = Mode.SWIM_ENTRY;
+        swimBank = bestBank;
+        swimEntry = bestEntry;
+        stepDeadline = now + 45;
+        return true;
+    }
+
+    private Controls stepSwimEntry(Observation player) {
+        int now = player.tick();
+        if (now > stepDeadline || origin.distance(player) > 2.2) {
+            if (swimBank != null) {
+                skipSteps.put(swimBank, now + 300);
+            }
+            reset();
+            return null;
+        }
+        Pos aimPos = directSwimClear() ? swimBank : swimEntry;
+        float yaw = Pos.aim(player, aimPos.x() + 0.5, origin.y(), aimPos.z() + 0.5).yaw();
+        if (player.onGround() && Math.cos(Math.toRadians(player.yaw() - yaw)) < 0.96) {
+            return Controls.look(yaw, 16).sneaking();
+        }
+        return Controls.look(yaw, 16).move(true, false);
+    }
+
+    private boolean directSwimClear() {
+        int sx = Integer.compare(swimBank.x(), origin.x());
+        int sz = Integer.compare(swimBank.z(), origin.z());
+        if (sx == 0 || sz == 0) {
+            return true;
+        }
+        Pos a = origin.offset(sx, 0, 0);
+        Pos b = origin.offset(0, 0, sz);
+        Pos diag = origin.offset(sx, 0, sz);
+        return waterTop.contains(a.offset(0, -1, 0)) && waterTop.contains(b.offset(0, -1, 0))
+                && waterTop.contains(diag.offset(0, -1, 0))
+                && !solidBody.contains(a) && !solidBody.contains(a.offset(0, 1, 0))
+                && !solidBody.contains(b) && !solidBody.contains(b.offset(0, 1, 0))
+                && !solidBody.contains(diag) && !solidBody.contains(diag.offset(0, 1, 0));
     }
 
     private Controls stepWalk(Observation player, Map<Pos, Integer> banks) {
@@ -384,6 +605,12 @@ final class ShaftRelocate {
         int now = player.tick();
         if (gapConfirmedSolid(player)) {
             dryTop.add(gapFloor);
+            waterTop.remove(gapFloor);
+            waterBody.remove(gapFloor);
+            placedBridge.add(dest);
+            if (waterGap) {
+                crossedWater = true;
+            }
             mode = Mode.WALK;
             centered = true;
             stepDeadline = now + 45;
@@ -407,11 +634,12 @@ final class ShaftRelocate {
         if (mat.slot() != player.selectedSlot()) {
             return Crafting.equip(player, mat.slot()).sneaking();
         }
+        double faceY = waterGap ? 0.96 : 0.55;
         if (!tryNearEdge && landFloor != null) {
             if (origin.distance(player) > 0.35) {
                 return origin.aim(player).move(true, false).sneaking();
             }
-            var look = Pos.aim(player, gapFloor.x() + 0.5 + dx * 0.5, gapFloor.y() + 0.55,
+            var look = Pos.aim(player, gapFloor.x() + 0.5 + dx * 0.5, gapFloor.y() + faceY,
                     gapFloor.z() + 0.5 + dz * 0.5).sneaking();
             if (!Mining.aligned(player, look)) {
                 return look;
@@ -429,7 +657,7 @@ final class ShaftRelocate {
             return dest.aim(player).move(true, false).sneaking();
         }
         Pos support = origin.offset(0, -1, 0);
-        var look = Pos.aim(player, support.x() + 0.5 + dx * 0.5, support.y() + 0.55,
+        var look = Pos.aim(player, support.x() + 0.5 + dx * 0.5, support.y() + faceY,
                 support.z() + 0.5 + dz * 0.5).sneaking();
         if (!Mining.aligned(player, look)) {
             return look;
@@ -466,28 +694,71 @@ final class ShaftRelocate {
     private void observe(Observation player) {
         Pos ref = origin != null ? origin : Pos.feet(player);
         for (BlockFace face : player.view().blocks()) {
-            if (Math.abs(face.x() - ref.x()) > 6 || Math.abs(face.z() - ref.z()) > 6
-                    || Math.abs(face.y() - ref.y()) > 7) {
+            int rdx = Math.abs(face.x() - ref.x());
+            int rdz = Math.abs(face.z() - ref.z());
+            int rdy = Math.abs(face.y() - ref.y());
+            if (rdx > 19 || rdz > 19 || rdy > 7) {
                 continue;
             }
             Pos pos = Pos.of(face);
             String block = face.block();
             if (block.equals("minecraft:lava")) {
-                lavaSeen.add(pos);
-                hazards.add(pos);
+                bankLava.add(pos);
+                if (rdx <= 6 && rdz <= 6) {
+                    lavaSeen.add(pos);
+                    hazards.add(pos);
+                }
+                continue;
+            }
+            if (block.equals("minecraft:water")) {
+                if (rdx <= 6 && rdz <= 6) {
+                    waterBody.add(pos);
+                    if (face.face().equals("up")) {
+                        waterTop.add(pos);
+                    }
+                }
                 continue;
             }
             if (isHazard(block)) {
-                hazards.add(pos);
+                if (rdx <= 6 && rdz <= 6) {
+                    hazards.add(pos);
+                }
                 continue;
             }
-            if (!Mining.vegetation(block) || block.endsWith("_leaves")) {
-                solidBody.add(pos);
+            boolean solid = !Mining.vegetation(block) || block.endsWith("_leaves");
+            if (solid && rdy <= 4) {
+                bankSolids.add(pos);
             }
-            if (face.face().equals("up") && safeFloor(block)) {
-                dryTop.add(pos);
+            if (face.face().equals("up") && safeFloor(block) && rdx <= 18 && rdz <= 18 && rdy <= 3) {
+                bankDryTop.add(pos);
+            }
+            if (rdx <= 6 && rdz <= 6) {
+                if (solid) {
+                    solidBody.add(pos);
+                }
+                if (face.face().equals("up") && safeFloor(block)) {
+                    dryTop.add(pos);
+                }
             }
         }
+    }
+
+    private boolean waterAdjacent(Pos feet) {
+        for (int[] dir : CARDINALS) {
+            if (waterTop.contains(feet.offset(dir[0], -1, dir[1]))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean gapHasWater(Pos from, int sdx, int sdz, int gap) {
+        for (int k = 1; k <= gap; k++) {
+            if (waterBody.contains(from.offset(sdx * k, -1, sdz * k))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean walkableCardinal(Pos from, Pos to, int sdx, int dy, int sdz,
@@ -495,13 +766,16 @@ final class ShaftRelocate {
         if (!safeLanding(to, banks, now)) {
             return false;
         }
-        if (dy > 0 && (solidBody.contains(from.offset(0, 2, 0)) || hazards.contains(from.offset(0, 2, 0)))) {
-            return false;
+        if (dy > 0) {
+            Pos ceil = from.offset(0, 2, 0);
+            if (solidBody.contains(ceil) || hazards.contains(ceil) || waterBody.contains(ceil)) {
+                return false;
+            }
         }
         if (dy < 0) {
             for (int y = dy + 1; y <= 1; y++) {
                 Pos pass = from.offset(sdx, y, sdz);
-                if (solidBody.contains(pass) || hazards.contains(pass)) {
+                if (solidBody.contains(pass) || hazards.contains(pass) || waterBody.contains(pass)) {
                     return false;
                 }
             }
@@ -519,12 +793,16 @@ final class ShaftRelocate {
         return clearFootAndHead(sideA, banks, now) && clearFootAndHead(sideB, banks, now);
     }
 
-    private boolean airGapClear(Pos from, int sdx, int sdz, int gap, Map<Pos, Integer> banks, int now) {
+    private boolean gapClear(Pos from, int sdx, int sdz, int gap, boolean allowWater,
+                             Map<Pos, Integer> banks, int now) {
         for (int k = 1; k <= gap; k++) {
             Pos mid = from.offset(sdx * k, 0, sdz * k);
             Pos floor = mid.offset(0, -1, 0);
             if (dryTop.contains(floor) || solidBody.contains(floor) || hazards.contains(floor)
                     || nearLava(floor, banks, now) || !clearFootAndHead(mid, banks, now)) {
+                return false;
+            }
+            if (waterBody.contains(floor) && (!allowWater || !waterTop.contains(floor))) {
                 return false;
             }
         }
@@ -533,15 +811,152 @@ final class ShaftRelocate {
 
     private boolean safeLanding(Pos land, Map<Pos, Integer> banks, int now) {
         Pos floor = land.offset(0, -1, 0);
-        return dryTop.contains(floor) && !hazards.contains(floor) && !nearLava(floor, banks, now)
-                && clearFootAndHead(land, banks, now);
+        return dryTop.contains(floor) && !hazards.contains(floor) && !waterBody.contains(floor)
+                && !nearLava(floor, banks, now) && clearFootAndHead(land, banks, now);
     }
 
     private boolean clearFootAndHead(Pos pos, Map<Pos, Integer> banks, int now) {
         Pos head = pos.offset(0, 1, 0);
         return !solidBody.contains(pos) && !solidBody.contains(head)
+                && !waterBody.contains(pos) && !waterBody.contains(head)
                 && !hazards.contains(pos) && !hazards.contains(head)
                 && !nearLava(pos, banks, now);
+    }
+
+    private boolean swimBankSafe(Pos stand, Pos floor, Map<Pos, Integer> banks, int now) {
+        Pos head = stand.offset(0, 1, 0);
+        return !bankSolids.contains(stand) && !bankSolids.contains(head)
+                && !waterBody.contains(stand) && !waterBody.contains(head)
+                && !hazards.contains(floor) && !hazards.contains(stand) && !hazards.contains(head)
+                && !nearBankLava(stand, banks, now);
+    }
+
+    private Pos bestWaterEntry(Observation player, Pos bankStand, Map<Pos, Integer> banks, int now) {
+        double ex = bankStand.x() - origin.x();
+        double ez = bankStand.z() - origin.z();
+        double len = Math.hypot(ex, ez);
+        if (len < 0.01) {
+            return null;
+        }
+        Pos best = null;
+        double bestDot = -0.35;
+        for (int[] dir : CARDINALS) {
+            Pos cand = origin.offset(dir[0], 0, dir[1]);
+            Pos floor = cand.offset(0, -1, 0);
+            if (!waterTop.contains(floor) || !clearFootAndHead(cand, banks, now)
+                    || nearBankLava(cand, banks, now) || hostileBlocksStep(player, origin, cand, 3.8)) {
+                continue;
+            }
+            double dot = (dir[0] * ex + dir[1] * ez) / len;
+            if (dot > bestDot) {
+                bestDot = dot;
+                best = cand;
+            }
+        }
+        return best;
+    }
+
+    private boolean swimPathClear(Pos entry, Pos bankStand, Map<Pos, Integer> banks, int now) {
+        double sx = entry.x() + 0.5;
+        double sz = entry.z() + 0.5;
+        double tx = bankStand.x() + 0.5;
+        double tz = bankStand.z() + 0.5;
+        double dist = Math.hypot(tx - sx, tz - sz);
+        int steps = Math.max(1, (int) Math.ceil(dist * 2.0));
+        for (int i = 0; i < steps; i++) {
+            double frac = i / (double) steps;
+            if (frac * dist > dist - 0.65) {
+                break;
+            }
+            int bx = (int) Math.floor(sx + (tx - sx) * frac);
+            int bz = (int) Math.floor(sz + (tz - sz) * frac);
+            Pos p = new Pos(bx, origin.y(), bz);
+            if (p.equals(bankStand)) {
+                break;
+            }
+            if (bankSolids.contains(p) || bankSolids.contains(p.offset(0, 1, 0))
+                    || nearBankLava(p, banks, now)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean nearBankLava(Pos pos, Map<Pos, Integer> banks, int now) {
+        if (nearLava(pos, banks, now)) {
+            return true;
+        }
+        for (Pos lava : bankLava) {
+            if (Math.abs(lava.x() - pos.x()) <= 2 && Math.abs(lava.z() - pos.z()) <= 2
+                    && Math.abs(lava.y() - pos.y()) <= 2) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hostileNear(Observation player, Pos pos, double radius) {
+        for (var entity : player.view().entities()) {
+            if (isHostile(entity)
+                    && Math.hypot(entity.hitX() - (pos.x() + 0.5), entity.hitZ() - (pos.z() + 0.5)) < radius) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hostileBlocksStep(Observation player, Pos from, Pos step, double radius) {
+        for (var entity : player.view().entities()) {
+            if (!isHostile(entity)) {
+                continue;
+            }
+            double dStep = Math.hypot(entity.hitX() - (step.x() + 0.5), entity.hitZ() - (step.z() + 0.5));
+            double dFrom = Math.hypot(entity.hitX() - (from.x() + 0.5), entity.hitZ() - (from.z() + 0.5));
+            if (dStep < 1.8 || dStep < radius && dStep < dFrom + 0.15) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isHostile(Observation.SeenEntity entity) {
+        if (entity.item() != null) {
+            return false;
+        }
+        String t = entity.type();
+        return t.equals("minecraft:zombie") || t.equals("minecraft:drowned")
+                || t.equals("minecraft:skeleton") || t.equals("minecraft:creeper")
+                || t.equals("minecraft:spider") || t.equals("minecraft:witch")
+                || t.equals("minecraft:husk") || t.equals("minecraft:stray")
+                || t.equals("minecraft:phantom");
+    }
+
+    private int bankCluster(Pos floor, Pos from, int bdx, int bdz, int gap) {
+        int count = 0;
+        for (int ox = -1; ox <= 1; ox++) {
+            for (int oz = -1; oz <= 1; oz++) {
+                for (int oy = 0; oy <= 1; oy++) {
+                    if (ox == 0 && oz == 0 && oy == 0) {
+                        continue;
+                    }
+                    Pos p = floor.offset(ox, oy, oz);
+                    if (p.equals(from.offset(0, -1, 0))) {
+                        continue;
+                    }
+                    boolean isBridgeCell = false;
+                    for (int k = 1; k <= gap; k++) {
+                        if (p.equals(from.offset(bdx * k, -1, bdz * k))) {
+                            isBridgeCell = true;
+                            break;
+                        }
+                    }
+                    if (!isBridgeCell && (bankSolids.contains(p) || bankDryTop.contains(p))) {
+                        count++;
+                    }
+                }
+            }
+        }
+        return count;
     }
 
     private boolean nearLava(Pos pos, Map<Pos, Integer> banks, int now) {
@@ -562,7 +977,8 @@ final class ShaftRelocate {
         int count = 0;
         for (int[] dir : CARDINALS) {
             Pos nb = feet.offset(dir[0], 0, dir[1]);
-            if (dryTop.contains(nb.offset(0, -1, 0)) && !isBadSpot(nb, now)) {
+            if (dryTop.contains(nb.offset(0, -1, 0)) && !isBadSpot(nb, now)
+                    && !nb.equals(startSpot) && !placedBridge.contains(nb)) {
                 count++;
             }
         }
@@ -608,7 +1024,7 @@ final class ShaftRelocate {
     }
 
     private static boolean isHazard(String block) {
-        return Mining.liquid(block)
+        return block.equals("minecraft:lava")
                 || block.equals("minecraft:powder_snow")
                 || block.equals("minecraft:cactus")
                 || block.equals("minecraft:magma_block")
