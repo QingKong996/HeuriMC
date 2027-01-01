@@ -81,6 +81,10 @@ public final class SurvivalPolicy implements Policy {
             return defense;
         }
         if (overworld) {
+            var flowing = obsidian.tend(player);
+            if (flowing != null) {
+                return flowing;
+            }
             if (player.inWater() && player.count("minecraft:bucket") > 0
                     && player.count("minecraft:water_bucket") == 0) {
                 var fill = bucket.fill(player);
@@ -90,10 +94,6 @@ public final class SurvivalPolicy implements Policy {
             }
             if (bucket.justFilled(player) && player.onGround() && !player.inWater()) {
                 water.leaveBank(player, player.yaw() + 180);
-            }
-            var flowing = obsidian.tend(player);
-            if (flowing != null) {
-                return flowing;
             }
         }
         var escape = water.step(player, overworld && (seekingStronghold
@@ -105,7 +105,7 @@ public final class SurvivalPolicy implements Policy {
         if (eat != null) {
             return eat;
         }
-        var discard = backpack.tidy(player);
+        var discard = overworld && obsidian.digging(player) ? null : backpack.tidy(player);
         if (discard != null) {
             return discard;
         }
