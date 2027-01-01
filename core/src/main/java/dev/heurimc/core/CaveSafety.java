@@ -26,6 +26,7 @@ final class CaveSafety {
     private int lavaSeen = -1;
     private Pos anchor;
     private int outside;
+    private int crouchedUntil = -100;
     private int anchorStall;
     private double anchorBest = Double.POSITIVE_INFINITY;
     private int seen = -100;
@@ -64,6 +65,9 @@ final class CaveSafety {
         var feet = Pos.feet(player);
         boolean centered = Math.abs(player.x() - feet.x() - 0.5) < 0.2 && Math.abs(player.z() - feet.z() - 0.5) < 0.2;
         if (player.onGround()) {
+            if (player.eyeY() - player.y() < 1.45) {
+                crouchedUntil = tick + 3;
+            }
             // Inventory actions can otherwise release crouch while we still have momentum at a lip.
             if (action.click() != null && !centered && player.eyeY() - player.y() < 1.45) {
                 action = action.sneaking();
@@ -600,7 +604,9 @@ final class CaveSafety {
             }
         }
         if (!moving || action.sneak() && !action.jump()) {
-            return overGap && !action.use() && !action.attack() ? action.sneaking() : action;
+            boolean overhanging = !hasSafeFloor(feet.x(), feet.y(), feet.z(), tick)
+                    && (overGap || tick <= crouchedUntil);
+            return overhanging && !action.use() && !action.attack() && !action.jump() ? action.sneaking() : action;
         }
         double dir = action.backward() ? -1.0 : 1.0;
         double yaw = Math.toRadians(action.yaw());

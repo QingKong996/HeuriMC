@@ -47,6 +47,7 @@ final class OreMiner {
     private Pos danger;
     private Pos escapeStep;
     private int quietUntil;
+    private float lastHealth = 20;
     private int stepUntil;
     private int chamberUntil;
     private Pos chamberFront;
@@ -78,6 +79,10 @@ final class OreMiner {
             banks.values().removeIf(until -> until <= now);
         }
         Pos warden = nearbyWarden(player);
+        boolean sonicBoom = player.dimension().equals("minecraft:overworld") && player.y() < 0
+                && player.onGround() && !player.inLava() && !player.burning()
+                && lastHealth - player.health() >= 8.0f && warden == null;
+        lastHealth = player.health();
         Pos shrieker = null;
         boolean surface = !visibleOnly && player.y() > 57 && player.onGround();
         for (var face : player.view().blocks()) {
@@ -107,8 +112,8 @@ final class OreMiner {
                 }
             }
         }
-        Pos threat = warden != null ? warden : shrieker;
-        if (threat != null && (warden != null || now >= quietUntil)) {
+        Pos threat = warden != null ? warden : sonicBoom ? Pos.feet(player) : shrieker;
+        if (threat != null && (warden != null || sonicBoom || now >= quietUntil)) {
             if (now >= quietUntil || !threat.equals(danger)) {
                 escapeStep = null;
             }
@@ -119,7 +124,7 @@ final class OreMiner {
                 previous = null;
             }
             danger = threat;
-            quietUntil = now + (warden != null ? 320 : 160);
+            quietUntil = now + (warden != null || sonicBoom ? 320 : 160);
         }
         var close = seal.closeBreach(player);
         if (close != null) {

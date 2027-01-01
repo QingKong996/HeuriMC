@@ -179,13 +179,17 @@ final class Nether {
             double distance = footing.distance(player);
             var center = footing.aim(player);
             // A shielded landing can leave only the edge of the player's feet on the rescue block.
+            boolean closeMelee = player.view().entities().stream().anyMatch(entity -> entity.distance(player) < 2.6
+                    && (entity.type().equals("minecraft:wither_skeleton")
+                    || entity.type().equals("minecraft:piglin_brute")
+                    || entity.type().equals("minecraft:enderman")));
             if (distance <= 0.24) {
                 grazed = -1;
-            } else if (distance < 0.88 && fortress.firm(player, footing) && guarding(player, action)
+            } else if (!closeMelee && distance < 0.88 && fortress.firm(player, footing) && guarding(player, action)
                     && !action.forward() && !action.backward() && !action.jump()
                     && Math.abs(Math.IEEEremainder(action.yaw() - center.yaw(), 360)) < 25) {
                 action = action.move(true, false).sneaking();
-            } else if (player.tick() == grazed && distance < 1.7) {
+            } else if (!closeMelee && player.tick() == grazed && distance < 1.7) {
                 return center.pitch(62).move(true, false).sneaking();
             }
         }

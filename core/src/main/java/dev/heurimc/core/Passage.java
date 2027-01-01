@@ -80,7 +80,11 @@ final class Passage {
                 return Mining.breakBlock(player).sneaking();
             }
             step = step == Step.HEAD ? Step.FEET : Step.FLOOR;
-            return look;
+            if (step == Step.FEET) {
+                return next.aim(player).sneaking();
+            }
+            Pos floor = next.offset(0, -1, 0);
+            return Pos.aim(player, floor.x() + 0.5, floor.y() + 0.96 - drop, floor.z() + 0.5).sneaking();
         }
         Pos floor = next.offset(0, -1, 0);
         if (step == Step.FLOOR) {
@@ -126,7 +130,7 @@ final class Passage {
             return null;
         }
         var action = Controls.look(next.aim(player).yaw(), 44).move(drop == 0 || next.distance(player) > 0.16, false);
-        return drop > 0 ? action : action.sneaking();
+        return drop > 0 || gap == null && !surface && next.distance(player) > 0.42 ? action : action.sneaking();
     }
 
     private Controls extend(Observation player, Pos floor, Observation.Stack spare) {

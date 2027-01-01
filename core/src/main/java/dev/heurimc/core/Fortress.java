@@ -715,7 +715,7 @@ final class Fortress {
                 score += (int) Math.round(align * 22);
             }
             if (ground != null) {
-                score += 16;
+                score += target == null ? 22 : 16;
                 if (target == null && pickUses < 650) {
                     score += 9;
                 }
@@ -729,7 +729,7 @@ final class Fortress {
                     score += 2;
                 }
             } else if (target == null && (blocked(column, now) || blocked(column.offset(0, 1, 0), now))) {
-                score += pickUses <= PICK_RESERVE && i == primaryDir ? 16 : -10;
+                score += pickUses <= PICK_RESERVE && i == primaryDir ? 16 : -24;
             }
             int until = recent.getOrDefault(candidate, 0);
             if (detour) {

@@ -86,7 +86,7 @@ final class NetherCover {
                 nearestWither = Math.min(nearestWither, entity.distance(player));
             }
             if (entity.type().endsWith("fireball") && entity.distance(player) < 4
-                    || entity.type().equals("minecraft:arrow") && entity.distance(player) < 1) {
+                    || entity.type().equals("minecraft:arrow") && entity.distance(player) < 5) {
                 projectile = true;
             }
             if (entity.type().equals("minecraft:piglin") && entity.distance(player) < 8
@@ -120,14 +120,16 @@ final class NetherCover {
         if (now - struckAt < 12 && struckAt > shotAt) {
             shotAt = struckAt;
             impact = feet;
-            reloadAt = shotAt + 32;
-            braceUntil = Math.max(braceUntil, struckAt + 30);
+            boolean crossbow = piglin.distance(player) >= 3.2 || projectile;
+            boolean urgentMeal = crossbow && player.health() <= 12 && player.food() < 18 && Food.ready(player) > 0;
+            reloadAt = shotAt + (urgentMeal ? 40 : 32);
+            braceUntil = Math.max(braceUntil, struckAt + (urgentMeal ? 4 : 30));
         }
         if (shieldHit && (now < braceUntil || now - shotAt <= 72)) {
             shotAt = now;
             impact = feet;
             // A close hit can be followed by another swing. A distant block leaves time for a meal.
-            boolean close = piglin.distance(player) < 4.6;
+            boolean close = piglin.distance(player) < 4.6 && !projectile;
             braceUntil = close ? Math.max(braceUntil, now + 26) : now;
             reloadAt = now + (close ? 32 : 36);
         }

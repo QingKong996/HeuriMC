@@ -198,7 +198,15 @@ final class Combat {
             if (!player.burning()) {
                 struckAt = player.tick();
                 scan = 6;
-                meleeUntil = player.tick() + 26;
+                boolean rangedNetherHit = player.dimension().equals("minecraft:the_nether")
+                        && player.view().entities().stream().anyMatch(e -> (e.type().equals("minecraft:arrow")
+                        || e.type().endsWith("fireball")) && e.distance(player) < 8)
+                        && player.view().entities().stream().noneMatch(e -> e.distance(player) < 3.2
+                        && !ranged(e.type()) && (HOSTILES.contains(e.type())
+                        || e.type().equals("minecraft:piglin") || e.type().equals("minecraft:enderman")));
+                if (!rangedNetherHit) {
+                    meleeUntil = player.tick() + 26;
+                }
             }
             alert = player.tick() + 80;
             ignoreUntil = 0;
@@ -230,9 +238,11 @@ final class Combat {
         }
         if (player.tick() < escapeUntil) {
             if (fleeingBrute) {
-                if (!player.dimension().equals("minecraft:the_nether") || !player.onGround() || player.inLava()) {
+                if (!player.dimension().equals("minecraft:the_nether") || player.inLava()) {
                     escapeUntil = 0;
                     fleeingBrute = false;
+                } else if (!player.onGround()) {
+                    return Controls.look(escapeYaw, 32).move(true, false).run();
                 } else {
                     colliding = player.horizontalCollision() ? colliding + 1 : 0;
                     if (Math.abs(Math.IEEEremainder(player.yaw() - escapeYaw, 360)) > 28) {
@@ -679,6 +689,18 @@ final class Combat {
                 return lowerBow(player);
             }
             if (!shield) {
+                if (!player.inLava()
+                        && (player.tick() < alert || piglin.distance(player) < 4.5)) {
+                    fleeingBrute = true;
+                    fleeingArcher = false;
+                    escapeUntil = player.tick() + 50;
+                    away = 180 + piglin.aim(player).yaw();
+                    escapeYaw = away;
+                    colliding = 0;
+                    escapeTurns = 0;
+                    scan = 0;
+                    return Controls.look(escapeYaw, 38).sneaking();
+                }
                 return cover.backstep(player, piglin.aim(player));
             }
             guarding = player.tick();
