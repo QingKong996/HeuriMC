@@ -98,7 +98,7 @@ final class Combat {
                 && Mining.falling(block.block());
     }
 
-    Controls defend(Observation player, boolean miningObsidian) {
+    Controls defend(Observation player, boolean deferScan) {
         if (player.health() < health) {
             if (!player.burning()) {
                 scan = 6;
@@ -110,7 +110,8 @@ final class Combat {
         }
         health = player.health();
         var block = player.view().crosshair();
-        if (coversEyes(player, block)) {
+        if (coversEyes(player, block) || block != null && Mining.falling(block.block())
+                && player.onGround() && Pos.feet(player).matches(block)) {
             scan = 0;
             turns = 0;
             return Mining.breakBlock(player);
@@ -254,7 +255,7 @@ final class Combat {
                         && player.inventory().stream().anyMatch(stack -> stack.slot() == player.selectedSlot()
                         && stack.item().endsWith("_sword")) ? look.interact() : look;
             }
-            return miningObsidian ? null : checkRear(player);
+            return deferScan ? null : checkRear(player);
         }
         if (ranged(threat.type())) {
             lastRanged = threat;

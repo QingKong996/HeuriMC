@@ -19,15 +19,25 @@ public final class SurvivalPolicy implements Policy {
     private final Stronghold stronghold = new Stronghold();
     private final DragonFight dragon = new DragonFight(combat);
     private boolean seekingStronghold;
+    private Pos breaking;
+    private int breakTicks;
 
     @Override
     public Controls decide(Observation player) {
         var action = act(player);
-        return switch (player.dimension()) {
+        var guarded = switch (player.dimension()) {
             case "minecraft:the_nether" -> nether.guard(player, action);
             case "minecraft:overworld" -> cave.guard(player, action);
             default -> action;
         };
+        var hit = player.view().crosshair();
+        if (guarded.attack() && hit != null && player.view().targeted() == null) {
+            breakTicks = breaking != null && breaking.matches(hit) ? breakTicks + 1 : 1;
+            breaking = Pos.of(hit);
+        } else {
+            breaking = null;
+        }
+        return guarded;
     }
 
     private Controls act(Observation player) {
@@ -92,7 +102,9 @@ public final class SurvivalPolicy implements Policy {
                 return meal.pitch(player.pitch()).sneaking();
             }
         }
-        var defense = combat.defend(player, overworld && obsidian.digging(player));
+        // A bare-handed table break takes longer than the interval between rear checks.
+        boolean finishBreak = breaking != null && breaking.matches(obstruction) && breakTicks < 88;
+        var defense = combat.defend(player, finishBreak || overworld && obsidian.digging(player));
         if (defense != null) {
             return defense;
         }
