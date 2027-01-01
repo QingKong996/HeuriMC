@@ -69,11 +69,23 @@ final class PearlSearch {
     private Passage crossing;
 
     void notice(Observation player, Observation.BlockFace face) {
-        if (!warped(face.block()) || Math.abs(face.y() + 1 - player.y()) > 5) {
+        if (!warped(face.block())) {
             return;
         }
         var at = Pos.of(face);
         double distance = at.distance(player);
+        double dy = face.y() + 1 - player.y();
+        if (dy < -5 && dy >= -16 && distance <= 24 && face.face().equals("up")
+                && face.block().equals("minecraft:warped_nylium")) {
+            if (lowerUntil == 0 || player.tick() >= lowerUntil + 300) {
+                lowerY = Math.max(48, face.y() + 1);
+                lowerUntil = player.tick() + 450;
+            }
+            return;
+        }
+        if (Math.abs(dy) > 6) {
+            return;
+        }
         if (distance <= 20) {
             forestUntil = player.tick() + 1200;
         }
@@ -315,7 +327,9 @@ final class PearlSearch {
     private Controls descend(Observation player, Navigator navigator, boolean onLand) {
         int now = player.tick();
         boolean stranded = now < canopyUntil && now - moved > 1200;
-        boolean lower = now < lowerUntil && player.y() > lowerY + 4 && (!inForest(player) || stranded);
+        boolean valleyDrop = inForest(player) && !hasLevelSighting(player, now)
+                && now - Math.max(lastYield, moved) > 450;
+        boolean lower = now < lowerUntil && player.y() > lowerY + 4 && (!inForest(player) || stranded || valleyDrop);
         boolean dropped = now < dropUntil && player.y() > dropY + 3;
         boolean high = now >= descendAfter && !forest && player.y() > 74 && !inForest(player);
         if (shaft == null && onLand && now >= retryShaft && (dropped || lower || high) && player.onGround()
@@ -618,6 +632,15 @@ final class PearlSearch {
         }
     }
 
+    private boolean hasLevelSighting(Observation player, int now) {
+        for (var sight : sightings.values()) {
+            if (now - sight.seen() < 300 && Math.abs(sight.at().y() - player.y()) <= 3) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private boolean nearbySighting(Pos at, int now) {
         for (var sight : sightings.values()) {
             if (now - sight.seen() < 300 && Math.abs(sight.at().y() - at.y() - 2) <= 4
@@ -638,7 +661,7 @@ final class PearlSearch {
             int age = now - visits.getOrDefault(entry.getKey(), -10000);
             boolean sighted = nearbySighting(at, now);
             if (distance < 9 || distance > (sighted ? Math.max(40, patrolRange) : patrolRange)
-                    || rise > 4 || age < (sighted ? 400 : now < extendUntil ? 3000 : 1700)) {
+                    || rise > 6 || age < (sighted ? 400 : now < extendUntil ? 3000 : 1700)) {
                 continue;
             }
             double score = priority - Math.abs(distance - 32) * 0.65 - rise * 2 + Math.min(age, 1600) / 200.0;
@@ -669,7 +692,7 @@ final class PearlSearch {
             }
             double rise = Math.abs(face.y() + 1 - player.y());
             if (!face.face().equals("up") || !Navigator.dryGround(face.block())
-                    || Mining.falling(face.block()) || rise > 5) {
+                    || Mining.falling(face.block()) || rise > (warped ? 6 : 5)) {
                 continue;
             }
             Pos at = Pos.of(face);
@@ -678,7 +701,7 @@ final class PearlSearch {
                     && rise < 0.5 && distance < 2) {
                 canopyUntil = player.tick() + 160;
             }
-            if (face.block().equals("minecraft:warped_nylium") && face.face().equals("up") && rise <= 5) {
+            if (face.block().equals("minecraft:warped_nylium") && face.face().equals("up") && rise <= 6) {
                 clearings.put(region(at), new Clearing(at, player.tick()));
                 if (distance < 18) {
                     forestUntil = player.tick() + 1600;

@@ -108,6 +108,8 @@ final class Fortress {
     private Pos previousStep;
     private int reversals;
     private int detourUntil;
+    private Pos strandedAt;
+    private int strandedCount;
 
     Fortress(Combat combat) {
         this.combat = combat;
@@ -162,6 +164,15 @@ final class Fortress {
             if ((entity.type().equals("minecraft:blaze") || entity.type().equals("minecraft:small_fireball"))
                     && entity.distance(player) < 20) {
                 exposedUntil = now + 180;
+            }
+            if (entity.type().equals("minecraft:piglin_brute") && entity.distance(player) < 16) {
+                Pos brute = new Pos((int) Math.floor(entity.hitX()), (int) Math.floor(entity.hitY()),
+                        (int) Math.floor(entity.hitZ()));
+                for (int dx = -2; dx <= 2; dx++) {
+                    for (int dz = -2; dz <= 2; dz++) {
+                        hazards.put(brute.offset(dx, 0, dz), now + 1200);
+                    }
+                }
             }
             remember(entity, now);
         }
@@ -663,6 +674,12 @@ final class Fortress {
                     detourUntil = now + 120;
                     bank = null;
                     reversals = 0;
+                    if (blocks(player) > RESERVE + 4) {
+                        var lift = adjust(player, 1, RESERVE);
+                        if (lift != null) {
+                            return lift;
+                        }
+                    }
                 }
             }
         }
@@ -750,10 +767,21 @@ final class Fortress {
             }
         }
         if (choice == null) {
-            int pref = here.y() < targetY ? 1 : -1;
-            var escape = adjust(player, pref, RESERVE);
+            if (here.equals(strandedAt)) {
+                strandedCount++;
+            } else {
+                strandedAt = here;
+                strandedCount = 1;
+            }
+            if (strandedCount >= 2 && blocks(player) > RESERVE + 1) {
+                stuckSwaps = Math.max(stuckSwaps, 1);
+            }
+            boolean canDropBuilt = built.containsKey(here.offset(0, -1, 0))
+                    && (landingBelow(player) || strandedCount >= 3 && !nearHazard(here.offset(0, -1, 0)));
+            int pref = canDropBuilt ? -1 : here.y() < targetY ? 1 : -1;
+            var escape = adjust(player, pref, RESERVE, canDropBuilt);
             if (escape == null) {
-                escape = adjust(player, -pref, RESERVE);
+                escape = adjust(player, -pref, RESERVE, canDropBuilt);
             }
             if (escape != null) {
                 return escape;
@@ -771,10 +799,14 @@ final class Fortress {
             }
             return survey(player);
         }
+        strandedCount = 0;
         boolean tunnel = target == null && !walking && (blocked(choice, now) || blocked(choice.offset(0, 1, 0), now));
-        if (corner == null && (!walking || here.y() > targetY + 12)
-                && Math.abs(here.y() - targetY) > (tunnel ? 3 : 6)) {
-            var action = adjust(player, targetY - here.y(), RESERVE);
+        int deltaY = targetY - here.y();
+        boolean openAirRise = deltaY > 0 && blocks(player) <= RESERVE + 22
+                && !blocked(here.offset(0, 2, 0), now) && !blocked(here.offset(0, 3, 0), now);
+        if (corner == null && !openAirRise && (!walking || here.y() > targetY + 12)
+                && Math.abs(deltaY) > (tunnel ? 3 : 6)) {
+            var action = adjust(player, deltaY, RESERVE);
             if (action != null) {
                 return action;
             }
@@ -1016,15 +1048,20 @@ final class Fortress {
     }
 
     private Controls adjust(Observation player, int delta, int reserve) {
+        return adjust(player, delta, reserve, false);
+    }
+
+    private Controls adjust(Observation player, int delta, int reserve, boolean allowBuilt) {
         Pos feet = Pos.feet(player);
         boolean blockedHere = delta > 0
                 ? nearHazard(feet.offset(0, 1, 0)) || nearHazard(feet.offset(0, 2, 0))
                 : unsafe(feet);
+        boolean needPick = delta < 0 || blocked(feet.offset(0, 2, 0), player.tick());
         if (player.tick() < heightAfter || blockedHere
                 || delta > 0 && goal == null && feet.y() - player.y() <= 0.07 && blocks(player) <= RESERVE + 10
                 && !blocked(feet.offset(0, 2, 0), player.tick()) && !blocked(feet.offset(0, 3, 0), player.tick())
-                || delta < 0 && (player.tick() < descendAfter || built.containsKey(feet.offset(0, -1, 0)))
-                || pickUses <= PICK_RESERVE
+                || delta < 0 && (player.tick() < descendAfter || !allowBuilt && built.containsKey(feet.offset(0, -1, 0)))
+                || needPick && pickUses <= PICK_RESERVE
                 || blocks(player) <= Math.max(reserve, RESERVE)) {
             return null;
         }
@@ -1486,7 +1523,7 @@ final class Fortress {
             }
             if (mark.kind() == Kind.BRICKS && (range < 1.1 && dy <= 0 && dy >= -2
                     || range < 4 && Math.abs(dy) <= 2 && deck.containsKey(here.offset(0, -1, 0)))) {
-                ignored.put(region, now + (sightings.containsKey(region) ? 3000 : 18000));
+                ignored.put(region, now + (sightings.containsKey(region) ? 3000 : 60000));
                 if (goal != null && goal.region().equals(region)) {
                     survey = now;
                 }

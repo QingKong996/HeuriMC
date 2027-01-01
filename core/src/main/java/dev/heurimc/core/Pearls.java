@@ -1553,6 +1553,11 @@ final class Pearls {
 
     private Controls approachSupply(Observation player, Pos step, Pos target) {
         Pos here = Pos.feet(player);
+        var cross = player.view().crosshair();
+        if (cross != null && target.matches(cross) && !underfoot(player, target)
+                && target.distance(player) < 2.6 && target.y() >= here.y()) {
+            return null;
+        }
         if (step.equals(here)) {
             // Stay inside this tile, close enough to catch a drop drifting off the adjacent shelf.
             double x = here.x() + 0.5 + Integer.signum(target.x() - here.x()) * 0.17;
@@ -1585,19 +1590,21 @@ final class Pearls {
                     && (shop.hasTable(player) || player.count(Crafting::planks) >= 4
                     || player.find(item -> Crafting.accepts('L', item)) != null);
         }
+        boolean depleted = player.count(Mining::filler) <= 6;
         if (!gather || face.y() < Pos.feet(player).y() || face.y() > player.y() + 3
                 || Pos.of(face).distance(player) > 3.25) {
             return false;
         }
         // A one-block step can be the only route back across a gap.
-        if (face.face().equals("up") || footholds.containsKey(Pos.of(face).offset(0, 1, 0))
+        if (face.face().equals("up") && !depleted
+                || footholds.containsKey(Pos.of(face).offset(0, 1, 0))
                 || Crafting.cobble(block) && !block.equals("minecraft:blackstone")) {
             return false;
         }
         if ((block.endsWith("_nylium") || block.equals("minecraft:basalt") || Crafting.cobble(block)
                 || block.endsWith("polished_blackstone_bricks"))
                 && face.y() <= player.y() + 2
-                && Pos.of(face).distance(player) < 2.4
+                && Pos.of(face).distance(player) < (depleted ? 3.15 : 2.4)
                 && player.count(Mining::filler) < 24 && Mining.pickUses(player) > 20) {
             return true;
         }
@@ -1632,7 +1639,9 @@ final class Pearls {
         }
         // One reachable stem supplies four boards. Favor quick rack over slow canopy cuts.
         int cost = GatherWood.log(face.block()) ? 0 : RACK.equals(face.block()) ? 2 : 4;
-        return 3 + cost + distance + Math.abs(face.y() + 0.5 - player.eyeY()) * 0.5;
+        var cross = player.view().crosshair();
+        double aimed = cross != null && Pos.of(face).matches(cross) ? -1.5 : 0;
+        return 3 + cost + distance + Math.abs(face.y() + 0.5 - player.eyeY()) * 0.5 + aimed;
     }
 
     private Controls mine(Observation player) {
@@ -1752,7 +1761,9 @@ final class Pearls {
             ore = null;
             return null;
         }
-        if (!digging) {
+        boolean direct = centered && !underfoot(player, pos)
+                && pos.distance(player) < 2.6 && pos.y() >= Pos.feet(player).y();
+        if (!digging && !direct) {
             var move = approachSupply(player, step, pos);
             if (move != null) {
                 return move;
