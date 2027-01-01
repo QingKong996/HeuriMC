@@ -252,6 +252,14 @@ final class PearlSearch {
         return crossing != null && crossing.gap() != null;
     }
 
+    void retreat(Observation player, Pos refuge) {
+        turnAway(player);
+        // The last scan may have faced the bank already. Keep the actual retreat bearing.
+        heading = refuge.aim(player).yaw();
+        retreatUntil = player.tick() + 140;
+        narrowSince = 0;
+    }
+
     void turnAway(Observation player) {
         shaft = null;
         crossing = null;
