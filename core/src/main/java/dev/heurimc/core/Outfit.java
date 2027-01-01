@@ -28,12 +28,15 @@ final class Outfit {
     private int huntingStart;
     private int huntingUntil;
     private int provisionsUntil;
+    private int crowdedTicks;
     private int departBy;
     private int woodUntil;
     private int timberUntil;
     private int armorUntil;
     private int goldUntil;
     private int bootsUntil;
+    private int fuelUntil;
+    private int recoveryUntil;
 
     Outfit(Workshop shop, Food food) {
         this.shop = shop;
@@ -183,6 +186,15 @@ final class Outfit {
             if (needed > ingots && Smelting.capacity(player) < needed - ingots) {
                 return moreWood(player);
             }
+            if (!obsidian && player.y() >= 55 && !player.inWater() && Backpack.occupied(player) < 34
+                    && Smelting.capacity(player) < needed - ingots + 16 && player.health() >= 15) {
+                if (fuelUntil == 0) {
+                    fuelUntil = player.tick() + 2400;
+                }
+                if (player.tick() < fuelUntil) {
+                    return moreWood(player);
+                }
+            }
             huntingUntil = 0;
             shelter = null;
             bankY = 0;
@@ -231,12 +243,12 @@ final class Outfit {
                 return gravel.step(player);
             }
         }
-        if (!diamondTool && player.y() <= -12 && player.y() >= -26 && !has(player, "_boots")
+        if (!diamondTool && player.y() <= -8 && player.y() >= -32 && !has(player, "_boots")
                 && player.count("minecraft:gold_ingot") + player.count("minecraft:raw_gold") < 4
-                && player.inventory().stream().anyMatch(s -> s.item().equals("minecraft:iron_pickaxe") && s.durability() > 14)
-                && Food.ready(player) >= 14 && player.health() >= 15 && Backpack.occupied(player) < 35) {
+                && player.inventory().stream().anyMatch(s -> s.item().equals("minecraft:iron_pickaxe") && s.durability() > 24)
+                && (Food.ready(player) >= 8 || player.food() >= 18) && player.health() >= 14 && Backpack.occupied(player) < 35) {
             if (goldUntil == 0) {
-                goldUntil = player.tick() + 5600;
+                goldUntil = player.tick() + 12500;
             }
             if (player.tick() < goldUntil) {
                 return gold.step(player);
@@ -255,7 +267,7 @@ final class Outfit {
         }
         int now = player.tick();
         if (armorUntil == 0) {
-            armorUntil = now + 10000;
+            armorUntil = now + 16500;
         }
         int available = player.count("minecraft:raw_iron");
         int budget = Math.min(available, Smelting.capacity(player));
@@ -392,7 +404,23 @@ final class Outfit {
     Controls provisions(Observation player) {
         int now = player.tick();
         if (provisionsUntil == 0) {
-            provisionsUntil = now + 13200;
+            provisionsUntil = now + 17200;
+        }
+        if (player.health() < 15 && player.onGround() && !player.burning() && !player.inWater()) {
+            if (recoveryUntil == 0) {
+                recoveryUntil = now + 5800;
+            }
+            if (now < recoveryUntil) {
+                if (player.food() >= 18) {
+                    return Controls.look(player.yaw() + 12, 8).sneaking();
+                }
+                var recovery = stockFood(player, 24);
+                if (recovery != null) {
+                    return recovery;
+                }
+            }
+        } else if (player.health() >= 18) {
+            recoveryUntil = 0;
         }
         if (departBy != 0 && now >= departBy) {
             return shop.pack(player);
@@ -401,8 +429,8 @@ final class Outfit {
         boolean furnaceOut = shop.hasFurnace(player) && player.count("minecraft:furnace") == 0;
         int packed = Backpack.occupied(player) + (tableOut ? 1 : 0) + (furnaceOut ? 1 : 0);
         int hardFoodLimit = provisionsUntil + 8600;
-        int goal = now < provisionsUntil ? Food.TRIP_POINTS : now < hardFoodLimit ? 88
-                : now < hardFoodLimit + 7200 ? 64 : 0;
+        int goal = now < provisionsUntil ? Food.TRIP_POINTS : now < hardFoodLimit ? 112
+                : now < hardFoodLimit + 7200 ? 72 : 0;
         if (packed < 35 && !has(player, "_boots") && shop.hasTable(player)
                 && player.onGround() && !player.inWater() && !player.burning()
                 && player.food() >= 12 && player.health() >= 14) {
@@ -426,7 +454,18 @@ final class Outfit {
                     return meal;
                 }
             }
-            return shop.pack(player);
+            var pack = shop.pack(player);
+            if (pack != null) {
+                return pack;
+            }
+            // Move clear of shaft debris so discarded stone stays behind and provisions fit.
+            if (departBy == 0 && goal > 0 && crowdedTicks < 1500
+                    && (Food.ready(player) < goal || player.count(Crafting::planks) < 16
+                    || !has(player, "_boots") && player.count("minecraft:raw_gold") >= 4)) {
+                crowdedTicks++;
+                return forage.step(player);
+            }
+            return null;
         }
         if (Food.ready(player) < goal) {
             var action = stockFood(player, goal);

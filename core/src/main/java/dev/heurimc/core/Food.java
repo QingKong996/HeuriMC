@@ -9,7 +9,7 @@ import java.util.Set;
 
 final class Food {
     static final int MINE_POINTS = 70;
-    static final int TRIP_POINTS = 120;
+    static final int TRIP_POINTS = 176;
     private static final Set<String> GAME = Set.of("minecraft:cow", "minecraft:pig", "minecraft:sheep",
             "minecraft:chicken", "minecraft:mooshroom");
     private static final Set<String> RAW = Set.of("minecraft:beef", "minecraft:porkchop", "minecraft:mutton",
