@@ -10,6 +10,10 @@ public record Controls(float yaw, float pitch, boolean forward, boolean backward
         return new Controls(yaw, pitch, advance, false, leap, advance && sprint, sneak, attack, use, hotbar, click);
     }
 
+    public Controls pitch(float angle) {
+        return new Controls(yaw, angle, forward, backward, jump, sprint, sneak, attack, use, hotbar, click);
+    }
+
     public Controls run() {
         return new Controls(yaw, pitch, true, false, jump, true, false, attack, use, hotbar, click);
     }

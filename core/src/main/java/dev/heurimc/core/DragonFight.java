@@ -92,12 +92,38 @@ final class DragonFight {
     private float lastHealth;
     private double prevY;
     private int lastStrike = -100;
+    private int stareTicks;
+    private int arrivalSide;
 
     DragonFight(Combat combat) {
         this.combat = combat;
     }
 
     Controls step(Observation player, Food food) {
+        var action = act(player, food);
+        if (action.pitch() >= 18 || action.pitch() < -40 || action.attack() || action.click() != null) {
+            stareTicks = 0;
+            return action;
+        }
+        for (var mob : player.view().entities()) {
+            if (!"minecraft:enderman".equals(mob.type())) {
+                continue;
+            }
+            double distance = mob.distance(player);
+            double angle = Math.toRadians(action.yaw() - mob.aim(player).yaw());
+            if (Math.cos(angle) > 0 && Math.abs(Math.sin(angle)) * distance < 0.75 + 0.25 * Math.sqrt(distance)) {
+                if (++stareTicks >= 3) {
+                    stareTicks = 0;
+                    return action.pitch(50);
+                }
+                return action;
+            }
+        }
+        stareTicks = 0;
+        return action;
+    }
+
+    private Controls act(Observation player, Food food) {
         int now = player.tick();
         if (player.onGround()) {
             lastGroundTick = now;
@@ -134,6 +160,9 @@ final class DragonFight {
                 && "minecraft:area_effect_cloud".equals(player.view().targeted().type());
 
         if (!ashore) {
+            if (player.onGround() && Math.hypot(player.x(), player.z()) < 54 && player.y() < 46) {
+                return climbOut.climb(player);
+            }
             if (anchor != null && (anchor.distance(player) > 2.5
                     || Math.abs(player.y() - anchor.y() - 1) > 1.5)) {
                 anchor = null;
@@ -179,7 +208,7 @@ final class DragonFight {
         }
         if (!player.onGround() && !player.inWater()
                 && Math.hypot(player.x(), player.z()) > 44
-                && (now - lastGroundTick >= 4 || player.y() < 54)) {
+                && (now - lastGroundTick >= 12 || player.y() < 46)) {
             target = null;
             return Pos.aim(player, 0.5, player.eyeY(), 0.5).move(true, false);
         }
@@ -284,7 +313,7 @@ final class DragonFight {
             } else {
                 dodgeStuck = 0;
             }
-            boolean safeEdge = radius < 36 || radius < 44 && !Explore.unsafe(player, escapeYaw);
+            boolean safeEdge = radius < 36 || !Explore.unsafe(player, escapeYaw);
             if (!safeEdge && now >= wallTurnAfter) {
                 escapeYaw = Pos.aim(player, 0.5, player.eyeY(), 0.5).yaw();
                 wallTurnAfter = now + 10;
@@ -348,6 +377,13 @@ final class DragonFight {
                 && Math.hypot(player.x(), player.z()) < 54) {
             return climbOut.climb(player);
         }
+        if (player.x() > 35 && Math.abs(player.z()) < 16 && player.y() >= 53 && scan == 0) {
+            if (arrivalSide == 0) {
+                arrivalSide = player.z() < 0 ? -1 : 1;
+            }
+            double x = player.x() > 46 && Math.abs(player.z()) < 9 ? 47 : 32;
+            return travel(player, x, arrivalSide * 12, 0.8, true);
+        }
 
         if (target == null && scan >= 24) {
             var action = cage.step(player);
@@ -405,6 +441,10 @@ final class DragonFight {
         if (now < moatPickAfter) {
             double distance = moat.distance(player);
             var inward = moat.aim(player);
+            if (threatened && now - nearEndermanSeen < 4 && nearEnderman.distance(player) < 2.6
+                    && (!player.inWater() || distance > 0.65 || nearEnderman.distance(player) < 1.7)) {
+                return combat.strike(player, nearEnderman).move(false, false);
+            }
             if (distance > 0.72) {
                 return inward.move(true, player.horizontalCollision() && player.inWater());
             }
@@ -913,7 +953,7 @@ final class DragonFight {
             double angle = Math.atan2(player.z(), player.x());
             away = (float) Math.toDegrees(Math.atan2(-Math.sin(angle + Math.PI / 2), Math.cos(angle + Math.PI / 2)));
         }
-        if (currentRadius > 34) {
+        if (currentRadius > 55) {
             away = Pos.aim(player, 0.5, player.eyeY(), 0.5).yaw();
         }
         escapeYaw = safestHeading(player, away, urgent, true);
@@ -936,6 +976,9 @@ final class DragonFight {
             double dz = Math.cos(angle);
             double score = (urgent ? 1.5 : 2.5) * Math.cos(Math.toRadians(turn))
                     + (urgent ? 1.2 : 1.8) * Math.cos(Math.toRadians(yaw - player.yaw()));
+            if (player.horizontalCollision() && Math.cos(Math.toRadians(yaw - player.yaw())) > 0.4) {
+                score -= 90;
+            }
             if (currentRadius > 32 && Explore.unsafe(player, yaw)) {
                 score -= 60;
             }
