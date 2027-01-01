@@ -109,7 +109,10 @@ final class Passage {
     }
 
     private Controls extend(Observation player, Pos floor) {
-        var material = player.find(Mining::filler);
+        var material = player.dimension().equals("minecraft:the_nether") ? player.find(Crafting::cobble) : null;
+        if (material == null) {
+            material = player.find(Mining::filler);
+        }
         if (material == null) {
             return null;
         }

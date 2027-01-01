@@ -37,6 +37,7 @@ final class Fortress {
     private final Map<Pos, Integer> surfaces = new HashMap<>();
     private final Map<Pos, Integer> occupied = new HashMap<>();
     private final Map<Pos, Integer> recent = new HashMap<>();
+    private final Map<Pos, Integer> blockedSteps = new HashMap<>();
 
     private Goal goal;
     private int rods;
@@ -47,6 +48,13 @@ final class Fortress {
     private double best;
 
     private int heading;
+    private int primaryDir;
+    private int legStart;
+    private int legTarget = 430;
+    private int legCount;
+    private int stuckSwaps;
+    private int maxAxis = Integer.MIN_VALUE;
+    private int axisProgressTick;
     private int walkUntil;
     private int pickUses;
     private int plantHits;
@@ -61,6 +69,7 @@ final class Fortress {
     private int heightUntil;
     private int heightAfter;
     private int jumpUntil;
+    private int bricksCooldown;
 
     Fortress(Combat combat) {
         this.combat = combat;
@@ -85,6 +94,7 @@ final class Fortress {
             surfaces.values().removeIf(until -> until <= now);
             occupied.values().removeIf(until -> until <= now);
             recent.values().removeIf(until -> until <= now);
+            blockedSteps.values().removeIf(until -> until <= now);
             cleanup = now + 20;
         }
         for (var face : player.view().blocks()) {
@@ -117,6 +127,7 @@ final class Fortress {
         String block = face.block();
         Pos at = Pos.of(face);
         if (Mining.liquid(block)
+                || block.equals("minecraft:nether_portal")
                 || block.equals("minecraft:magma_block")
                 || block.equals("minecraft:fire") || block.equals("minecraft:soul_fire")) {
             hazards.put(at, now + 40);
@@ -202,7 +213,8 @@ final class Fortress {
         if (passage != null) {
             return cross(player);
         }
-        if (navigator.gap() == null) {
+        if (navigator.gap() == null && here.distance(player) < 0.48
+                && (safe == null || surfaces.getOrDefault(here, 0) > now)) {
             safe = here;
         }
 
@@ -264,11 +276,57 @@ final class Fortress {
     }
 
     private Controls search(Observation player, Pos here) {
+        return search(player, here, null, SEARCH_Y);
+    }
+
+    private Controls search(Observation player, Pos here, Pos target, int targetY) {
         int now = player.tick();
+        if (target == null) {
+            int axisCoord = here.x() * STEPS[primaryDir][0] + here.z() * STEPS[primaryDir][1];
+            if (axisProgressTick == 0) {
+                legStart = axisCoord;
+                maxAxis = axisCoord;
+                axisProgressTick = now;
+            } else if (axisCoord >= maxAxis + 8) {
+                maxAxis = axisCoord;
+                axisProgressTick = now;
+                stuckSwaps = 0;
+            }
+            boolean legDone = axisCoord - legStart >= legTarget;
+            if (legDone || now - axisProgressTick > 1400) {
+                int[] spiral = {0, 1, 3, 2};
+                if (legDone) {
+                    legCount++;
+                    primaryDir = spiral[legCount % 4];
+                    legTarget = 430 * (1 + legCount / 2);
+                    stuckSwaps = 0;
+                } else {
+                    stuckSwaps++;
+                    int idx = (legCount + (stuckSwaps % 2 == 1 ? 1 : 3)) % 4;
+                    primaryDir = spiral[idx];
+                    if (stuckSwaps >= 4) {
+                        legCount++;
+                        primaryDir = spiral[legCount % 4];
+                        legTarget = 430 * (1 + legCount / 2);
+                        stuckSwaps = 0;
+                    }
+                }
+                int nextAxis = here.x() * STEPS[primaryDir][0] + here.z() * STEPS[primaryDir][1];
+                if (legDone || stuckSwaps == 0) {
+                    legStart = nextAxis;
+                }
+                maxAxis = nextAxis;
+                axisProgressTick = now;
+            }
+        }
         int bestScore = Integer.MIN_VALUE;
         int direction = heading;
         Pos choice = null;
         boolean walking = false;
+
+        int goalDx = target != null ? target.x() - here.x() : STEPS[primaryDir][0];
+        int goalDz = target != null ? target.z() - here.z() : STEPS[primaryDir][1];
+        double goalLen = Math.hypot(goalDx, goalDz);
 
         for (int i = 0; i < STEPS.length; i++) {
             Pos column = offset(here, i, 1);
@@ -277,22 +335,26 @@ final class Fortress {
             }
             Pos ground = landing(player, column);
             Pos candidate = ground != null ? ground : column;
+            if (blockedSteps.getOrDefault(candidate, 0) > now) {
+                continue;
+            }
             int score = i == heading ? 6 : 0;
-            if (i == 0) {
-                score += 2;
+            if (goalLen > 0.5) {
+                double align = (STEPS[i][0] * goalDx + STEPS[i][1] * goalDz) / goalLen;
+                score += (int) Math.round(align * 22);
             }
             if (ground != null) {
-                score += 18;
+                score += 16;
                 if (supported(player, offset(ground, i, 1))) {
                     score += 4;
                 }
-                if (Math.abs(ground.y() - SEARCH_Y) < Math.abs(here.y() - SEARCH_Y)) {
-                    score++;
+                if (Math.abs(ground.y() - targetY) < Math.abs(here.y() - targetY)) {
+                    score += 2;
                 }
             }
             int until = recent.getOrDefault(candidate, 0);
             if (until > now) {
-                score -= 28 + (until - now) / 10;
+                score -= 36 + (until - now) / 40;
             }
             if (score > bestScore) {
                 bestScore = score;
@@ -311,6 +373,9 @@ final class Fortress {
                 }
                 Pos ground = landing(player, column);
                 Pos candidate = ground != null ? ground : column;
+                if (blockedSteps.getOrDefault(candidate, 0) > now) {
+                    continue;
+                }
                 int until = recent.getOrDefault(candidate, 0);
                 int score = (ground != null ? 18 : 0) - (until > now ? 28 + (until - now) / 10 : 0);
                 if (score > bestScore) {
@@ -322,18 +387,28 @@ final class Fortress {
             }
         }
         if (choice == null) {
-            var escape = adjust(player, here.y() < SEARCH_Y ? 1 : -1, RESERVE);
-            return escape != null ? escape : survey(player);
+            heightAfter = Math.min(heightAfter, now);
+            int pref = here.y() < targetY ? 1 : -1;
+            var escape = adjust(player, pref, RESERVE);
+            if (escape == null) {
+                escape = adjust(player, -pref, RESERVE);
+            }
+            if (escape != null) {
+                return escape;
+            }
+            recent.clear();
+            blockedSteps.clear();
+            return survey(player);
         }
-        if (!walking && Math.abs(here.y() - SEARCH_Y) > 6) {
-            var action = adjust(player, SEARCH_Y - here.y(), RESERVE);
+        if (!walking && Math.abs(here.y() - targetY) > 6) {
+            var action = adjust(player, targetY - here.y(), RESERVE);
             if (action != null) {
                 return action;
             }
         }
         heading = direction;
         next = choice;
-        recent.put(here, now + 500);
+        recent.put(here, now + 3000);
         if (walking) {
             walkUntil = now + 26;
             return walk(player);
@@ -348,6 +423,7 @@ final class Fortress {
         Pos here = Pos.feet(player);
         double distance = next.distance(player);
         if (player.onGround() && here.equals(next) && distance < 0.34) {
+            safe = here;
             walkUntil = 0;
             return null;
         }
@@ -363,6 +439,10 @@ final class Fortress {
         var move = Controls.look(next.aim(player).yaw(), 39)
                 .move(true, rise && player.onGround());
         if (safe != null && next.y() != safe.y()) {
+            if (next.y() < safe.y() && !here.equals(safe)
+                    && !(here.x() == next.x() && here.z() == next.z())) {
+                return failed(player);
+            }
             return move;
         }
         if (!supported(player, offset(next, heading, 1))) {
@@ -377,11 +457,14 @@ final class Fortress {
     }
 
     private Controls failed(Observation player) {
+        blockedSteps.put(next, player.tick() + 1800);
         recent.put(next, player.tick() + 650);
         passage = null;
         walkUntil = 0;
         recoverUntil = player.tick() + 24;
-        survey = player.tick();
+        if (player.tick() >= survey - 50) {
+            survey = player.tick();
+        }
         return player.still().sneaking();
     }
 
@@ -417,6 +500,7 @@ final class Fortress {
         if (!passage.crossed(player)) {
             return failed(player);
         }
+        safe = Pos.feet(player);
         passage = null;
         return player.still().sneaking();
     }
@@ -424,30 +508,44 @@ final class Fortress {
     private boolean canBridge(Observation player, Pos from, Pos floor) {
         int dx = floor.x() - from.x();
         int dz = floor.z() - from.z();
-        int budget = Math.min(5, player.count(Mining::filler) - RESERVE);
-        if (budget <= 0 || Math.abs(dx) + Math.abs(dz) != 1 || from.y() != floor.y()) {
+        int filler = player.count(Mining::filler) - RESERVE;
+        if (filler <= 0 || Math.abs(dx) + Math.abs(dz) != 1 || from.y() != floor.y()) {
             return false;
         }
-        for (int i = 0; i <= budget; i++) {
-            Pos base = floor.offset(dx * i, 0, dz * i);
-            Pos feet = base.offset(0, 1, 0);
-            if (unsafe(feet) || nearHazard(base)) {
+        Pos feet = floor.offset(0, 1, 0);
+        if (unsafe(feet) || nearHazard(floor)) {
+            return false;
+        }
+        for (Pos danger : hazards.keySet()) {
+            if (danger.x() == floor.x() && danger.z() == floor.z()
+                    && danger.y() >= floor.y() - 2 && danger.y() <= floor.y() + 2) {
                 return false;
             }
-            if (i > 0 && (supported(player, feet) || blocked(feet, player.tick()) && !unsafe(feet))) {
-                return true;
+        }
+        if (goal != null && (goal.kind() == Kind.BRICKS || goal.kind() == Kind.SPAWNER)
+                || stuckSwaps >= 1 || filler >= 20 && from.y() >= 38) {
+            return true;
+        }
+        int budget = Math.min(8, filler);
+        for (int i = 1; i <= budget; i++) {
+            Pos base = floor.offset(dx * i, 0, dz * i);
+            Pos step = base.offset(0, 1, 0);
+            if (unsafe(step) || nearHazard(base)) {
+                return false;
             }
-            for (Pos danger : hazards.keySet()) {
-                if (danger.x() == base.x() && danger.z() == base.z() && danger.y() < base.y()) {
-                    return false;
-                }
+            if (supported(player, step) || blocked(step, player.tick())) {
+                return true;
             }
         }
         return false;
     }
 
     private Controls adjust(Observation player, int delta, int reserve) {
-        if (player.tick() < heightAfter || unsafe(Pos.feet(player))
+        Pos feet = Pos.feet(player);
+        boolean blockedHere = delta > 0
+                ? nearHazard(feet.offset(0, 1, 0)) || nearHazard(feet.offset(0, 2, 0))
+                : unsafe(feet);
+        if (player.tick() < heightAfter || blockedHere
                 || pickUses <= PICK_RESERVE
                 || player.count(Mining::filler) <= Math.max(reserve, RESERVE)) {
             return null;
@@ -535,7 +633,7 @@ final class Fortress {
     private Controls survey(Observation player) {
         int i = scan++ % 24;
         if (scan % 12 == 0) {
-            survey = player.tick() + 100;
+            survey = player.tick() + 150;
         }
         float yaw = -90 + i % 12 * 30 + (i >= 12 ? 15 : 0);
         float pitch = i < 12 ? (i % 3 == 0 ? 32 : 0) : (i & 1) == 0 ? -9 : 15;
@@ -567,7 +665,7 @@ final class Fortress {
             case DROP -> 50;
             case BLAZE -> 125;
             case SPAWNER -> camp ? 1200 : 320;
-            case BRICKS -> 320;
+            case BRICKS -> range > 10 ? 520 : 320;
         };
         if (now - progress > limit) {
             int delay = switch (goal.kind()) {
@@ -576,6 +674,15 @@ final class Fortress {
                 default -> 180;
             };
             ignored.put(goal.region(), now + delay);
+            if (goal.kind() == Kind.BRICKS && range > 10) {
+                bricksCooldown = now + 900;
+                int dx = goal.at().x() - here.x();
+                int dz = goal.at().z() - here.z();
+                primaryDir = Math.abs(dx) >= Math.abs(dz)
+                        ? (dz >= 0 ? 1 : 2) : (dx >= 0 ? 0 : 3);
+                maxAxis = here.x() * STEPS[primaryDir][0] + here.z() * STEPS[primaryDir][1];
+                axisProgressTick = now;
+            }
             goal = null;
             navigator.reset();
             survey = now;
@@ -594,6 +701,9 @@ final class Fortress {
         }
         if (now >= survey && goal.kind() == Kind.BRICKS && navigator.gap() == null) {
             return survey(player);
+        }
+        if (goal.kind() == Kind.BRICKS && range > 5) {
+            return search(player, here, goal.at(), Math.clamp(goal.level(), 36, 90));
         }
         return approach(player);
     }
@@ -633,6 +743,9 @@ final class Fortress {
         for (Goal mark : leads.values()) {
             Region region = mark.region();
             if (mark.until() <= now || ignored.getOrDefault(region, 0) > now) {
+                continue;
+            }
+            if (mark.kind() == Kind.BRICKS && now < bricksCooldown) {
                 continue;
             }
             double range = mark.at().distance(player);

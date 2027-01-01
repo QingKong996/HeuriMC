@@ -34,11 +34,6 @@ final class PortalBuilder {
                     return false;
                 }
             }
-            for (int x = 0; x <= 1; x++) {
-                if (!ground.contains(at(x, 0, 1)) || !ground.contains(at(x, 0, 3))) {
-                    return false;
-                }
-            }
             return true;
         }
 
@@ -53,6 +48,7 @@ final class PortalBuilder {
     }
 
     private final Navigator navigator = new Navigator();
+    private final Explore explore = new Explore(false);
     private final Pillar scaffold = new Pillar();
     private final Map<Pos, Integer> ground = new HashMap<>();
     private final Map<Pos, Integer> avoid = new HashMap<>();
@@ -69,6 +65,9 @@ final class PortalBuilder {
     private int climbFrom = Integer.MIN_VALUE;
     private int placing;
     private int lastCount;
+    private boolean placedObsidian;
+    private int lightAttempts;
+    private int canopyTicks;
 
     boolean building() {
         return site != null;
@@ -85,7 +84,7 @@ final class PortalBuilder {
             return player.still();
         }
         Pos stand = site.stand();
-        if (player.tick() > deadline && index == 0 && placing == 0) {
+        if (player.tick() > deadline && index == 0 && placing == 0 && !placedObsidian) {
             return abandon(player);
         }
         if (stand.distance(player) > 0.21 || player.inWater()) {
@@ -121,7 +120,29 @@ final class PortalBuilder {
     private Controls search(Observation player) {
         int now = player.tick();
         if (player.inWater() || now < wanderUntil || !player.onGround()) {
-            return navigator.wander(player);
+            return explore.step(player);
+        }
+        Pos below = Pos.feet(player).offset(0, -1, 0);
+        boolean onLeaves = false;
+        for (var face : player.view().blocks()) {
+            if (below.matches(face) && face.block().endsWith("_leaves")) {
+                onLeaves = true;
+                break;
+            }
+        }
+        if (onLeaves) {
+            if (++canopyTicks > 18) {
+                var down = Controls.look(player.yaw(), 90);
+                if (!Mining.aligned(player, down)) {
+                    return down;
+                }
+                var hit = player.view().crosshair();
+                if (hit != null && hit.block().endsWith("_leaves")) {
+                    return down.mine();
+                }
+            }
+        } else {
+            canopyTicks = 0;
         }
         ground.values().removeIf(tick -> tick < now - 70);
         avoid.values().removeIf(until -> until <= now);
@@ -131,7 +152,7 @@ final class PortalBuilder {
                     || block.equals("minecraft:moss_carpet") || block.equals("minecraft:pink_petals")
                     || block.equals("minecraft:wildflowers");
             Pos above = carpet ? Pos.of(face) : Pos.of(face).offset(0, 1, 0);
-            boolean groundBlock = carpet || FLOOR.contains(block) || block.endsWith("_leaves")
+            boolean groundBlock = carpet || FLOOR.contains(block)
                     || block.endsWith("_planks") || block.endsWith("terracotta");
             if (face.face().equals("up") && groundBlock) {
                 ground.put(above, now);
@@ -164,9 +185,9 @@ final class PortalBuilder {
         }
         if (++sweep >= 8) {
             sweep = 0;
-            wanderUntil = now + 55;
+            wanderUntil = now + 75;
             navigator.reset();
-            return navigator.wander(player);
+            return explore.step(player);
         }
         return Controls.look(player.yaw() + 55, 56);
     }
@@ -176,6 +197,8 @@ final class PortalBuilder {
         space.clear();
         index = 0;
         probe = -1;
+        placedObsidian = false;
+        lightAttempts = 0;
         for (int y = 0; y <= 5; y++) {
             space.add(site.at(0, y, 0));
         }
@@ -212,7 +235,7 @@ final class PortalBuilder {
                     && Math.abs(pos.y() - player.y()) < 3) {
                 return abandon(player);
             }
-            if (space.contains(pos) && !Mining.vegetation(block)) {
+            if (space.contains(pos) && !Mining.vegetation(block) && !block.endsWith("_leaves")) {
                 return abandon(player);
             }
         }
@@ -237,7 +260,8 @@ final class PortalBuilder {
         }
         var hit = player.view().crosshair();
         if (hit != null && space.contains(Pos.of(hit))) {
-            return Mining.vegetation(hit.block()) ? Mining.breakBlock(player) : abandon(player);
+            return Mining.vegetation(hit.block()) || hit.block().endsWith("_leaves")
+                    ? Mining.breakBlock(player) : abandon(player);
         }
         probe++;
         return probe < space.size() ? space.get(probe).aim(player) : player.still();
@@ -246,6 +270,9 @@ final class PortalBuilder {
     private Controls place(Observation player, Part part) {
         for (var face : player.view().blocks()) {
             if (part.target().matches(face) && (part.obsidian() ? OBSIDIAN.equals(face.block()) : Mining.filler(face.block()))) {
+                if (part.obsidian()) {
+                    placedObsidian = true;
+                }
                 index++;
                 placing = 0;
                 deadline = player.tick() + 160;
@@ -257,6 +284,7 @@ final class PortalBuilder {
                 return part.target().aim(player);
             }
             if (part.obsidian() && player.count(OBSIDIAN) < lastCount) {
+                placedObsidian = true;
                 index++;
                 placing = 0;
                 return player.still();
@@ -282,7 +310,8 @@ final class PortalBuilder {
             lastCount = player.count(OBSIDIAN);
             return player.still().interact();
         }
-        if (hit != null && space.contains(Pos.of(hit)) && Mining.vegetation(hit.block())) {
+        if (hit != null && (Mining.vegetation(hit.block()) && space.contains(Pos.of(hit))
+                || hit.block().endsWith("_leaves") && Pos.of(hit).distance(player) < 3.5)) {
             return player.still().mine();
         }
         if (player.tick() > deadline) {
@@ -312,6 +341,23 @@ final class PortalBuilder {
                 return enter(player);
             }
         }
+        if (lightAttempts >= 3) {
+            for (int y = 1; y <= 3; y++) {
+                for (int x = 0; x <= 1; x++) {
+                    Pos cell = site.at(x, y, 2);
+                    for (var face : player.view().blocks()) {
+                        if (cell.matches(face) && !OBSIDIAN.equals(face.block()) && !PORTAL.equals(face.block())) {
+                            var aim = cell.aim(player);
+                            if (!Mining.aligned(player, aim)) {
+                                return aim;
+                            }
+                            return cell.matches(hit) ? Mining.breakBlock(player) : aim;
+                        }
+                    }
+                }
+            }
+            lightAttempts = 0;
+        }
         var lighter = player.find(FLINT::equals);
         if (lighter == null) {
             return opening.aim(player);
@@ -323,7 +369,12 @@ final class PortalBuilder {
         var base = opening.offset(0, -1, 0);
         if (base.matches(hit) && hit.face().equals("up") && OBSIDIAN.equals(hit.block())) {
             waitUntil = player.tick() + 8;
+            lightAttempts++;
             return player.still().interact();
+        }
+        if (hit != null && opening.matches(hit) && hit.block().equals("minecraft:fire")) {
+            lightAttempts++;
+            return player.still().mine();
         }
         return site.aim(player, new Part(opening, base, false));
     }

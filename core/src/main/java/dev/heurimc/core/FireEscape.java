@@ -10,6 +10,11 @@ final class FireEscape {
     private int stuckTicks;
     private int until;
     private int used = -10;
+    private int burnTicks;
+    private Pos burnPos;
+    private Pos fireGoal;
+    private int fireGoalUntil;
+    private int burnMoveCooldown;
 
     Controls step(Observation player) {
         if (!player.dimension().equals(dimension)) {
@@ -20,6 +25,10 @@ final class FireEscape {
         if (!player.inLava() && !player.burning()) {
             bank = null;
             stuckTicks = 0;
+            burnTicks = 0;
+            burnPos = null;
+            fireGoal = null;
+            fireGoalUntil = 0;
             if (player.onGround() && !player.inWater() && (safe == null || safe.distance(player) > 2.1)) {
                 previous = safe;
                 safe = Pos.feet(player);
@@ -53,29 +62,79 @@ final class FireEscape {
         }
         if (!player.inLava()) {
             if (player.onGround() && !player.dimension().equals("minecraft:overworld")) {
+                int now = player.tick();
                 Pos feet = Pos.feet(player);
+                if (fireGoal != null) {
+                    if (now >= fireGoalUntil || fireGoal.distance(player) < 0.55 || player.horizontalCollision()) {
+                        fireGoal = null;
+                        burnPos = feet;
+                        burnTicks = 0;
+                        burnMoveCooldown = now + 45;
+                    } else {
+                        boolean stepUp = fireGoal.y() + 1 > feet.y();
+                        return stepUp ? fireGoal.aim(player).move(true, true)
+                                : fireGoal.aim(player).move(true, false).sneaking();
+                    }
+                }
+                if (burnPos == null || burnPos.distance(player) > 0.85) {
+                    burnPos = feet;
+                    burnTicks = 0;
+                } else {
+                    burnTicks++;
+                }
                 boolean inFire = false;
-                Pos escape = null;
-                double best = 4.5;
+                java.util.HashSet<Pos> fires = new java.util.HashSet<>();
+                java.util.HashSet<Pos> lavas = new java.util.HashSet<>();
                 for (var face : player.view().blocks()) {
                     String b = face.block();
-                    if ((b.equals("minecraft:fire") || b.equals("minecraft:soul_fire"))
-                            && Math.abs(face.y() - feet.y()) <= 1
-                            && Math.hypot(face.x() + 0.5 - player.x(), face.z() + 0.5 - player.z()) < 1.35) {
-                        inFire = true;
-                    } else if (face.face().equals("up") && Navigator.dryGround(b)
-                            && !b.equals("minecraft:magma_block")
-                            && Math.abs(face.y() + 1 - feet.y()) <= 1) {
+                    if (b.equals("minecraft:fire") || b.equals("minecraft:soul_fire")) {
+                        Pos fp = Pos.of(face);
+                        fires.add(fp);
+                        if (Math.abs(face.y() - feet.y()) <= 1
+                                && Math.hypot(face.x() + 0.5 - player.x(), face.z() + 0.5 - player.z()) < 1.25) {
+                            inFire = true;
+                        }
+                    } else if (Mining.liquid(b)) {
+                        lavas.add(Pos.of(face));
+                    }
+                }
+                if (inFire || burnTicks >= 20 && now >= burnMoveCooldown) {
+                    Pos escape = null;
+                    double best = 1.65;
+                    for (var face : player.view().blocks()) {
+                        String b = face.block();
+                        if (!face.face().equals("up") || !Navigator.dryGround(b)
+                                || b.equals("minecraft:magma_block")
+                                || (inFire ? Math.abs(face.y() + 1 - feet.y()) > 1 : face.y() + 1 != feet.y())) {
+                            continue;
+                        }
+                        if (Math.abs(face.x() - feet.x()) > 1 || Math.abs(face.z() - feet.z()) > 1) {
+                            continue;
+                        }
                         Pos pos = Pos.of(face);
+                        Pos above = pos.offset(0, 1, 0);
+                        if (fires.contains(above) || fires.contains(pos)
+                                || lavas.contains(above) || lavas.contains(pos)) {
+                            continue;
+                        }
                         double d = pos.distance(player);
-                        if (d > 1.2 && d < best) {
+                        if (d > 0.85 && d < best) {
                             best = d;
                             escape = pos;
                         }
                     }
-                }
-                if (inFire && escape != null) {
-                    return escape.aim(player).move(true, escape.y() + 1 > feet.y());
+                    if (escape != null) {
+                        fireGoal = escape;
+                        fireGoalUntil = now + 18;
+                        boolean stepUp = escape.y() + 1 > feet.y();
+                        return stepUp ? escape.aim(player).move(true, true)
+                                : escape.aim(player).move(true, false).sneaking();
+                    }
+                    if (safe != null && safe.y() == feet.y() && safe.distance(player) > 0.9 && safe.distance(player) < 2.0) {
+                        fireGoal = safe.offset(0, -1, 0);
+                        fireGoalUntil = now + 18;
+                        return safe.aim(player).move(true, false).sneaking();
+                    }
                 }
             }
             return null;

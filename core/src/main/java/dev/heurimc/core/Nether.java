@@ -29,6 +29,10 @@ final class Nether {
     private float exitYaw;
     private int turnAfter;
     private int clearAfter;
+    private int gateStuck;
+    private int gateFlankUntil;
+    private int gateSide = 1;
+    private int trailStuck;
 
     Nether(Combat combat, Workshop shop) {
         this.shop = shop;
@@ -125,12 +129,13 @@ final class Nether {
         } else if (player.tick() >= clearAfter) {
             return null;
         }
-        if (player.tick() >= turnAfter || player.horizontalCollision()) {
+        if (player.tick() >= turnAfter || player.horizontalCollision()
+                || Explore.unsafe(player, exitYaw)) {
             exitYaw = (exitYaw + 90) % 360;
             turnAfter = player.tick() + 33;
         }
         departed = 0;
-        return Controls.look(exitYaw, 43).move(true, false).sneaking();
+        return Controls.look(exitYaw, 43).move(!Explore.unsafe(player, exitYaw), false).sneaking();
     }
 
     private Controls home(Observation player) {
@@ -143,7 +148,25 @@ final class Nether {
             if (distance < 0.3) {
                 return player.still();
             }
-            return gate.aim(player).move(true, player.onGround() && (player.horizontalCollision() || gate.y() > player.y()));
+            var aim = gate.aim(player);
+            if (player.tick() < gateFlankUntil) {
+                float sideYaw = aim.yaw() + gateSide * 90;
+                return Controls.look(sideYaw, 28).move(true, player.onGround() && player.horizontalCollision()).sneaking();
+            }
+            var hit = player.view().crosshair();
+            boolean blockedByFrame = player.horizontalCollision()
+                    || hit != null && "minecraft:obsidian".equals(hit.block()) && Pos.of(hit).distance(player) < 1.8;
+            if (blockedByFrame) {
+                if (++gateStuck >= 14) {
+                    gateFlankUntil = player.tick() + 24;
+                    gateSide = -gateSide;
+                    gateStuck = 0;
+                    return Controls.look(aim.yaw() + gateSide * 90, 28).move(true, false).sneaking();
+                }
+            } else {
+                gateStuck = 0;
+            }
+            return aim.move(true, player.onGround() && (player.horizontalCollision() || gate.y() > player.y() + 0.4));
         }
         if (climbing && !player.onGround()) {
             return pillar.climb(player);
@@ -153,12 +176,17 @@ final class Nether {
             navigator.reset();
             shaft.reset();
             stepUntil = 0;
+            if (!trail.isEmpty() && ++trailStuck >= 2) {
+                trail.removeLast();
+                trailStuck = 0;
+            }
         }
         Pos here = Pos.feet(player);
         while (!trail.isEmpty() && player.onGround()
                 && here.equals(trail.getLast()) && trail.getLast().distance(player) < 0.55) {
             trail.removeLast();
             stepUntil = 0;
+            trailStuck = 0;
         }
         if (stepUntil == 0) {
             stepUntil = player.tick() + 260;
