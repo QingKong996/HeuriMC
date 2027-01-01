@@ -19,6 +19,9 @@ final class Pillar {
     private int bypassUntil;
     private Pos centerFrom;
     private int centering;
+    private Pos bank;
+    private int scanBank;
+    private int bankAfter;
 
     Controls surface(Observation player) {
         if (player.y() < 62) {
@@ -56,6 +59,8 @@ final class Pillar {
             base = null;
             detour = null;
             checked = null;
+            bank = null;
+            scanBank = 0;
             sidesteps = 0;
             return Controls.look(player.yaw(), -82).move(false, true);
         }
@@ -83,14 +88,27 @@ final class Pillar {
             detour = null;
         }
         Stack stack = player.find(Mining::filler);
-        int boards = stack == null && player.dimension().equals("minecraft:overworld")
-                ? player.count(Crafting::planks) - (player.count("minecraft:crafting_table") > 0 ? 4 : 8) : 0;
+        int planks = stack == null && player.dimension().equals("minecraft:overworld")
+                ? player.count(Crafting::planks) : 0;
+        int boards = planks - (player.count("minecraft:crafting_table") > 0 ? 4 : 8);
         Stack spare = boards > 0 ? player.find(Crafting::planks) : null;
         if (spare != null && player.y() + boards >= 62) {
             stack = spare;
         }
         if (detour == null && player.onGround() && (stack == null || player.tick() - started > 130)) {
-            heading = (heading + 90) % 360;
+            int available = player.count("minecraft:crafting_table") > 0 && Mining.pickUses(player) > 12
+                    ? planks : boards;
+            if (bank != null && (stack != null || feet.y() != bank.y() || feet.equals(bank)
+                    || feet.x() != bank.x() && feet.z() != bank.z() || bank.distance(player) > available + 1.5)) {
+                bank = null;
+            }
+            if (stack == null && bank == null && available > 0 && player.tick() >= bankAfter) {
+                var look = findBank(player, feet, available);
+                if (look != null) {
+                    return look;
+                }
+            }
+            heading = bank == null ? (heading + 90) % 360 : Math.round(bank.aim(player).yaw() / 90) * 90;
             double angle = Math.toRadians(heading);
             detour = new Passage();
             detour.start(player, player.x() - Math.sin(angle) * 3, player.z() + Math.cos(angle) * 3);
@@ -98,11 +116,16 @@ final class Pillar {
             checked = null;
         }
         if (detour != null) {
+            if (bank != null && planks > 0 && bank.distance(player) > 1.4) {
+                spare = player.find(Crafting::planks);
+            }
             var action = detour.advance(player, spare);
             if (action != null) {
                 return action;
             }
-            if (spare != null && detour.crossed(player)) {
+            if (!detour.crossed(player)) {
+                bank = null;
+            } else if (spare != null) {
                 heading -= 90;
             }
             detour = null;
@@ -116,6 +139,32 @@ final class Pillar {
             return player.still();
         }
         return rise(player, stack);
+    }
+
+    private Controls findBank(Observation player, Pos feet, int boards) {
+        if (scanBank > 0) {
+            int best = Math.min(12, boards + 1);
+            for (var face : player.view().blocks()) {
+                if (!face.face().equals("up") || face.y() < feet.y() - 3 || face.y() > feet.y()
+                        || !Navigator.dryGround(face.block()) || Mining.falling(face.block())
+                        || Crafting.planks(face.block()) || face.block().endsWith("_leaves")) {
+                    continue;
+                }
+                int dx = face.x() - feet.x();
+                int dz = face.z() - feet.z();
+                int distance = Math.abs(dx) + Math.abs(dz);
+                if ((dx == 0 || dz == 0) && distance > 0 && distance <= best) {
+                    best = distance;
+                    bank = new Pos(face.x(), feet.y(), face.z());
+                }
+            }
+        }
+        if (bank == null && scanBank < 4) {
+            return Controls.look(90 * scanBank++, 24).sneaking();
+        }
+        scanBank = 0;
+        bankAfter = player.tick() + 85;
+        return null;
     }
 
     private Controls footing(Observation player, Pos feet) {

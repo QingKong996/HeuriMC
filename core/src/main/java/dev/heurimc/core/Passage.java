@@ -21,7 +21,9 @@ final class Passage {
     }
 
     boolean crossed(Observation player) {
-        return step == Step.CROSS && next.distance(player) < 0.33 && player.onGround();
+        // The player's center can cross the boundary while the old ledge still supports their feet.
+        return step == Step.CROSS && next.distance(player) < 0.33 && player.onGround()
+                && (drop == 0 || Math.abs(player.y() - (next.y() - drop)) < 0.55);
     }
 
     void start(Observation player, double x, double z) {
@@ -123,7 +125,7 @@ final class Passage {
         if (crossed(player)) {
             return null;
         }
-        var action = Controls.look(next.aim(player).yaw(), 44).move(true, false);
+        var action = Controls.look(next.aim(player).yaw(), 44).move(drop == 0 || next.distance(player) > 0.16, false);
         return drop > 0 ? action : action.sneaking();
     }
 
