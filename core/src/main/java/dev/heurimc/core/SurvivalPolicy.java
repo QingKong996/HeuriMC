@@ -192,6 +192,14 @@ public final class SurvivalPolicy implements Policy {
             if (bucket.justFilled(player) && player.onGround() && !player.inWater()) {
                 water.leaveBank(player, player.yaw() + 180);
             }
+            if ((player.inWater() || food.eating(player) && !player.onGround()) && player.air() >= 285
+                    && (player.health() <= 10 && player.food() < 18 || food.eating(player))
+                    && !combat.imminentHit(player)) {
+                var meal = food.eat(player);
+                if (meal != null) {
+                    return meal;
+                }
+            }
         }
         var escape = water.step(player, overworld && (seekingStronghold
                 ? stronghold.crossing(player) : outfit.swimmingToTree(player)));

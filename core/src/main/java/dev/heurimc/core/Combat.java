@@ -482,7 +482,7 @@ final class Combat {
                 case "minecraft:magma_cube" -> 5.4;
                 case "minecraft:enderman" -> 5.8;
                 case "minecraft:pillager" -> guardArchers ? 12 : 4.5;
-                case "minecraft:skeleton", "minecraft:stray", "minecraft:bogged" -> 9;
+                case "minecraft:skeleton", "minecraft:stray", "minecraft:bogged", "minecraft:parched" -> 9;
                 default -> 4.5;
             };
             if (!witch && entity.distance(player) > radius

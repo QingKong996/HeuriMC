@@ -105,11 +105,13 @@ final class Food {
         }
         Stack food = player.find(item -> READY.contains(item) && !item.equals("minecraft:golden_apple"));
         if (eating == 0 && player.food() > 14 && player.health() >= 18) {
-            // Keep regeneration available before a cave fight when rations are plentiful.
-            if (!player.dimension().equals("minecraft:overworld") || player.y() >= 55
-                    || !player.onGround() || player.inWater() || player.burning() || player.inLava()
-                    || food == null || value(food.item()) < 5 || ready(player) < 32 || Combat.immediateThreat(player)
-                    || player.view().crosshair() != null && player.view().crosshair().block().equals("minecraft:obsidian")) {
+            boolean cave = player.dimension().equals("minecraft:overworld") && player.y() < 55;
+            boolean nether = player.dimension().equals("minecraft:the_nether");
+            // Keep regeneration available before a cave or Nether fight when rations are plentiful.
+            if (!cave && !nether || !player.onGround() || player.inWater() || player.burning() || player.inLava()
+                    || food == null || value(food.item()) < 5 || ready(player) < (nether ? 18 : 32)
+                    || Combat.immediateThreat(player)
+                    || cave && player.view().crosshair() != null && player.view().crosshair().block().equals("minecraft:obsidian")) {
                 return null;
             }
         }

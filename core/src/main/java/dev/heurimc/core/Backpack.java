@@ -145,19 +145,23 @@ final class Backpack {
     }
 
     private Controls dropExpendable(Observation player, int occupied, boolean urgent) {
-        int cooldown = urgent ? 8 : occupied >= 36 ? 4 : occupied >= 35 ? 24 : 80;
+        int cooldown = occupied >= 36 ? 4 : urgent ? 8 : occupied >= 35 ? 24 : 80;
         if (player.tick() - lastDrop < cooldown || !player.onGround() || player.inWater()) {
             return null;
         }
 
         recentDrops.values().removeIf(until -> until <= player.tick());
         boolean sameSpot = atDropSpot(player) && player.tick() - lastDrop < 180;
-        if (sameSpot && (!urgent && player.tick() - lastDrop < 100
+        boolean burst = occupied >= 36 && sameSpotDrops < 6;
+        if (sameSpot && !burst && (!urgent && player.tick() - lastDrop < 100
                 || urgent && sameSpotDrops >= 2 && player.tick() - lastDrop < 160)) {
             return null;
         }
 
         Stack best = expendable(player, occupied, null, urgent, false);
+        if (best == null && burst) {
+            best = expendable(player, occupied, null, urgent, true);
+        }
         if (best == null) {
             return null;
         }
