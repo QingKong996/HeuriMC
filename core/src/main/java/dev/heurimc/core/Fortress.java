@@ -400,9 +400,12 @@ final class Fortress {
         if (passage != null) {
             return cross(player);
         }
-        if (navigator.gap() == null && here.distance(player) < 0.48
-                && (safe == null || surfaces.getOrDefault(here, 0) > now)) {
-            safe = here;
+        if (navigator.gap() == null) {
+            // A landing near a tile boundary can leave the last centered support on a higher level.
+            boolean landed = safe != null && safe.y() != here.y() && firm(player, here) && supported(player, here);
+            if (landed || here.distance(player) < 0.48 && (safe == null || surfaces.getOrDefault(here, 0) > now)) {
+                safe = here;
+            }
         }
 
         var choice = hunt ? choose(player, here) : null;

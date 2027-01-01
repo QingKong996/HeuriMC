@@ -165,8 +165,20 @@ final class Nether {
     }
 
     private Controls protect(Observation player, Controls action) {
-        if (player.tick() == grazed && footing.distance(player) < 1.7) {
-            return footing.aim(player).pitch(62).move(true, false).sneaking();
+        if (grazed >= 0 && player.tick() - grazed < 24 && player.onGround() && !player.inLava()
+                && footing != null && footing.y() == Pos.feet(player).y()) {
+            double distance = footing.distance(player);
+            var center = footing.aim(player);
+            // A shielded landing can leave only the edge of the player's feet on the rescue block.
+            if (distance <= 0.24) {
+                grazed = -1;
+            } else if (distance < 0.88 && fortress.firm(player, footing) && guarding(player, action)
+                    && !action.forward() && !action.backward() && !action.jump()
+                    && Math.abs(Math.IEEEremainder(action.yaw() - center.yaw(), 360)) < 25) {
+                action = action.move(true, false).sneaking();
+            } else if (player.tick() == grazed && distance < 1.7) {
+                return center.pitch(62).move(true, false).sneaking();
+            }
         }
         if (footing != null && !player.inLava() && !player.onGround() && player.tick() < dislodged
                 && player.y() >= footing.y() - 16 && player.tick() - lastGround <= 23) {
@@ -241,9 +253,14 @@ final class Nether {
         return action.sneaking();
     }
 
+    private static boolean guarding(Observation player, Controls action) {
+        return action.use() && player.equipped("minecraft:shield")
+                && player.inventory().stream().anyMatch(held -> held.slot() == player.selectedSlot()
+                && (held.item().endsWith("_sword") || held.item().endsWith("_pickaxe")));
+    }
+
     private Controls catchEdge(Observation player, Controls action) {
-        if (player.tick() < catchAfter || player.menu().cursor() != null
-                || !player.menu().kind().equals("inventory")) {
+        if (player.menu().cursor() != null || !player.menu().kind().equals("inventory")) {
             return null;
         }
         var stack = player.find(Mining::filler);
@@ -291,16 +308,17 @@ final class Nether {
         }
         var anchor = Pos.aim(player, footing.x() + 0.5, player.y() - 1, footing.z() + 0.5);
         if (support == null) {
+            if (player.tick() < catchAfter) {
+                return null;
+            }
             // A raised shield slows steering. First arrest an outward shove past the last foothold.
             double outward = (player.x() - footing.x() - 0.5) * driftX
                     + (player.z() - footing.z() - 0.5) * driftZ;
             if (outward > 0.07 && player.y() >= footing.y() - 0.1 && player.tick() - lastGround <= 10) {
                 return anchor.pitch(56).run();
             }
-            if (action.use() && player.equipped("minecraft:shield")
-                    && Math.abs(Math.IEEEremainder(action.yaw() - anchor.yaw(), 360)) < 55
-                    && player.inventory().stream().anyMatch(held -> held.slot() == player.selectedSlot()
-                    && (held.item().endsWith("_sword") || held.item().endsWith("_pickaxe")))) {
+            if (guarding(player, action)
+                    && Math.abs(Math.IEEEremainder(action.yaw() - anchor.yaw(), 360)) < 55) {
                 return action.move(true, false);
             }
             var steer = anchor.pitch(56).run();
@@ -315,6 +333,10 @@ final class Nether {
         double z = support.z() == landing.z() ? Math.clamp(player.z(), support.z() + 0.1, support.z() + 0.9)
                 : (support.z() + landing.z() + 1) * 0.5;
         var aim = Pos.aim(player, x, support.y() + 0.64, z);
+        // Keep steering into the visible wall between clicks, even after drifting past the old footing.
+        if (player.tick() < catchAfter) {
+            return aim.run();
+        }
         if (stack.slot() != player.selectedSlot()) {
             return stack.slot() < 9 ? aim.run().select(stack.slot()) : Crafting.equip(player, stack.slot());
         }

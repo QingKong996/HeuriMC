@@ -30,6 +30,8 @@ final class LavaEscape {
     private int placeCooldownUntil;
     private int lastLavaTick = -100;
     private int lavaSurfaceY = Integer.MIN_VALUE;
+    private Pos plungeSurface;
+    private int plungeSeen;
     private double lastY = Double.NaN;
     private int lastStepTick = -100;
     private double riseRate;
@@ -61,6 +63,7 @@ final class LavaEscape {
         placeCooldownUntil = 0;
         lastLavaTick = -100;
         lavaSurfaceY = Integer.MIN_VALUE;
+        plungeSurface = null;
         lastY = Double.NaN;
         lastStepTick = -100;
         riseRate = 0;
@@ -73,7 +76,22 @@ final class LavaEscape {
     Controls shaftEscape(Observation player) {
         var seal = shaft.guardShaft(player);
         if (player.inLava()) {
+            // A fast fall can put even the first in-lava eye position below the surface just seen.
+            if (plungeSurface != null && player.tick() - plungeSeen <= 3 && plungeSurface.distance(player) < 1.3
+                    && player.eyeY() < plungeSurface.y() + 1) {
+                lavaSurfaceY = Math.max(lavaSurfaceY, plungeSurface.y());
+            }
+            plungeSurface = null;
             lastLavaTick = player.tick();
+        } else if (player.onGround()) {
+            plungeSurface = null;
+        } else {
+            var hit = player.view().crosshair();
+            if (hit != null && hit.block().equals("minecraft:lava") && hit.face().equals("up")
+                    && player.y() >= hit.y() + 1 && player.y() < hit.y() + 4 && Pos.of(hit).distance(player) < 1.3) {
+                plungeSurface = Pos.of(hit);
+                plungeSeen = player.tick();
+            }
         }
         if (seal != null) {
             return seal;
@@ -204,7 +222,11 @@ final class LavaEscape {
         // In lava or airborne jump-apex right after lava
         boolean inLava = player.inLava();
         if (pendingPlace != null) {
-            if (isConfirmedSolid(player, pendingPlace)) {
+            if (inLava && player.dimension().equals("minecraft:the_nether") && !clearHeadroom(pendingPlace, now)) {
+                // A higher layer of lava can become visible while aiming at a wall.
+                pendingWall = pendingPlace = null;
+                placeTries = 0;
+            } else if (isConfirmedSolid(player, pendingPlace)) {
                 dryBanks.put(pendingPlace, now + 80);
                 bank = pendingPlace;
                 bankIsMagma = false;
