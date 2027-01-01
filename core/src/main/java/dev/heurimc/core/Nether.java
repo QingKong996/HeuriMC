@@ -48,6 +48,10 @@ final class Nether {
         pearls = new Pearls(combat, shop);
     }
 
+    static boolean enoughRods(Observation player) {
+        return player.count(EYE) + player.count(POWDER) + 2 * player.count(ROD) >= EYES;
+    }
+
     void observe(Observation player) {
         if (entry == null) {
             entry = Pos.feet(player);
@@ -214,7 +218,7 @@ final class Nether {
             departed = player.tick();
         }
         int eyes = player.count(EYE);
-        boolean enoughRods = eyes + player.count(POWDER) + 2 * player.count(ROD) >= EYES;
+        boolean enoughRods = enoughRods(player);
         if (eyes + player.count(PEARL) >= EYES && enoughRods) {
             if (eyes < EYES) {
                 return shop.craft(player, player.count(POWDER) > 0 ? Recipe.EYE : Recipe.BLAZE_POWDER);

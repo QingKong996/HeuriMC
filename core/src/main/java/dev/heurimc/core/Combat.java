@@ -23,6 +23,7 @@ final class Combat {
     private int lastHit = -100;
     private int fighting;
     private int ignoreUntil;
+    private int bypassUntil;
     private int escapeUntil;
     private float escapeYaw;
     private float away;
@@ -89,13 +90,14 @@ final class Combat {
             }
             alert = player.tick() + 80;
             ignoreUntil = 0;
+            bypassUntil = 0;
         }
         health = player.health();
         var block = player.view().crosshair();
         if (block != null && Mining.falling(block.block())
                 && block.y() == (int) Math.floor(player.eyeY())
-                && Math.abs(block.x() + 0.5 - player.x()) < 0.81
-                && Math.abs(block.z() + 0.5 - player.z()) < 0.81) {
+                && block.x() == (int) Math.floor(player.x())
+                && block.z() == (int) Math.floor(player.z())) {
             scan = 0;
             return Mining.breakBlock(player);
         }
@@ -118,11 +120,18 @@ final class Combat {
             return null;
         }
         boolean nether = player.dimension().equals("minecraft:the_nether");
+        boolean leavingBlazes = nether && Nether.enoughRods(player);
+        if (leavingBlazes && lastRanged != null && lastRanged.type().equals("minecraft:blaze")) {
+            lastRanged = null;
+        }
         SeenEntity threat = null;
         SeenEntity creeper = null;
         SeenEntity bear = null;
         double nearest = 14;
         for (var entity : player.view().entities()) {
+            if (leavingBlazes && entity.type().equals("minecraft:blaze") && entity.distance(player) > 3.1) {
+                continue;
+            }
             if (entity.type().equals("minecraft:polar_bear") && entity.distance(player) < 10
                     && (bear == null || entity.distance(player) < bear.distance(player))) {
                 bear = entity;
@@ -137,6 +146,10 @@ final class Combat {
                 continue;
             }
             boolean ranged = ranged(entity.type());
+            if (nether && !ranged && player.tick() < bypassUntil && entity.distance(player) > 3
+                    && !entity.type().equals("minecraft:creeper")) {
+                continue;
+            }
             boolean witch = entity.type().equals("minecraft:witch");
             double radius = switch (entity.type()) {
                 case "minecraft:creeper" -> 6;
@@ -172,6 +185,7 @@ final class Combat {
         }
         var centered = player.view().targeted();
         if (threat != null && centered != null && centered.type().equals(threat.type())
+                && centered.distance(player) <= 3
                 && !threat.type().equals("minecraft:creeper")) {
             threat = centered;
             nearest = centered.distance(player);
@@ -241,6 +255,12 @@ final class Combat {
         }
         if (++fighting > 170 && nearest > 5.0) {
             ignoreUntil = player.tick() + 50;
+            fighting = 0;
+            return null;
+        }
+        if (nether && !ranged(threat.type()) && nearest > 3 && fighting > 40) {
+            // A hostile across a ledge can stay in view indefinitely without entering melee range.
+            bypassUntil = player.tick() + 180;
             fighting = 0;
             return null;
         }
