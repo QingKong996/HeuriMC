@@ -30,6 +30,7 @@ final class Crafting {
         BOW("bow", 1, " ST", "S T", " ST"),
         ARROWS("arrow", 4, "F", "S", "A"),
         WHEAT("wheat", 9, "H"),
+        SANDSTONE("sandstone", 1, "QQ", "QQ"),
         BREAD("bread", 1, "WWW"),
         FURNACE("furnace", 1, "CCC", "C C", "CCC"),
         BUCKET("bucket", 1, "I I", " I "),
@@ -113,6 +114,7 @@ final class Crafting {
             case 'T' -> item.equals("minecraft:string");
             case 'W' -> item.equals("minecraft:wheat");
             case 'H' -> item.equals("minecraft:hay_block");
+            case 'Q' -> item.equals("minecraft:sand");
             default -> false;
         };
     }

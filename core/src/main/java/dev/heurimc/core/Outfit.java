@@ -12,6 +12,7 @@ final class Outfit {
     private final OreMiner gravel = new OreMiner(16, "gravel", "minecraft:gravel");
     private final Flint flint = new Flint();
     private final Pillar restock = new Pillar();
+    private final NightShelter night = new NightShelter();
     private final Workshop shop;
     private final Food food;
     private OreMiner shelter;
@@ -52,6 +53,12 @@ final class Outfit {
                 && lighter && (obsidian || diamondTool && bucket);
         if (geared && obsidian) {
             return provisionsUntil == 0 ? shop.pack(player) : null;
+        }
+        if (!underground && needShield && (pick == null || pick.item().equals("minecraft:wooden_pickaxe"))) {
+            var hide = night.step(player, shop);
+            if (hide != null) {
+                return hide;
+            }
         }
         if (underground && Food.ready(player) == 0 && player.food() <= 10) {
             underground = false;
