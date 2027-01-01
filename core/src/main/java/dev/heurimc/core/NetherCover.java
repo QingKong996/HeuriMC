@@ -26,9 +26,18 @@ final class NetherCover {
     private int witherBlock = -100;
     private int crowdedUntil;
     private int swingAt = -100;
+    private int hoglinImpact = -100;
+    private int hoglinUntil = -100;
+    private int archerUntil = -100;
+    private SeenEntity enderman;
+    private int endermanSeen = -100;
+    private int rushUntil = -100;
 
     void observe(Observation player, int struckAt, boolean shieldHit) {
         int now = player.tick();
+        if (shieldHit && now < archerUntil) {
+            archerUntil = now;
+        }
         if (now % 20 == 0) {
             footing.values().removeIf(until -> until <= now);
         }
@@ -52,6 +61,10 @@ final class NetherCover {
         double nearestWither = 4;
         boolean projectile = false;
         for (var entity : player.view().entities()) {
+            if ((shieldHit || now == struckAt) && entity.type().equals("minecraft:hoglin")
+                    && entity.distance(player) < 2.5) {
+                hoglinImpact = now;
+            }
             if (entity.type().equals("minecraft:wither_skeleton") && entity.distance(player) <= 3.5) {
                 withers++;
                 nearestWither = Math.min(nearestWither, entity.distance(player));
@@ -102,6 +115,65 @@ final class NetherCover {
             braceUntil = close ? Math.max(braceUntil, now + 26) : now;
             reloadAt = now + (close ? 32 : 36);
         }
+    }
+
+    boolean braceHoglin(Observation player, double distance) {
+        int now = player.tick();
+        // A ready sword can coincide with the next toss. Counter after contact, with a timeout for a stalled hoglin.
+        if (now - hoglinImpact < 31 || distance > 2.1) {
+            return false;
+        }
+        if (now >= hoglinUntil + 15) {
+            hoglinUntil = now + 18;
+        }
+        return now < hoglinUntil;
+    }
+
+    Controls crossingGuard(Observation player) {
+        int now = player.tick();
+        SeenEntity approaching = null;
+        SeenEntity archer = null;
+        for (var entity : player.view().entities()) {
+            if (entity.type().equals("minecraft:enderman") && entity.distance(player) < 4.5
+                    && (approaching == null || entity.distance(player) < approaching.distance(player))) {
+                approaching = entity;
+            }
+            if (entity.type().equals("minecraft:skeleton") && entity.distance(player) > 9 && entity.distance(player) <= 13
+                    && Math.abs(entity.hitY() - player.y()) < 2
+                    && (archer == null || entity.distance(player) < archer.distance(player))) {
+                archer = entity;
+            }
+        }
+        if (approaching == null && archer == null) {
+            return null;
+        }
+        boolean placing = player.inventory().stream().anyMatch(stack -> stack.slot() == player.selectedSlot()
+                && Mining.filler(stack.item()));
+        if (approaching != null) {
+            if (placing && endermanSeen == now - 1 && now >= rushUntil + 20) {
+                double before = Math.hypot(enderman.hitX() - player.x(), enderman.hitZ() - player.z());
+                double after = Math.hypot(approaching.hitX() - player.x(), approaching.hitZ() - player.z());
+                if (before - after > 0.25 && Math.hypot(enderman.hitX() - approaching.hitX(),
+                        enderman.hitZ() - approaching.hitZ()) < 1.2) {
+                    rushUntil = now + 12;
+                }
+            }
+            enderman = approaching;
+            endermanSeen = now;
+            if (now < rushUntil) {
+                return approaching.aim(player).pitch(40);
+            }
+        }
+        // On a span the first visible arrow can be less than five ticks away.
+        if (archer != null && player.onGround()) {
+            if (placing && now >= archerUntil + 40) {
+                archerUntil = now + 40;
+            }
+            if (now < archerUntil) {
+                return archer.aim(player);
+            }
+        }
+        return null;
     }
 
     private static boolean wearingGold(Observation player) {

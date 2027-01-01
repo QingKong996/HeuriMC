@@ -312,6 +312,12 @@ final class Combat {
                 }
                 continue;
             }
+            // Walking toward a silverfish directly below a shaft only alternates between the two lips.
+            if (cave && entity.type().equals("minecraft:silverfish") && entity.hitY() < player.y() - 1.5
+                    && entity.distance(player) > 3 && !entity.equals(player.view().targeted())
+                    && Math.hypot(entity.hitX() - player.x(), entity.hitZ() - player.z()) < 1) {
+                continue;
+            }
             boolean ranged = ranged(entity.type());
             if (trackArrows && ranged && player.tick() - struckAt > 8 && archers.passing(player, entity)) {
                 continue;
@@ -468,8 +474,11 @@ final class Combat {
                 return response;
             }
         }
-        if (piglin != null && (threat == null || ranged(threat.type()) && nearest > 3.2
-                && piglin.distance(player) < nearest)) {
+        // Keep an active piglin guard when a brute first comes into view beyond sword reach.
+        if (piglin != null && (threat == null
+                || ranged(threat.type()) && nearest > 3.2 && piglin.distance(player) < nearest
+                || shield && threat.type().equals("minecraft:piglin_brute") && nearest > 3
+                && piglin.distance(player) < 3 && player.view().entities().contains(piglin))) {
             if (drawingAt != null) {
                 drawingAt = null;
                 return lowerBow(player);
@@ -621,6 +630,17 @@ final class Combat {
                 }
                 guarding = player.tick();
                 return cover.shield(player, volleyBearing);
+            }
+            if (nether && shield && !deferScan && !player.burning() && !player.inLava()) {
+                var brace = cover.crossingGuard(player);
+                if (brace != null) {
+                    var equip = prepareShield(player, brace);
+                    if (equip != null) {
+                        return equip;
+                    }
+                    guarding = player.tick();
+                    return brace.interact().sneaking();
+                }
             }
             if (scan > 0) {
                 scan--;
@@ -1389,6 +1409,11 @@ final class Combat {
                 guarding = player.tick();
                 return brace;
             }
+        }
+        if (target.type().equals("minecraft:hoglin") && player.equipped("minecraft:shield")
+                && player.attackReady() && cover.braceHoglin(player, distance)) {
+            guarding = player.tick();
+            return aim.interact().sneaking();
         }
         boolean archer = ArcherGuard.archer(target.type()) && player.equipped("minecraft:shield");
         if (target.equals(centered)) {
