@@ -669,7 +669,7 @@ final class Pearls {
         if (!sword && (stone >= 2 || player.count("minecraft:iron_ingot") >= 2)) {
             result = sticks == 0 ? Recipe.STICKS
                     : player.count("minecraft:iron_ingot") >= 2 ? Recipe.IRON_SWORD : Recipe.STONE_SWORD;
-        } else if (Mining.pick(player) == null && (stone >= 3 || planks >= 3)) {
+        } else if (Mining.pickUses(player) < 35 && (stone >= 3 || planks >= 3)) {
             result = sticks < 2 ? Recipe.STICKS : stone >= 3 ? Recipe.STONE_PICK : Recipe.WOOD_PICK;
         } else if (!wearingGold(player) && player.count(BOOTS) == 0 && player.count(INGOT) >= 4) {
             result = Recipe.GOLD_BOOTS;
@@ -678,7 +678,7 @@ final class Pearls {
         }
 
         if (result == null) {
-            if ((!table || !sword || Mining.pick(player) == null)
+            if ((!table || !sword || Mining.pickUses(player) < 35)
                     && planks < 4 && player.find(item -> Crafting.accepts('L', item)) != null) {
                 return Recipe.PLANKS;
             }
@@ -730,12 +730,12 @@ final class Pearls {
                     || player.find(item -> Crafting.accepts('L', item)) != null);
         }
         if (Crafting.accepts('L', block)) {
-            return (!shop.hasTable(player) || !pick || !sword)
+            return (!shop.hasTable(player) || Mining.pickUses(player) < 35 || !sword)
                     && player.count(Crafting::planks) < 8
                     && player.find(item -> Crafting.accepts('L', item)) == null;
         }
         if (Crafting.cobble(block)) {
-            return pick && player.count(Crafting::cobble) < 5 && !sword;
+            return pick && player.count(Crafting::cobble) < 5 && (!sword || Mining.pickUses(player) < 35);
         }
         return pick && block.equals("minecraft:netherrack")
                 && player.count(Mining::filler) < 15 && closest(player, ENDERMAN) != null;

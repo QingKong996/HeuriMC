@@ -52,6 +52,16 @@ final class Mining {
         return pick(player, false);
     }
 
+    static int pickUses(Observation player) {
+        int uses = 0;
+        for (var stack : player.inventory()) {
+            if (stack.slot() < 36 && stack.item().endsWith("_pickaxe")) {
+                uses += stack.durability();
+            }
+        }
+        return uses;
+    }
+
     static Stack pick(Observation player, boolean preserveIron) {
         Stack best = null;
         int rank = 0;
@@ -63,7 +73,8 @@ final class Mining {
                 case "minecraft:wooden_pickaxe" -> 1;
                 default -> 0;
             };
-            if (preserveIron && value == 3 && stack.durability() <= 24) {
+            if (preserveIron && (value == 3 || value == 4 && player.dimension().equals("minecraft:the_nether"))
+                    && stack.durability() <= 24) {
                 value = 1;
             }
             if (stack.slot() >= 36 || value == 0 || value < rank) {
