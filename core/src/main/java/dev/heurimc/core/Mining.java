@@ -72,20 +72,21 @@ final class Mining {
         int rank = 0;
         for (var stack : player.inventory()) {
             int value = switch (stack.item()) {
-                case "minecraft:diamond_pickaxe" -> 4;
-                case "minecraft:iron_pickaxe" -> 3;
-                case "minecraft:stone_pickaxe" -> 2;
-                case "minecraft:wooden_pickaxe" -> 1;
+                case "minecraft:diamond_pickaxe" -> 5;
+                case "minecraft:iron_pickaxe" -> 4;
+                case "minecraft:stone_pickaxe" -> 3;
+                case "minecraft:wooden_pickaxe" -> 2;
                 default -> 0;
             };
-            if (preserveIron && (value == 3 || value == 4 && player.dimension().equals("minecraft:the_nether"))
+            if (preserveIron && (value == 4 || value == 5 && player.dimension().equals("minecraft:the_nether"))
                     && stack.durability() <= 24) {
+                // Reserved picks sort below wood even when a hotbar swap reverses inventory order.
                 value = 1;
             }
             if (stack.slot() >= 36 || value == 0 || value < rank) {
                 continue;
             }
-            if (value > rank || best == null || (value == 2 || stack.item().equals("minecraft:wooden_pickaxe")
+            if (value > rank || best == null || (value == 2 || value == 3
                     ? stack.durability() < best.durability() : stack.durability() > best.durability())) {
                 best = stack;
                 rank = value;
