@@ -66,6 +66,21 @@ public final class SurvivalPolicy implements Policy {
         }
         if (overworld) {
             bucket.remember(player);
+        }
+        if (player.dimension().equals("minecraft:the_end")) {
+            return dragon.step(player, food);
+        }
+        if (player.burning() && !player.inLava() && player.onGround() && player.food() < 18) {
+            var meal = food.eat(player);
+            if (meal != null) {
+                return meal;
+            }
+        }
+        var defense = combat.defend(player);
+        if (defense != null) {
+            return defense;
+        }
+        if (overworld) {
             if (player.inWater() && player.count("minecraft:bucket") > 0
                     && player.count("minecraft:water_bucket") == 0) {
                 var fill = bucket.fill(player);
@@ -80,19 +95,6 @@ public final class SurvivalPolicy implements Policy {
             if (flowing != null) {
                 return flowing;
             }
-        }
-        if (player.dimension().equals("minecraft:the_end")) {
-            return dragon.step(player, food);
-        }
-        if (player.burning() && !player.inLava() && player.onGround()) {
-            var meal = food.eat(player);
-            if (meal != null) {
-                return meal;
-            }
-        }
-        var defense = combat.defend(player);
-        if (defense != null) {
-            return defense;
         }
         var escape = water.step(player, seekingStronghold && overworld && stronghold.crossing(player));
         if (escape != null) {
@@ -126,8 +128,12 @@ public final class SurvivalPolicy implements Policy {
         if (seekingStronghold || player.count("minecraft:ender_eye") >= Nether.EYES) {
             seekingStronghold = true;
             var leave = nether.exit(player);
-            if (leave == null && Mining.pick(player) == null) {
-                leave = outfit.step(player);
+            var pick = Mining.pick(player);
+            if (leave == null && (pick == null || pick.durability() <= 16
+                    && player.count(item -> item.endsWith("_pickaxe")) == 1
+                    && player.count(Crafting::cobble) >= 3 && player.count("minecraft:stick") >= 2
+                    && shop.hasTable(player) && player.onGround() && !player.inWater())) {
+                leave = pick == null ? outfit.step(player) : shop.craft(player, Crafting.Recipe.STONE_PICK);
             }
             if (leave == null && stronghold.travelling()) {
                 leave = outfit.craftRanged(player);

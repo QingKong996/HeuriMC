@@ -15,7 +15,9 @@ final class Navigator {
             "wither_rose", "pointed_dripstone", "nether_portal", "end_portal");
     private static final Set<String> PLANTS = Set.of("short_grass", "tall_grass", "fern",
             "large_fern", "vine", "snow", "seagrass", "tall_seagrass", "kelp", "kelp_plant",
-            "leaf_litter", "crimson_roots", "warped_roots", "nether_sprouts", "warped_fungus", "crimson_fungus");
+            "leaf_litter", "crimson_roots", "warped_roots", "nether_sprouts", "warped_fungus", "crimson_fungus",
+            "bamboo", "bamboo_sapling", "sugar_cane", "bush", "short_dry_grass", "tall_dry_grass",
+            "wildflowers", "pink_petals", "dead_bush", "firefly_bush");
     private static final Set<String> SOIL = Set.of("dirt", "grass_block", "coarse_dirt",
             "rooted_dirt", "podzol", "clay", "mud", "moss_block", "snow_block", "mycelium");
     private static final Set<String> ROCK = Set.of("stone", "cobblestone", "deepslate",

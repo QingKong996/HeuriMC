@@ -32,6 +32,8 @@ final class Combat {
     private int drawUntil;
     private int shootAfter;
     private int arrowSeen = -60;
+    private SeenEntity lastRanged;
+    private int lastRangedSeen = -100;
 
     Controls defend(Observation player) {
         if (player.health() < health) {
@@ -91,12 +93,35 @@ final class Combat {
             }
         }
         if (threat == null) {
+            if (lastRanged != null && player.tick() - lastRangedSeen <= 45
+                    && player.tick() - lastHit > 12 && lastRanged.distance(player) > 2.8
+                    && player.onGround() && !player.inWater()
+                    && player.equipped("minecraft:shield")
+                    && !lastRanged.type().equals("minecraft:witch")) {
+                var equip = arm(player);
+                if (equip != null) {
+                    return equip;
+                }
+                var aim = lastRanged.aim(player);
+                var hit = player.view().crosshair();
+                if (hit != null && Mining.vegetation(hit.block()) && Pos.of(hit).distance(player) < 3.2) {
+                    return aim.mine();
+                }
+                boolean advance = lastRanged.distance(player) > 2.2 && !Explore.unsafe(player, aim.yaw());
+                return aim.move(advance, advance && player.horizontalCollision()).interact();
+            }
             fighting = 0;
             if (scan > 0) {
                 scan--;
                 return Controls.look(player.yaw() + 65, 10).move(false, player.inWater());
             }
             return checkRear(player);
+        }
+        if (ranged(threat.type())) {
+            lastRanged = threat;
+            lastRangedSeen = player.tick();
+        } else {
+            lastRanged = null;
         }
         turns = 0;
         scan = 3;
@@ -124,12 +149,12 @@ final class Combat {
             escapeYaw = 180 + threat.aim(player).yaw();
             return Controls.look(escapeYaw, 38);
         }
-        if (++fighting > 170) {
+        if (++fighting > 170 && nearest > 5.0) {
             ignoreUntil = player.tick() + 50;
             fighting = 0;
             return null;
         }
-        if (nearest > 3 && player.onGround() && player.equipped("minecraft:shield")
+        if (nearest > 3 && player.equipped("minecraft:shield")
                 && ranged(threat.type()) && !threat.type().equals("minecraft:witch")) {
             var equip = arm(player);
             if (equip != null) {
@@ -205,7 +230,8 @@ final class Combat {
         }
         var bow = player.find("minecraft:bow"::equals);
         int arrows = player.count("minecraft:arrow");
-        if (visible && bow != null && (arrows > 20 || arrows > 0 && now < alert) && now >= shootAfter) {
+        if (visible && bow != null && !player.burning() && player.health() >= 10
+                && (arrows > 20 || arrows > 0 && now < alert) && now >= shootAfter) {
             if (bow.slot() != player.selectedSlot()) {
                 drawUntil = 0;
                 return Crafting.equip(player, bow.slot());
@@ -260,6 +286,7 @@ final class Combat {
                     return aim;
                 }
                 lastHit = player.tick();
+                fighting = 0;
                 return aim.move(false, player.inWater()).mine();
             }
         }
@@ -268,8 +295,13 @@ final class Combat {
             guarding = player.tick();
             return aim.interact();
         }
-        if (player.dimension().equals("minecraft:the_nether") && target.type().equals("minecraft:enderman")) {
-            return aim;
+        if (player.dimension().equals("minecraft:the_nether")) {
+            if (target.type().equals("minecraft:enderman")) {
+                return aim;
+            }
+            boolean step = distance >= 2.45 && player.pitch() >= 10
+                    && !Explore.unsafe(player, aim.yaw()) && Explore.support(player, aim.yaw());
+            return aim.move(step, false).sneaking();
         }
         boolean close = distance < 2.45;
         return aim.move(!close && !Explore.unsafe(player, aim.yaw()), player.inWater() || !close && Explore.jump(player));

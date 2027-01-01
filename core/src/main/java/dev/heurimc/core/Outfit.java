@@ -51,6 +51,11 @@ final class Outfit {
         if (Food.ready(player) < 25 && (huntingStart == 0 || player.tick() - huntingStart < 6400)) {
             underground = false;
         }
+        if (Food.ready(player) == 0 && player.food() <= 10 && player.y() < 50) {
+            underground = false;
+            huntingStart = player.tick();
+            huntingUntil = player.tick() + 3400;
+        }
         if (diamondTool && player.count(item -> item.endsWith("_shovel")) == 0
                 && player.count("minecraft:stick") >= 2 && player.count(Crafting::cobble) > 0
                 && shop.hasTable(player) && player.onGround() && Backpack.occupied(player) < 34) {

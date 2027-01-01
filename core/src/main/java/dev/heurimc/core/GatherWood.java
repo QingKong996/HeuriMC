@@ -76,7 +76,7 @@ final class GatherWood {
             forget(player);
             return explore.step(player);
         }
-        stuck = player.horizontalCollision() ? stuck + 1 : 0;
+        stuck = player.horizontalCollision() ? stuck + 1 : Math.max(0, stuck - 1);
         if (Explore.unsafe(player, aim.yaw()) || stuck > 75) {
             forget(player);
             return explore.step(player);

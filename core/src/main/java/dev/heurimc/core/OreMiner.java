@@ -77,7 +77,7 @@ final class OreMiner {
         }
         if (drop != null && player.tick() >= ignoreDrops) {
             for (var entity : player.view().entities()) {
-                if (!drop.equals(entity.item())) {
+                if (!drop.equals(entity.item()) || Math.abs(entity.hitY() - player.y()) > 2.2) {
                     continue;
                 }
                 if (++chase > 35) {

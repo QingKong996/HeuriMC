@@ -6,6 +6,7 @@ import java.util.Map;
 final class Station {
     private final String block;
     private final Map<Pos, Integer> avoid = new HashMap<>();
+    private final Pillar lift = new Pillar();
     private Pos base;
     private Pos station;
     private int acquired;
@@ -138,6 +139,7 @@ final class Station {
         observe(player);
         var cross = player.view().crosshair();
         if (station != null) {
+            nextLook = 0;
             var aim = station.aim(player);
             if (station.matches(cross) && cross.block().equals(block)) {
                 waitUntil = player.tick() + 6;
@@ -170,6 +172,9 @@ final class Station {
             acquired = player.tick();
         }
         if (base == null) {
+            if (nextLook >= 8 && !player.inWater()) {
+                return lift.rise(player, item);
+            }
             return scan(player);
         }
         var aim = Pos.aim(player, base.x() + 0.5, base.y() + 1.0, base.z() + 0.5);

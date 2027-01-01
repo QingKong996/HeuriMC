@@ -125,6 +125,26 @@ final class Pillar {
             }
             return down.move(false, player.onGround());
         }
+        if (player.onGround() && hit != null && Mining.liquid(hit.block())) {
+            Pos solid = null;
+            double nearest = 3.5;
+            for (var face : player.view().blocks()) {
+                if (!face.face().equals("up") || !Navigator.dryGround(face.block())
+                        || Math.abs(face.y() + 1 - player.y()) > 1) {
+                    continue;
+                }
+                Pos pos = Pos.of(face);
+                double d = pos.distance(player);
+                if (d > 0.35 && d < nearest) {
+                    nearest = d;
+                    solid = pos;
+                }
+            }
+            if (solid != null) {
+                base = solid.offset(0, 1, 0);
+                return solid.aim(player).move(true, solid.y() + 1 > player.y()).sneaking();
+            }
+        }
         if (player.onGround()) {
             base = null;
         }

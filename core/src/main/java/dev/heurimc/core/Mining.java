@@ -24,6 +24,11 @@ final class Mining {
                 || block.equals("minecraft:moss_carpet") || block.equals("minecraft:pink_petals")
                 || block.equals("minecraft:dead_bush") || block.endsWith("_leaves")
                 || block.equals("minecraft:poppy") || block.equals("minecraft:dandelion")
+                || block.equals("minecraft:bamboo") || block.equals("minecraft:bamboo_sapling")
+                || block.equals("minecraft:sugar_cane") || block.equals("minecraft:bush")
+                || block.equals("minecraft:short_dry_grass") || block.equals("minecraft:tall_dry_grass")
+                || block.equals("minecraft:firefly_bush") || block.equals("minecraft:brown_mushroom")
+                || block.equals("minecraft:red_mushroom")
                 || block.equals("minecraft:crimson_roots") || block.equals("minecraft:warped_roots")
                 || block.equals("minecraft:nether_sprouts") || block.endsWith("_fungus")
                 || block.startsWith("minecraft:weeping_vines") || block.startsWith("minecraft:twisting_vines");
