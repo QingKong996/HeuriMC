@@ -51,6 +51,9 @@ final class OreMiner {
     private int chamberUntil;
     private Pos chamberFront;
     private int chamberAway = -1;
+    private Pillar escapePillar;
+    private int escapeTargetY;
+    private int escapeUntil;
 
     OreMiner(int depth) {
         this(depth, null, null);
@@ -149,6 +152,8 @@ final class OreMiner {
         swimBank = null;
         chamberFront = null;
         chamberAway = -1;
+        escapePillar = null;
+        escapeUntil = 0;
         relocate.reset();
         shaft.reset();
         descentTicks = descentNoSwing = 0;
@@ -276,6 +281,20 @@ final class OreMiner {
                 if (exit != null) {
                     return exit;
                 }
+            }
+        }
+        if (escapePillar != null) {
+            var stack = player.find(Mining::filler);
+            if (stack == null || player.inLava() || player.burning() || player.tick() >= escapeUntil
+                    || player.onGround() && feet.y() >= escapeTargetY
+                    || banks.getOrDefault(feet.offset(0, 2, 0), 0) > player.tick()) {
+                escapePillar = null;
+                escapeUntil = 0;
+                turnsAtFeet = 0;
+                stalled = 0;
+                blocked.clear();
+            } else {
+                return escapePillar.rise(player, stack);
             }
         }
         if (relocate.active()) {
@@ -896,6 +915,16 @@ final class OreMiner {
                 if (move != null) {
                     return move;
                 }
+            }
+            if (turnsAtFeet >= 8 && player.onGround() && !player.inWater() && !player.inLava()
+                    && player.find(Mining::filler) != null
+                    && banks.getOrDefault(feet.offset(0, 2, 0), 0) <= player.tick()
+                    && banks.getOrDefault(feet.offset(0, 3, 0), 0) <= player.tick()) {
+                escapePillar = new Pillar();
+                escapeTargetY = feet.y() + 2;
+                escapeUntil = player.tick() + 120;
+                turnsAtFeet = 0;
+                return escapePillar.rise(player, player.find(Mining::filler));
             }
         }
         return Controls.look(heading, 0);
