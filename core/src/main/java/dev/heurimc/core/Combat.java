@@ -52,7 +52,7 @@ final class Combat {
     private int guardUntil;
     private int drawUntil;
     private int shootAfter;
-    private int arrowSeen = -60;
+    private final ArcherGuard archers = new ArcherGuard();
     private int archerSeen = -100;
     private int blockArrowUntil;
     private SeenEntity lastRanged;
@@ -160,6 +160,10 @@ final class Combat {
             return null;
         }
         boolean nether = player.dimension().equals("minecraft:the_nether");
+        boolean guardArchers = player.dimension().equals("minecraft:overworld") && player.equipped("minecraft:shield");
+        if (guardArchers) {
+            archers.observe(player);
+        }
         if (nether) {
             cover.observe(player);
             if (player.tick() % 20 == 0) {
@@ -205,6 +209,9 @@ final class Combat {
                 continue;
             }
             boolean ranged = ranged(entity.type());
+            if (guardArchers && ranged && player.tick() - struckAt > 8 && archers.passing(player, entity)) {
+                continue;
+            }
             if (nether && ranged && player.tick() < repositionUntil && entity.distance(player) > 3) {
                 continue;
             }
@@ -260,6 +267,16 @@ final class Combat {
             threat = centered;
             nearest = centered.distance(player);
         }
+        var incoming = guardArchers && creeper == null ? archers.incoming(player) : null;
+        if (incoming != null) {
+            drawingAt = null;
+            var equip = arm(player);
+            if (equip != null) {
+                return equip;
+            }
+            guarding = player.tick();
+            return incoming.interact().sneaking();
+        }
         if (nether && (nearest > 3.1 || threat != null && threat.type().equals("minecraft:blaze"))) {
             var response = fireball(player, threat != null ? threat : piglin, deferScan);
             if (response != null) {
@@ -301,8 +318,9 @@ final class Combat {
                 var equip = arm(player);
                 return equip != null ? equip : leaper.aim(player).pitch(5).interact().sneaking();
             }
-            if (lastRanged != null && player.tick() - lastRangedSeen <= (nether ? 8 : 45)
-                    && player.tick() - lastHit > 12 && lastRanged.distance(player) > 2.8
+            boolean archer = guardArchers && lastRanged != null && ArcherGuard.archer(lastRanged.type());
+            if (lastRanged != null && player.tick() - lastRangedSeen <= (nether || archer ? 8 : 45)
+                    && (archer ? !deferScan : player.tick() - lastHit > 12 && lastRanged.distance(player) > 2.8)
                     && player.onGround() && !player.inWater()
                     && player.equipped("minecraft:shield")
                     && !lastRanged.type().equals("minecraft:witch")) {
@@ -311,6 +329,10 @@ final class Combat {
                     return equip;
                 }
                 var aim = lastRanged.aim(player);
+                if (archer) {
+                    guarding = player.tick();
+                    return aim.interact().sneaking();
+                }
                 var hit = player.view().crosshair();
                 if (hit != null && Mining.vegetation(hit.block()) && Pos.of(hit).distance(player) < 3.2) {
                     return aim.mine();
@@ -322,9 +344,12 @@ final class Combat {
             if (scan > 0) {
                 scan--;
                 var look = Controls.look(player.yaw() + 65, 10).move(false, player.inWater());
+                if (guardArchers && archers.recent(player) && holdingSword(player)) {
+                    guarding = player.tick();
+                    return look.interact();
+                }
                 return nether && player.tick() < meleeUntil && player.equipped("minecraft:shield")
-                        && player.inventory().stream().anyMatch(stack -> stack.slot() == player.selectedSlot()
-                        && stack.item().endsWith("_sword")) ? look.interact() : look;
+                        && holdingSword(player) ? look.interact() : look;
             }
             return deferScan ? null : checkRear(player);
         }
@@ -370,7 +395,15 @@ final class Combat {
                 || !player.equipped("minecraft:shield") && (!armed || player.health() < 8 && player.y() > 58))) {
             return flee(player, threat, 90);
         }
-        if (++fighting > 170 && nearest > 5.0) {
+        fighting++;
+        if (guardArchers && ArcherGuard.archer(threat.type()) && archers.stalled(player, threat, lastHit)) {
+            fighting = 0;
+            lastRanged = null;
+            boolean drawing = drawingAt != null;
+            drawingAt = null;
+            return drawing ? lowerBow(player) : null;
+        }
+        if (fighting > 170 && nearest > 5.0) {
             ignoreUntil = player.tick() + 50;
             fighting = 0;
             if (nether && drawingAt != null) {
@@ -422,7 +455,11 @@ final class Combat {
                     return Controls.look(player.yaw() + 180, 8).interact().sneaking();
                 }
             }
-            if (nearest > (nether ? 3.05 : 3.25) && player.onGround() && !player.inWater()) {
+            boolean guard = guardArchers && ArcherGuard.archer(threat.type()) && archers.hold(player, lastHit);
+            if (guard) {
+                drawingAt = null;
+            }
+            if (!guard && nearest > (nether ? 3.05 : 3.25) && player.onGround() && !player.inWater()) {
                 var shot = returnFire(player, threat, nearest);
                 if (shot != null) {
                     return shot;
@@ -433,21 +470,11 @@ final class Combat {
                 return equip;
             }
             var aim = threat.aim(player);
-            if (player.view().entities().stream().anyMatch(entity -> entity.type().equals("minecraft:arrow")
-                    && entity.distance(player) < 3)) {
-                arrowSeen = player.tick();
-            }
             boolean advance = !Explore.unsafe(player, aim.yaw());
-            if (player.dimension().equals("minecraft:the_nether")) {
-                return approachRanged(player, aim, advance, threat);
+            if (guardArchers) {
+                guarding = player.tick();
             }
-            var move = aim.move(advance, advance && player.horizontalCollision());
-            int sinceArrow = player.tick() - arrowSeen;
-            if (advance && sinceArrow >= 4 && sinceArrow < 21
-                    && Explore.support(player, aim.yaw())) {
-                return move.run();
-            }
-            return move.interact();
+            return approachRanged(player, aim, advance, threat);
         }
         return strike(player, threat);
     }
@@ -504,15 +531,24 @@ final class Combat {
         };
     }
 
+    private static boolean holdingSword(Observation player) {
+        return player.inventory().stream().anyMatch(stack -> stack.slot() == player.selectedSlot()
+                && stack.item().endsWith("_sword"));
+    }
+
     private Controls checkRear(Observation player) {
         if (!player.onGround() || player.inWater()) {
             turns = 0;
             return null;
         }
         boolean nether = player.dimension().equals("minecraft:the_nether");
+        boolean wounded = player.dimension().equals("minecraft:overworld") && player.health() <= 8
+                && player.equipped("minecraft:shield");
         if (turns == 0) {
             boolean underground = !nether && player.y() < 55;
-            boolean idle = checked != null && checked.distance(player) < 2.8;
+            boolean emerged = wounded && !underground && Math.abs(player.pitch()) < 60
+                    && checked != null && Math.abs(checked.y() - player.y()) >= 3;
+            boolean idle = checked != null && checked.distance(player) < 2.8 && !emerged;
             if (underground && player.tick() >= caveWatch && player.tick() % 6 == 0) {
                 for (var face : player.view().blocks()) {
                     if (face.y() < player.y() - 4 || face.y() >= player.y() + 5) {
@@ -535,9 +571,20 @@ final class Combat {
             facing = player.yaw();
             sweepPitch = deck ? 6 : 18;
             turns = 4;
+            if (emerged && player.find(item -> item.endsWith("_sword")) != null) {
+                var equip = arm(player);
+                if (equip != null) {
+                    return equip;
+                }
+            }
         }
         int turn = --turns * 90;
-        return Controls.look(facing + turn, sweepPitch).sneaking();
+        var look = Controls.look(facing + turn, sweepPitch).sneaking();
+        if (wounded && holdingSword(player)) {
+            guarding = player.tick();
+            return look.interact();
+        }
+        return look;
     }
 
     private Controls returnFire(Observation player, SeenEntity threat, double distance) {
@@ -782,9 +829,11 @@ final class Combat {
         double distance = target.distance(player);
         var aim = target.aim(player);
         var centered = player.view().targeted();
+        boolean archer = player.dimension().equals("minecraft:overworld") && ArcherGuard.archer(target.type())
+                && player.equipped("minecraft:shield");
         if (target.equals(centered)) {
             aim = player.still();
-            if (player.attackReady() && player.tick() - lastHit >= 10) {
+            if (player.attackReady() && player.tick() - lastHit >= 10 && !(archer && archers.hold(player, lastHit))) {
                 if (player.tick() == guarding + 1) {
                     return aim;
                 }
@@ -792,6 +841,11 @@ final class Combat {
                 fighting = 0;
                 return aim.move(false, player.inWater()).mine();
             }
+        }
+        if (archer) {
+            guarding = player.tick();
+            boolean step = centered == null && distance > 2.5 && !Explore.unsafe(player, aim.yaw());
+            return aim.move(step, player.inWater()).interact();
         }
         if (player.equipped("minecraft:shield") && (counter || target.type().equals("minecraft:magma_cube")
                 || target.type().equals("minecraft:wither_skeleton")
