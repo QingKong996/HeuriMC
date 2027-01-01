@@ -56,7 +56,7 @@ public record Observation(
         return Controls.look(yaw, pitch);
     }
 
-    public record Stack(int slot, String item, int count, int durability) {}
+    public record Stack(int slot, String item, int count, int durability, int limit) {}
 
     public record Menu(String kind, List<Stack> contents, Stack cursor, boolean lit) {
         public Menu {

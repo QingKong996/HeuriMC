@@ -63,6 +63,6 @@ public final class Perception {
     private static Observation.Stack stack(int slot, ItemStack stack) {
         String item = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
         int durability = stack.isDamageableItem() ? stack.getMaxDamage() - stack.getDamageValue() : 0;
-        return new Observation.Stack(slot, item, stack.getCount(), durability);
+        return new Observation.Stack(slot, item, stack.getCount(), durability, stack.getMaxStackSize());
     }
 }

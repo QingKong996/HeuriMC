@@ -33,6 +33,15 @@ final class Station {
             packing = 0;
             return null;
         }
+        if (Backpack.occupied(player) >= 36) {
+            if (player.inWater() || ++packing > 12) {
+                station = null;
+                base = null;
+                packing = 0;
+                return null;
+            }
+            return player.still();
+        }
         if (++packing > 180) {
             station = null;
             packing = 0;
