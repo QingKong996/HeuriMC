@@ -36,6 +36,9 @@ final class Nether {
     private Pos footing;
     private int overhang;
     private Pos retreat;
+    private int retreatSince;
+    private int retreatAfter;
+    private int alignUntil;
     private int dislodged;
     private int lastGround;
     private int catchAfter;
@@ -96,8 +99,10 @@ final class Nether {
                 retreat = null;
             } else {
                 overhang++;
-                if (overhang > 22 && retreat == null) {
+                if (overhang > 22 && retreat == null && player.tick() >= retreatAfter) {
                     retreat = ledge(player, feet);
+                    retreatSince = player.tick();
+                    alignUntil = 0;
                 }
             }
         }
@@ -216,14 +221,55 @@ final class Nether {
         return aim.run();
     }
 
-    Controls step(Observation player) {
-        if (player.onGround() && retreat != null && retreat.distance(player) < 1.16
-                && retreat.distance(player) > 0.3 && Pos.feet(player).y() == retreat.y()
-                && !inside(player) && player.tick() >= clearAfter) {
-            fortress.backtrack(player, retreat);
-            return retreat.aim(player).move(true, false).sneaking();
+    private Controls leaveEdge(Observation player) {
+        if (retreat == null || !player.onGround() || inside(player) || player.tick() < clearAfter) {
+            return null;
         }
+        var feet = Pos.feet(player);
+        int age = player.tick() - retreatSince;
+        if (age >= 44 || feet.y() != retreat.y() || retreat.distance(player) >= 1.16
+                || retreat.distance(player) <= 0.3) {
+            retreat = null;
+            overhang = 0;
+            retreatAfter = player.tick() + (age >= 44 ? 140 : 12);
+            return null;
+        }
+        if (age == 0) {
+            fortress.backtrack(player, retreat);
+        }
+        double dx = retreat.x() + 0.5 - player.x();
+        double dz = retreat.z() + 0.5 - player.z();
+        if (player.horizontalCollision() && age >= 2 && player.tick() >= alignUntil) {
+            alignUntil = player.tick() + 7;
+        }
+        if (player.tick() < alignUntil && Math.min(Math.abs(dx), Math.abs(dz)) > 0.065) {
+            boolean alongX = Math.abs(dx) < Math.abs(dz);
+            return Pos.aim(player, player.x() + (alongX ? dx : 0), retreat.y(),
+                    player.z() + (alongX ? 0 : dz)).move(true, false).sneaking();
+        }
+        if (age >= 14 && Math.abs(feet.x() - retreat.x()) + Math.abs(feet.z() - retreat.z()) == 1) {
+            var floor = feet.offset(0, -1, 0);
+            var support = retreat.offset(0, -1, 0);
+            var stack = player.find(Mining::filler);
+            if (stack != null && player.view().blocks().stream().anyMatch(face -> support.matches(face)
+                    && Navigator.dryGround(face.block()) && floor.equals(Pos.adjacent(face)))) {
+                if (stack.slot() != player.selectedSlot()) {
+                    return Crafting.equip(player, stack.slot()).sneaking();
+                }
+                var aim = Pos.aim(player, (feet.x() + retreat.x() + 1) * 0.5, feet.y() - 0.28,
+                        (feet.z() + retreat.z() + 1) * 0.5).sneaking();
+                var hit = player.view().crosshair();
+                return support.matches(hit) && floor.equals(Pos.adjacent(hit)) ? aim.interact() : aim;
+            }
+        }
+        return retreat.aim(player).move(true, false).sneaking();
+    }
+
+    Controls step(Observation player) {
         var protection = seal.step(player);
+        if (protection == null) {
+            protection = leaveEdge(player);
+        }
         var action = protection != null ? protection : progress(player);
         if (seal.reopens(player, action)) {
             fortress.backtrack(player, Pos.feet(player));
