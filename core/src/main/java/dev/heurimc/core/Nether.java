@@ -29,10 +29,11 @@ final class Nether {
     private int alignUntil;
     private int dislodged;
     private int lastGround;
+    private int grazed = -1;
     private int catchAfter;
     private int restockAfter;
     private double groundX, groundZ;
-    private double lastX, lastZ, driftX, driftZ;
+    private double lastX, lastY, lastZ, driftX, driftY, driftZ;
     private float health = 20;
 
     Nether(Combat combat, Workshop shop) {
@@ -76,18 +77,32 @@ final class Nether {
         seal.observeBreach(player);
         home.observe(player, fortress, returning);
         driftX = player.x() - lastX;
+        driftY = player.y() - lastY;
         driftZ = player.z() - lastZ;
         lastX = player.x();
+        lastY = player.y();
         lastZ = player.z();
         if (player.onGround() && !player.inLava()) {
             var feet = Pos.feet(player);
+            // A knockback can register contact with the old lip after the center has already crossed it.
+            if (player.tick() < dislodged && lastGround + 1 < player.tick() && footing != null
+                    && feet.y() == footing.y() && !fortress.firm(player, feet)) {
+                grazed = player.tick();
+                for (var face : player.view().blocks()) {
+                    var tile = Pos.of(face).offset(0, 1, 0);
+                    if (tile.y() == feet.y() && face.face().equals("up") && fortress.firm(player, tile)
+                            && tile.distance(player) < footing.distance(player)) {
+                        footing = tile;
+                    }
+                }
+            }
             lastGround = player.tick();
             groundX = player.x();
             groundZ = player.z();
             if (footing == null) {
                 footing = feet;
             }
-            if (fortress.firm(player, feet) || feet.distance(player) < 0.195) {
+            if (fortress.firm(player, feet) || feet.distance(player) < 0.195 && grazed != player.tick()) {
                 footing = feet;
                 overhang = 0;
                 retreat = null;
@@ -136,12 +151,15 @@ final class Nether {
         var hit = player.view().crosshair();
         // Collecting materials can remove a block that the route still remembers as a floor.
         if (guarded.attack() && hit != null && player.view().targeted() == null) {
-            fortress.mining(hit);
+            fortress.mining(hit, player.tick());
         }
         return guarded;
     }
 
     private Controls protect(Observation player, Controls action) {
+        if (player.tick() == grazed && footing.distance(player) < 1.7) {
+            return footing.aim(player).pitch(62).move(true, false).sneaking();
+        }
         if (footing != null && !player.inLava() && !player.onGround() && player.tick() < dislodged
                 && player.y() >= footing.y() - 16 && player.tick() - lastGround <= 23) {
             var below = new Pos((int) Math.floor(player.x()), footing.y(), (int) Math.floor(player.z()));
@@ -159,18 +177,30 @@ final class Nether {
                 return action.move(true, false);
             }
             if (!overGround && (footing.distance(player) > 0.54 || player.y() < footing.y() - 0.35)) {
-                var rescue = catchEdge(player);
+                var rescue = catchEdge(player, action);
                 if (rescue != null) {
                     return rescue;
                 }
             }
             return footing.aim(player).pitch(48).run();
         }
-        if (!player.onGround() || player.inLava() || action.sneak() || action.jump()) {
+        if (!player.onGround() || player.inLava() || action.sneak() && !action.jump()) {
             return action;
         }
         var here = Pos.feet(player);
         double angle = Math.toRadians(action.yaw());
+        if (action.jump()) {
+            if (action.forward() || action.backward()) {
+                double stride = action.forward() ? 1 : -1;
+                var landing = new Pos((int) Math.floor(player.x() - stride * Math.sin(angle)), here.y(),
+                        (int) Math.floor(player.z() + stride * Math.cos(angle)));
+                if (fortress.minedGap(player, landing) || fortress.minedGap(player, here)
+                        && !fortress.firm(player, landing) && !fortress.firm(player, landing.offset(0, 1, 0))) {
+                    return landing.aim(player).pitch(68).sneaking();
+                }
+            }
+            return action;
+        }
         double step = action.forward() ? 0.65 : action.backward() ? -0.65 : 0;
         int x = (int) Math.floor(player.x() - step * Math.sin(angle));
         int z = (int) Math.floor(player.z() + step * Math.cos(angle));
@@ -182,7 +212,7 @@ final class Nether {
         return action.sneaking();
     }
 
-    private Controls catchEdge(Observation player) {
+    private Controls catchEdge(Observation player, Controls action) {
         if (player.tick() < catchAfter || player.menu().cursor() != null
                 || !player.menu().kind().equals("inventory")) {
             return null;
@@ -207,6 +237,15 @@ final class Nether {
                 continue;
             }
             var cell = Pos.adjacent(face);
+            if (driftY < -0.1) {
+                // A low wall can still be in reach of the hand after the feet can no longer land on it.
+                double ticks = Math.ceil((Math.sqrt(driftY * driftY + 0.16 * above) + driftY) / 0.08);
+                double span = 0.8 + 0.015 * ticks * (ticks + 1);
+                if (Math.abs(cell.x() + 0.5 - player.x() - ticks * driftX) > span
+                        || Math.abs(cell.z() + 0.5 - player.z() - ticks * driftZ) > span) {
+                    continue;
+                }
+            }
             double horizontal = Math.hypot(cell.x() + 0.5 - player.x() - driftX,
                     cell.z() + 0.5 - player.z() - driftZ);
             double score = horizontal + 0.18 * above;
@@ -223,14 +262,24 @@ final class Nether {
         }
         var anchor = Pos.aim(player, footing.x() + 0.5, player.y() - 1, footing.z() + 0.5);
         if (support == null) {
+            if (action.use() && player.equipped("minecraft:shield")
+                    && Math.abs(Math.IEEEremainder(action.yaw() - anchor.yaw(), 360)) < 55
+                    && player.inventory().stream().anyMatch(held -> held.slot() == player.selectedSlot()
+                    && (held.item().endsWith("_sword") || held.item().endsWith("_pickaxe")))) {
+                return action.move(true, false);
+            }
             var steer = anchor.pitch(56).run();
             if (stack.slot() == player.selectedSlot()) {
                 return steer;
             }
             return stack.slot() < 9 ? steer.select(stack.slot()) : Crafting.equip(player, stack.slot());
         }
-        var aim = Pos.aim(player, (support.x() + landing.x() + 1) * 0.5, support.y() + 0.64,
-                (support.z() + landing.z() + 1) * 0.5);
+        // Aim straight back at the exposed side to avoid carrying lateral speed past a narrow bridge.
+        double x = support.x() == landing.x() ? Math.clamp(player.x(), support.x() + 0.1, support.x() + 0.9)
+                : (support.x() + landing.x() + 1) * 0.5;
+        double z = support.z() == landing.z() ? Math.clamp(player.z(), support.z() + 0.1, support.z() + 0.9)
+                : (support.z() + landing.z() + 1) * 0.5;
+        var aim = Pos.aim(player, x, support.y() + 0.64, z);
         if (stack.slot() != player.selectedSlot()) {
             return stack.slot() < 9 ? aim.run().select(stack.slot()) : Crafting.equip(player, stack.slot());
         }

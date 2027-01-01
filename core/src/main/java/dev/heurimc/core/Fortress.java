@@ -12,6 +12,7 @@ final class Fortress {
     private static final String ROD = "minecraft:blaze_rod";
     private static final int SEARCH_Y = 65;
     private static final int RESERVE = 4;
+    private static final int KEEP_PLANKS = 8;
     private static final int PICK_RESERVE = 12;
     private static final int DECK_MEMORY = 24000;
     private static final int[][] STEPS = {{1, 0}, {0, 1}, {0, -1}, {-1, 0}};
@@ -43,6 +44,7 @@ final class Fortress {
     private final Map<Pos, Integer> hazards = new HashMap<>();
     private final Map<Pos, Integer> surfaces = new HashMap<>();
     private final Map<Pos, Integer> occupied = new HashMap<>();
+    private final Map<Pos, Integer> mined = new HashMap<>();
     private final Map<Pos, Integer> recent = new HashMap<>();
     private final Map<Pos, Integer> blockedSteps = new HashMap<>();
     private final Map<Pos, Integer> deck = new HashMap<>();
@@ -83,12 +85,15 @@ final class Fortress {
     private int heightUntil;
     private Pos heightStart;
     private int heightAfter;
+    private int roofCheck;
+    private boolean gravelLift;
     private int descendAfter;
     private int jumpUntil;
     private int bricksCooldown;
     private Pos lastProgress;
     private int climbAfter;
     private int lastBlaze;
+    private int eyesDownUntil;
     private int exposedUntil;
     private int inspectAfter;
     private int pauseUntil;
@@ -128,6 +133,7 @@ final class Fortress {
             hazards.values().removeIf(until -> until <= now);
             surfaces.values().removeIf(until -> until <= now);
             occupied.values().removeIf(until -> until <= now);
+            mined.values().removeIf(until -> until <= now);
             recent.values().removeIf(until -> until <= now);
             blockedSteps.values().removeIf(until -> until <= now);
             deck.values().removeIf(seen -> now - seen >= DECK_MEMORY);
@@ -141,6 +147,9 @@ final class Fortress {
             see(player.view().crosshair(), now);
         }
         for (var entity : player.view().entities()) {
+            if (entity.type().equals("minecraft:enderman") && entity.distance(player) < 7) {
+                eyesDownUntil = now + 35;
+            }
             if ((entity.type().equals("minecraft:blaze") || entity.type().equals("minecraft:small_fireball"))
                     && entity.distance(player) < 20) {
                 exposedUntil = now + 180;
@@ -148,17 +157,18 @@ final class Fortress {
             remember(entity, now);
         }
         if (player.onGround() && !player.inLava()) {
-            lastGround = now;
             var here = Pos.feet(player);
+            boolean settled = now == lastGround + 1 || firm(player, here);
+            lastGround = now;
             // Hand control back at each confirmed landing, including on long runs of flat ground.
-            if (walkUntil != 0 && here.equals(next) && here.distance(player) < 0.34) {
+            if (settled && walkUntil != 0 && here.equals(next) && here.distance(player) < 0.34) {
                 safe = here;
                 walkUntil = 0;
             }
             if (deck.containsKey(here.offset(0, -1, 0))) {
                 lastDeck = here;
             }
-            if (Math.abs(here.x() + 0.5 - player.x()) < 0.2 && Math.abs(here.z() + 0.5 - player.z()) < 0.2) {
+            if (settled && Math.abs(here.x() + 0.5 - player.x()) < 0.2 && Math.abs(here.z() + 0.5 - player.z()) < 0.2) {
                 surfaces.put(here, now + 120);
             }
         }
@@ -169,11 +179,29 @@ final class Fortress {
                 && !hazards.containsKey(feet.offset(0, -1, 0));
     }
 
-    void mining(BlockFace hit) {
+    void mining(BlockFace hit, int now) {
         Pos at = Pos.of(hit);
         surfaces.remove(at.offset(0, 1, 0));
         occupied.remove(at);
         deck.remove(at);
+        if (Navigator.dryGround(hit.block())) {
+            mined.put(at, now + 160);
+        }
+    }
+
+    boolean minedGap(Observation player, Pos next) {
+        if (mined.isEmpty()) {
+            return false;
+        }
+        boolean removed = false;
+        for (int dy = 0; dy >= -2; dy--) {
+            Pos floor = next.offset(0, dy, 0);
+            if (firm(player, floor.offset(0, 1, 0))) {
+                return false;
+            }
+            removed |= mined.getOrDefault(floor, 0) > player.tick();
+        }
+        return removed;
     }
 
     boolean landingBelow(Observation player) {
@@ -210,6 +238,7 @@ final class Fortress {
         if (!Navigator.dryGround(block) || Mining.falling(block)) {
             surfaces.remove(feet);
         } else if (face.face().equals("up")) {
+            mined.remove(pos);
             surfaces.put(feet, now + 120);
         }
     }
@@ -386,6 +415,26 @@ final class Fortress {
             return pursue(player, here);
         }
 
+        if (now >= roofCheck && now >= heightAfter && blocks(player) <= RESERVE + 1
+                && pickUses > PICK_RESERVE && player.count("minecraft:gravel") > 0
+                && player.health() >= 14 && now >= exposedUntil && !player.burning() && !Combat.immediateThreat(player)
+                && firm(player, here) && here.distance(player) < 0.35 && !unsafe(here)) {
+            if (player.pitch() > -80) {
+                return player.still().pitch(-90).sneaking();
+            }
+            roofCheck = now + 120;
+            var roof = player.view().crosshair();
+            // Gravel is safe on a confirmed column, never as a horizontal extension.
+            if (roof != null && roof.face().equals("down") && roof.block().equals("minecraft:netherrack")
+                    && roof.x() == here.x() && roof.z() == here.z() && roof.y() >= here.y() + 3
+                    && roof.y() <= here.y() + 5 && !nearHazard(Pos.of(roof))) {
+                heightStart = here;
+                heightUntil = now + 110;
+                pillar = new Pillar();
+                gravelLift = true;
+                return vertical(player);
+            }
+        }
         if (lastProgress == null || lastProgress.distance(player) > 3.8 || lastProgress.y() != here.y()) {
             lastProgress = here;
             climbAfter = now + 480;
@@ -439,7 +488,7 @@ final class Fortress {
                 return feet;
             }
         }
-        if (goal == null && (stuckSwaps > 0 || blocks(player) <= RESERVE + 4)
+        if (goal == null && (stuckSwaps > 0 || player.count(Mining::filler) <= RESERVE + 4)
                 && player.health() >= 14 && !player.burning() && !Combat.immediateThreat(player)) {
             for (int depth = 2; depth <= 3; depth++) {
                 Pos feet = column.offset(0, -depth, 0);
@@ -471,31 +520,46 @@ final class Fortress {
 
     boolean needsBoards(Observation player) {
         var here = Pos.feet(player);
-        return blocks(player) <= RESERVE + 1 && GatherWood.logs(player) > 0 && here.distance(player) < 0.32
+        return player.count(Mining::filler) <= RESERVE + 1 && player.count(Crafting::planks) <= 16
+                && GatherWood.logs(player) > 0 && here.distance(player) < 0.32
                 && firm(player, here) && !unsafe(here);
     }
 
     private Pos cornerBank(Observation player, Pos here) {
         int now = player.tick();
+        boolean isolated = true;
         for (int[] side : STEPS) {
-            if (supported(player, here.offset(side[0], 0, side[1]))) {
-                return null;
+            if (landing(player, here.offset(side[0], 0, side[1])) != null) {
+                isolated = false;
+                break;
             }
+        }
+        if (!isolated && player.count(Mining::filler) > RESERVE) {
+            return null;
         }
         for (int[] side : STEPS) {
             Pos gap = here.offset(side[0], 0, side[1]);
             if (unsafe(gap) || blocked(gap, now) || blocked(gap.offset(0, 1, 0), now)
-                    || blockedSteps.getOrDefault(gap, 0) > now) {
+                    || blockedSteps.getOrDefault(gap, 0) > now || landing(player, gap) != null) {
                 continue;
             }
+            Pos far = landing(player, gap.offset(side[0], 0, side[1]));
+            if (freshBank(far, now)) {
+                return gap;
+            }
             for (int sign = -1; sign <= 1; sign += 2) {
-                Pos bank = gap.offset(sign * side[1], 0, sign * side[0]);
-                if (firm(player, bank) && supported(player, bank) && blockedSteps.getOrDefault(bank, 0) <= now) {
+                Pos bank = landing(player, gap.offset(sign * side[1], 0, sign * side[0]));
+                if (freshBank(bank, now)) {
                     return gap;
                 }
             }
         }
         return null;
+    }
+
+    private boolean freshBank(Pos at, int now) {
+        return at != null && blockedSteps.getOrDefault(at, 0) <= now && recent.getOrDefault(at, 0) <= now
+                && !built.containsKey(at.offset(0, -1, 0));
     }
 
     private Pos nearbyBank(Observation player, Pos here) {
@@ -579,7 +643,7 @@ final class Fortress {
         Pos choice = null;
         boolean walking = false;
 
-        Pos corner = target == null && blocks(player) <= RESERVE + 10 ? cornerBank(player, here) : null;
+        Pos corner = target == null && player.count(Mining::filler) <= RESERVE + 10 ? cornerBank(player, here) : null;
         Pos toward = target != null ? target : corner != null ? corner : nearbyBank(player, here);
         int goalDx = toward != null ? toward.x() - here.x() : STEPS[primaryDir][0];
         int goalDz = toward != null ? toward.z() - here.z() : STEPS[primaryDir][1];
@@ -819,17 +883,17 @@ final class Fortress {
     }
 
     private static boolean extraBlock(String item) {
-        return Mining.wartBlock(item) || item.equals("minecraft:soul_soil");
+        return Mining.wartBlock(item) || item.equals("minecraft:soul_soil") || item.equals("minecraft:shroomlight");
     }
 
     private static Observation.Stack spare(Observation player) {
         var extra = player.find(Fortress::extraBlock);
-        return extra != null || player.count(Crafting::planks) <= 16 ? extra : player.find(Crafting::planks);
+        return extra != null || player.count(Crafting::planks) <= KEEP_PLANKS ? extra : player.find(Crafting::planks);
     }
 
     private static int blocks(Observation player) {
         return player.count(item -> Mining.filler(item) || extraBlock(item))
-                + Math.max(0, player.count(Crafting::planks) - 16);
+                + Math.max(0, player.count(Crafting::planks) - KEEP_PLANKS);
     }
 
     private boolean canBridge(Observation player, Pos from, Pos floor) {
@@ -854,7 +918,8 @@ final class Fortress {
                 return false;
             }
         }
-        if (supported(player, feet.offset(dz, 0, dx)) || supported(player, feet.offset(-dz, 0, -dx))
+        if (landing(player, feet.offset(dz, 0, dx)) != null || landing(player, feet.offset(-dz, 0, -dx)) != null
+                || landing(player, feet.offset(dx, 0, dz)) != null
                 || goal != null && (goal.kind() == Kind.BRICKS || goal.kind() == Kind.SPAWNER)
                 || stuckSwaps >= 1 || filler >= 20 && from.y() >= 38) {
             return true;
@@ -879,12 +944,15 @@ final class Fortress {
                 ? nearHazard(feet.offset(0, 1, 0)) || nearHazard(feet.offset(0, 2, 0))
                 : unsafe(feet);
         if (player.tick() < heightAfter || blockedHere
+                || delta > 0 && goal == null && blocks(player) <= RESERVE + 10
+                && !blocked(feet.offset(0, 2, 0), player.tick()) && !blocked(feet.offset(0, 3, 0), player.tick())
                 || delta < 0 && (player.tick() < descendAfter || built.containsKey(feet.offset(0, -1, 0)))
                 || pickUses <= PICK_RESERVE
                 || blocks(player) <= Math.max(reserve, RESERVE)) {
             return null;
         }
         if (delta > 0) {
+            gravelLift = false;
             pillar = new Pillar();
         } else if (delta < 0 && Mining.pick(player) != null) {
             shaft = new Shaft();
@@ -905,8 +973,8 @@ final class Fortress {
         if (!changed && player.tick() < heightUntil) {
             Controls action = null;
             if (pillar != null && !nearHazard(heightStart.offset(0, 2, 0))) {
-                var stack = player.count(Mining::filler) > RESERVE
-                        ? player.find(Mining::filler) : spare(player);
+                var stack = gravelLift ? player.find("minecraft:gravel"::equals)
+                        : player.count(Mining::filler) > RESERVE ? player.find(Mining::filler) : spare(player);
                 if (stack != null) {
                     action = pillar.rise(player, stack);
                 }
@@ -953,7 +1021,9 @@ final class Fortress {
             Pos at = Pos.adjacent(hit);
             var extra = spare(player);
             boolean material = player.count(Mining::filler) > RESERVE
-                    || extra != null && extra.slot() == player.selectedSlot() && blocks(player) > RESERVE;
+                    || extra != null && extra.slot() == player.selectedSlot() && blocks(player) > RESERVE
+                    || pillar != null && gravelLift && at.equals(heightStart) && hit.face().equals("up")
+                    && Navigator.dryGround(hit.block()) && !Mining.falling(hit.block());
             boolean place = material
                     && !Mining.liquid(hit.block()) && !nearHazard(at)
                     && (pillar != null || passage != null || canBridge(player, Pos.of(hit), at));
@@ -993,6 +1063,9 @@ final class Fortress {
         }
         float yaw = -90 + i % 12 * 30 + (i >= 12 ? 15 : 0);
         float pitch = i < 12 ? (i % 3 == 0 ? 32 : 0) : (i & 1) == 0 ? -9 : 15;
+        if (player.tick() < eyesDownUntil && player.tick() >= exposedUntil) {
+            pitch = 52;
+        }
         return Controls.look(yaw, pitch).sneaking();
     }
 
