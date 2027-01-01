@@ -7,6 +7,7 @@ final class Obsidian {
     private static final String OBSIDIAN = "minecraft:obsidian";
     private static final String WATER = "minecraft:water_bucket";
     private static final String LAVA = "minecraft:lava";
+    private static final String PICK = "minecraft:diamond_pickaxe";
     private final OreMiner tunnel = new OreMiner(-54);
     private final Navigator shore = new Navigator();
     private final Map<Pos, Integer> cooled = new HashMap<>();
@@ -26,10 +27,10 @@ final class Obsidian {
     private int pickupUntil;
     private int scan;
     private boolean mining;
-    private Pos wetTarget;
     private int toolBefore;
     private int waterAfter;
     private int stopDigging;
+    private int resumeUntil;
 
     boolean digging(Observation player) {
         return target != null && mining && player.tick() <= deadline
@@ -38,31 +39,25 @@ final class Obsidian {
 
     Controls tend(Observation player) {
         if (source == null) {
-            return player.tick() < draining ? player.still().sneaking() : null;
+            if (player.tick() >= draining) {
+                return resume(player);
+            }
+            var drop = player.inWater() ? null : collect(player);
+            return drop != null ? drop : player.still().sneaking();
         }
         int age = player.tick() - poured;
-        if (wetTarget != null && age >= 2 && player.count(WATER) == 0) {
-            var pick = player.find("minecraft:diamond_pickaxe"::equals);
-            if (stopDigging == 0 && (pick == null || pick.durability() < toolBefore
-                    || player.count(OBSIDIAN) > picked || source.distance(player) > 1.5 || age > 220)) {
-                stopDigging = age + 12;
-            }
-            if (stopDigging == 0) {
-                if (pick.slot() != player.selectedSlot()) {
-                    return Crafting.equip(player, pick.slot()).sneaking();
-                }
-                var mine = Pos.aim(player, wetTarget.x() + 0.5, wetTarget.y() + 0.92,
-                        wetTarget.z() + 0.5).sneaking();
-                return mine.mine();
-            }
-            if (age < stopDigging) {
-                return wetTarget.aim(player).sneaking();
+        if (target != null && age >= 2 && player.count(WATER) == 0) {
+            var dig = mineInCurrent(player, age);
+            if (dig != null) {
+                return dig;
             }
         }
-        if (player.count(WATER) > 0 && age > 4 || age > (wetTarget != null ? 310 : 110)) {
-            var look = wetTarget != null ? wetTarget : lake;
-            if (wetTarget != null) {
-                wetTarget = null;
+        if (player.count(WATER) > 0 && age > 4 || age > (target != null ? 310 : 110)) {
+            var look = target != null ? target : lake;
+            if (target != null) {
+                if (age < 10) {
+                    waterAfter = player.tick() + 350;
+                }
                 target = null;
                 mining = false;
                 stopDigging = 0;
@@ -89,16 +84,81 @@ final class Obsidian {
         return closer ? aim.move(true, player.inWater()) : aim.sneaking();
     }
 
+    private Controls mineInCurrent(Observation player, int age) {
+        if (stopDigging == 0) {
+            var pick = player.find(PICK::equals);
+            var hit = player.view().crosshair();
+            if (player.count(OBSIDIAN) > picked || pick != null && pick.durability() < toolBefore) {
+                stopDigging = age + 14;
+                pickupUntil = player.tick() + 105;
+                resumeUntil = player.tick() + 400;
+            } else if (pick == null || source.distance(player) > 3.2 || supporting(player, target)
+                    || Math.abs(player.y() - source.y()) > 0.5 || age > 225
+                    || hit != null && !target.matches(hit) && !hit.block().equals("minecraft:water")) {
+                waterAfter = player.tick() + 350;
+                stopDigging = age;
+            } else if (pick.slot() != player.selectedSlot()) {
+                return Crafting.equip(player, pick.slot()).sneaking();
+            } else {
+                return holdPosition(player, targetSurface(player)).mine();
+            }
+        }
+        return age < stopDigging ? holdPosition(player, source.aim(player)) : null;
+    }
+
+    private Controls holdPosition(Observation player, Controls aim) {
+        // The current flows away from the block. Walk into it without stepping onto the target.
+        if (player.inWater() && player.onGround() && !Explore.unsafe(player, aim.yaw())) {
+            return aim.move(source.distance(player) > 1.5, false);
+        }
+        return aim.sneaking();
+    }
+
+    private Controls resume(Observation player) {
+        // A bucket refill can interrupt mining while the current is still moving us.
+        if (player.tick() >= resumeUntil && !player.inWater()) {
+            return null;
+        }
+        int count = player.count(OBSIDIAN);
+        if (count == 0 || count >= 10) {
+            resumeUntil = 0;
+            return null;
+        }
+        if (player.inWater() && player.count(WATER) == 0 && player.count("minecraft:bucket") > 0) {
+            resumeUntil = player.tick() + 400;
+        }
+        if (player.inWater() || !player.onGround() || player.food() < 14 || player.health() < 12
+                || player.count(WATER) == 0 || player.count(PICK) == 0) {
+            return null;
+        }
+        return step(player, true);
+    }
+
     Controls step(Observation player) {
+        return step(player, false);
+    }
+
+    private Controls step(Observation player, boolean local) {
         if (target != null) {
             return extract(player);
+        }
+        var drop = collect(player);
+        if (drop != null) {
+            return drop;
         }
         if (player.tick() % 100 == 0) {
             skipped.values().removeIf(end -> end < player.tick());
             cooled.values().removeIf(end -> end < player.tick());
             missed.values().removeIf(end -> end < player.tick());
         }
-        double nearest = 13;
+        // A freshly opened hole can expose lava between us and the next block.
+        if (player.onGround() && player.tick() < pickupUntil + 10 && pickupUntil > 0) {
+            var pour = cool(player, 2.4);
+            if (pour != null) {
+                return pour;
+            }
+        }
+        double nearest = local ? 4.15 : 13;
         for (var face : player.view().blocks()) {
             if (!face.block().equals(OBSIDIAN)) {
                 continue;
@@ -126,7 +186,7 @@ final class Obsidian {
             mining = false;
             return target.aim(player);
         }
-        if (deposit != null) {
+        if (!local && deposit != null) {
             if (player.tick() < approachDeadline && deposit.distance(player) > 2.8) {
                 return shore.toward(player, deposit.x() + 0.5, deposit.z() + 0.5, 2.5);
             }
@@ -137,8 +197,11 @@ final class Obsidian {
         if (scan > 0) {
             return Controls.look(--scan * 72, 41);
         }
+        if (local) {
+            return null;
+        }
         if (player.onGround() && player.count(WATER) > 0) {
-            var pour = cool(player);
+            var pour = cool(player, 7);
             if (pour != null) {
                 return pour;
             }
@@ -146,14 +209,14 @@ final class Obsidian {
         return tunnel.step(player);
     }
 
-    private Controls cool(Observation player) {
-        if (lake == null || attempts++ > 65) {
+    private Controls cool(Observation player, double radius) {
+        if (lake == null || attempts++ > 65 || lake.distance(player) > radius) {
             if (lake != null) {
                 cooled.put(lake, player.tick() + 200);
             }
             lake = null;
             attempts = 0;
-            double best = 7;
+            double best = radius;
             for (var face : player.view().blocks()) {
                 if (!face.block().equals(LAVA) || !face.face().equals("up")
                         || face.y() >= player.y() || face.y() < player.y() - 2.1) {
@@ -215,33 +278,46 @@ final class Obsidian {
                 && Math.abs(pos.z() + 0.5 - player.z()) < 0.82;
     }
 
+    private Controls collect(Observation player) {
+        if (player.tick() >= pickupUntil || player.count(OBSIDIAN) >= 10 || !player.onGround()) {
+            return null;
+        }
+        Observation.SeenEntity nearest = null;
+        double distance = 4.5;
+        for (var entity : player.view().entities()) {
+            if (!OBSIDIAN.equals(entity.item()) || Math.abs(entity.hitY() - player.y()) > 1.4) {
+                continue;
+            }
+            double range = Math.hypot(entity.hitX() - player.x(), entity.hitZ() - player.z());
+            if (range < distance && !Explore.unsafe(player, entity.aim(player).yaw())) {
+                nearest = entity;
+                distance = range;
+            }
+        }
+        return nearest == null ? null : nearest.aim(player).move(distance > 0.45, false).sneaking();
+    }
+
+    private Controls targetSurface(Observation player) {
+        return Pos.aim(player, target.x() + 0.5, target.y() + 0.95, target.z() + 0.5);
+    }
+
     private Controls soak(Observation player) {
         var water = player.find(WATER::equals);
-        var pick = player.find("minecraft:diamond_pickaxe"::equals);
-        var feet = Pos.feet(player);
-        if (water == null || pick == null || player.tick() > approachUntil
-                || feet.distance(player) > 0.65 || target.y() != feet.y() - 1
-                || target.distance(player) > 1.6) {
-            waterAfter = player.tick() + 55;
-            return target.aim(player).sneaking();
-        }
-        if (feet.distance(player) > 0.12) {
-            return feet.aim(player).move(true, false).sneaking();
-        }
-        var down = Controls.look(player.yaw(), 90).sneaking();
+        var pick = player.find(PICK::equals);
+        var down = targetSurface(player).sneaking();
         if (!Mining.aligned(player, down)) {
             return down;
         }
         var hit = player.view().crosshair();
-        if (!feet.offset(0, -1, 0).matches(hit) || !hit.face().equals("up") || !Navigator.dryGround(hit.block())) {
+        if (water == null || pick == null || !target.matches(hit) || !hit.face().equals("up")
+                || !hit.block().equals(OBSIDIAN)) {
             waterAfter = player.tick() + 55;
-            return target.aim(player).sneaking();
+            return down;
         }
         if (water.slot() != player.selectedSlot()) {
             return Crafting.equip(player, water.slot()).sneaking();
         }
-        wetTarget = target;
-        source = feet;
+        source = target.offset(0, 1, 0);
         poured = player.tick();
         toolBefore = pick.durability();
         stopDigging = 0;
@@ -256,37 +332,36 @@ final class Obsidian {
             return player.still();
         }
         var hit = player.view().crosshair();
-        var aim = Pos.aim(player, target.x() + 0.5, target.y() + 0.95, target.z() + 0.5);
+        var aim = targetSurface(player);
         Pos feet = Pos.feet(player);
-        if (!mining && player.tick() >= waterAfter && player.onGround()
-                && target.y() == feet.y() - 1 && target.distance(player) <= 1.6
-                && Math.abs(target.x() - feet.x()) <= 1 && Math.abs(target.z() - feet.z()) <= 1) {
+        if (!mining && player.tick() >= waterAfter && player.onGround() && player.tick() <= approachUntil
+                && target.y() == feet.y() - 1 && target.distance(player) <= 2.4) {
             return soak(player);
         }
         if (target.matches(hit) && hit.block().equals(OBSIDIAN)) {
             if (!mining && player.tick() < approachUntil && player.onGround() && target.distance(player) > 1.2
-                    && target.y() == Pos.feet(player).y() - 1 && !Explore.unsafe(player, aim.yaw())) {
+                    && (target.y() == feet.y() - 1 || target.y() == feet.y()) && !Explore.unsafe(player, aim.yaw())) {
                 return aim.move(true, false).sneaking();
             }
             mining = true;
             pickupUntil = player.tick() + 45;
             return Mining.breakBlock(player).sneaking();
         }
+        if (mining) {
+            var drop = collect(player);
+            if (drop != null) {
+                return drop;
+            }
+        }
         if (!Mining.aligned(player, aim)) {
             return aim.sneaking();
         }
-        if (!mining && hit != null && hit.y() >= Pos.feet(player).y() && Navigator.dryGround(hit.block())
+        if (!mining && hit != null && hit.y() >= feet.y() && Navigator.dryGround(hit.block())
                 && !hit.block().equals("minecraft:bedrock") && !hit.block().equals(OBSIDIAN)
                 && !supporting(player, Pos.of(hit)) && !Explore.unsafe(player, player.yaw())) {
             return Mining.breakBlock(player).sneaking();
         }
         if (mining && player.tick() < pickupUntil) {
-            for (var entity : player.view().entities()) {
-                if (OBSIDIAN.equals(entity.item())) {
-                    aim = entity.aim(player);
-                    break;
-                }
-            }
             return aim.move(target.distance(player) > 0.52 && !Explore.unsafe(player, aim.yaw()), false).sneaking();
         }
         skipped.put(target, player.tick() + 160);
