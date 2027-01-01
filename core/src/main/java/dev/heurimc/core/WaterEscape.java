@@ -221,10 +221,7 @@ final class WaterEscape {
             if (Mining.aligned(player, ahead) && player.view().crosshair() != null) {
                 var hit = player.view().crosshair();
                 if (hit.block().equals("minecraft:water")) {
-                    int idx = cardinalIndex(heading);
-                    if (idx >= 0) {
-                        waterDirMask |= 1 << idx;
-                    }
+                    waterDirMask |= 1 << cardinalIndex(heading);
                     if (player.tick() - lastProgress > 36 && player.horizontalCollision()) {
                         waterPinTicks++;
                     }
@@ -326,7 +323,7 @@ final class WaterEscape {
         pinMode = PinMode.DIVE;
         pinStart = Pos.feet(player);
         pinStartY = player.y();
-        pinYaw = pickPinHeading(player, pinAttempt);
+        pinYaw = pickPinHeading();
         pinUntil = player.tick() + 40;
         pinSubTicks = 0;
         pinGroundTicks = 0;
@@ -409,7 +406,7 @@ final class WaterEscape {
             return Controls.look(pinYaw, -5).run();
         }
 
-        // PinMode.DIVE: release jump to sink below submerged rim, inspect lower space, or engage swim pose.
+        // Releasing jump lets the swimmer sink below the rim.
         pinSubTicks++;
         if (player.onGround()) {
             pinGroundTicks++;
@@ -425,7 +422,7 @@ final class WaterEscape {
         if (player.onGround() && player.y() >= pinStartY - 0.35) {
             if (player.air() < 300 && player.food() > 6) {
                 pinMode = PinMode.SWIM_GAP;
-                pinYaw = pickPinHeading(player, pinAttempt);
+                pinYaw = pickPinHeading();
                 pinSubTicks = 0;
                 pinUntil = now + 28;
                 return stepPinRecovery(player, crossing);
@@ -442,14 +439,14 @@ final class WaterEscape {
         }
         if (player.horizontalCollision()) {
             if (++pinWallTicks >= 6) {
-                pinYaw = nextOpenSubmergedYaw(player, pinYaw);
+                pinYaw = submergedHeading(player, pinYaw + 90);
                 pinWallTicks = 0;
             }
         } else {
             pinWallTicks = 0;
         }
         if (pinSubTicks == 7) {
-            pinYaw = pickSubmergedHeading(player, pinYaw);
+            pinYaw = submergedHeading(player, pinYaw);
         }
         float pitch = player.y() > pinStartY - 0.95 ? 24 : 5;
         if (player.food() > 6 && !player.horizontalCollision() && player.air() < 300) {
@@ -458,62 +455,37 @@ final class WaterEscape {
         return Controls.look(pinYaw, pitch).move(true, false);
     }
 
-    private float pickPinHeading(Observation player, int attempt) {
+    private float pickPinHeading() {
         if (waterDirMask != 0) {
-            int count = Integer.bitCount(waterDirMask);
-            int pick = attempt % count;
-            int seen = 0;
+            int pick = pinAttempt % Integer.bitCount(waterDirMask);
             for (int i = 0; i < 4; i++) {
-                if ((waterDirMask & (1 << i)) != 0) {
-                    if (seen++ == pick) {
-                        return i * 90;
-                    }
+                if ((waterDirMask & (1 << i)) != 0 && pick-- == 0) {
+                    return i * 90;
                 }
             }
         }
-        return (((int) Math.rint(heading / 90) + attempt) & 3) * 90;
+        return ((cardinalIndex(heading) + pinAttempt) & 3) * 90;
     }
 
-    private float pickSubmergedHeading(Observation player, float fallback) {
+    private float submergedHeading(Observation player, float fallback) {
         Pos feet = Pos.feet(player);
-        int start = Math.max(0, cardinalIndex(fallback));
+        int start = cardinalIndex(fallback);
+        int lowGap = -1;
         for (int i = 0; i < 4; i++) {
             int idx = (start + i) & 3;
             int[] dir = CARDINALS[idx];
-            if (!pocket.knownSolid(feet.offset(dir[0], 0, dir[1]))
-                    && !pocket.knownSolid(feet.offset(dir[0], 1, dir[1]))) {
+            var next = feet.offset(dir[0], 0, dir[1]);
+            if (pocket.knownSolid(next)) {
+                continue;
+            }
+            if (!pocket.knownSolid(next.offset(0, 1, 0))) {
                 return idx * 90;
             }
-        }
-        for (int i = 0; i < 4; i++) {
-            int idx = (start + i) & 3;
-            int[] dir = CARDINALS[idx];
-            if (!pocket.knownSolid(feet.offset(dir[0], 0, dir[1]))) {
-                return idx * 90;
+            if (lowGap < 0) {
+                lowGap = idx;
             }
         }
-        return fallback;
-    }
-
-    private float nextOpenSubmergedYaw(Observation player, float current) {
-        Pos feet = Pos.feet(player);
-        int start = Math.max(0, cardinalIndex(current));
-        for (int i = 1; i <= 4; i++) {
-            int idx = (start + i) & 3;
-            int[] dir = CARDINALS[idx];
-            if (!pocket.knownSolid(feet.offset(dir[0], 0, dir[1]))
-                    && !pocket.knownSolid(feet.offset(dir[0], 1, dir[1]))) {
-                return idx * 90;
-            }
-        }
-        for (int i = 1; i <= 4; i++) {
-            int idx = (start + i) & 3;
-            int[] dir = CARDINALS[idx];
-            if (!pocket.knownSolid(feet.offset(dir[0], 0, dir[1]))) {
-                return idx * 90;
-            }
-        }
-        return (current + 90) % 360;
+        return lowGap >= 0 ? lowGap * 90 : fallback % 360;
     }
 
     private static boolean offCenter(Observation player, Pos cell) {
@@ -527,8 +499,7 @@ final class WaterEscape {
     }
 
     private static int cardinalIndex(float yaw) {
-        int norm = ((Math.round(yaw / 90.0f) % 4) + 4) % 4;
-        return norm;
+        return Math.round(yaw / 90.0f) & 3;
     }
 
     private static boolean clearableUnarmed(String block) {
