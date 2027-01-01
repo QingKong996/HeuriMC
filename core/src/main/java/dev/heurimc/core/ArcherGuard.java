@@ -12,6 +12,9 @@ final class ArcherGuard {
     private int crowdedUntil;
     private int durability;
     private int blocked = -100;
+    private SeenEntity skeleton;
+    private int skeletonSeen = -100;
+    private Pos skeletonBlock;
     private int braceUntil;
     private int closeShotUntil = -100;
     private SeenEntity pillager;
@@ -32,13 +35,18 @@ final class ArcherGuard {
         };
     }
 
-    boolean observe(Observation player, int struckAt) {
+    boolean observe(Observation player, int struckAt, boolean guarded) {
         int now = player.tick();
         int shooters = 0;
         double nearest = 18;
         for (var entity : player.view().entities()) {
             if (archer(entity.type()) && entity.distance(player) < 16) {
                 shooters++;
+                if (entity.type().equals("minecraft:skeleton") && player.dimension().equals("minecraft:overworld")
+                        && (skeletonSeen != now || entity.distance(player) < skeleton.distance(player))) {
+                    skeleton = entity;
+                    skeletonSeen = now;
+                }
                 if (entity.type().equals("minecraft:pillager")
                         && (pillagerSeen != now || entity.distance(player) < pillager.distance(player))) {
                     pillager = entity;
@@ -78,6 +86,8 @@ final class ArcherGuard {
                 shieldHit = now == observed + 1 && durability > stack.durability();
                 if (shieldHit && recent(player)) {
                     blocked = now;
+                    skeletonBlock = guarded && now - skeletonSeen <= 8 && now >= crowdedUntil && now - pillagerSeen > 16
+                            ? Pos.feet(player) : null;
                 }
                 durability = stack.durability();
                 break;
@@ -158,6 +168,18 @@ final class ArcherGuard {
 
     Controls incoming(Observation player) {
         return player.tick() < braceUntil ? bearing : null;
+    }
+
+    // A shooter below a ledge can fire again during the stalled-target bypass.
+    Controls skeletonShot(Observation player) {
+        int elapsed = player.tick() - blocked;
+        if (skeletonBlock == null || elapsed < 48 || elapsed > 66 || player.health() > 8 || player.tick() < crowdedUntil
+                || !player.dimension().equals("minecraft:overworld") || !player.equipped("minecraft:shield")
+                || !player.onGround() || player.inWater() || player.inLava() || skeletonBlock.distance(player) > 2.5
+                || Math.abs(skeletonBlock.y() - player.y()) > 1.5 || skeleton.distance(player) > 10) {
+            return null;
+        }
+        return skeleton.aim(player);
     }
 
     // Vines can hide the shooter throughout a reload. A fresh impact can renew the guard, a lodged arrow cannot.

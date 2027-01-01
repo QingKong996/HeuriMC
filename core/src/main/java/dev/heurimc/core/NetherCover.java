@@ -18,6 +18,13 @@ final class NetherCover {
     private int closeAt = -100;
     private int braceUntil;
     private int shotAt = -100;
+    private Pos impact;
+    private int reloadAt;
+    private int witherSeen = -100;
+    private int witherSince;
+    private int witherBlock = -100;
+    private int crowdedUntil;
+    private int swingAt = -100;
 
     void observe(Observation player, int struckAt, boolean shieldHit) {
         int now = player.tick();
@@ -40,14 +47,38 @@ final class NetherCover {
         if (support != null && !building(player)) {
             support = null;
         }
+        int withers = 0;
+        double nearestWither = 4;
+        boolean projectile = false;
         for (var entity : player.view().entities()) {
+            if (entity.type().equals("minecraft:wither_skeleton") && entity.distance(player) <= 3.5) {
+                withers++;
+                nearestWither = Math.min(nearestWither, entity.distance(player));
+            }
+            if (entity.type().endsWith("fireball") && entity.distance(player) < 4
+                    || entity.type().equals("minecraft:arrow") && entity.distance(player) < 1) {
+                projectile = true;
+            }
             if (entity.type().equals("minecraft:piglin") && entity.distance(player) < 8
                     && (now != piglinSeen || entity.distance(player) < piglin.distance(player))) {
                 piglin = entity;
                 piglinSeen = now;
             }
         }
-        if (piglin == null || now - piglinSeen > 12) {
+        if (withers > 0) {
+            if (now - witherSeen > 8) {
+                witherSince = now;
+                witherBlock = -100;
+            }
+            witherSeen = now;
+            if (withers > 1) {
+                crowdedUntil = now + 8;
+            }
+            if (shieldHit && nearestWither < 2.5 && !projectile) {
+                witherBlock = now;
+            }
+        }
+        if (piglin == null || withers > 0 || now - piglinSeen > 12 && !reloading(player)) {
             return;
         }
         if (piglinSeen == now && piglin.distance(player) < 4.6) {
@@ -56,13 +87,19 @@ final class NetherCover {
             }
             closeAt = now;
         }
-        if (now - struckAt < 30 && struckAt > shotAt) {
+        if (now - struckAt < 12 && struckAt > shotAt) {
             shotAt = struckAt;
+            impact = feet;
+            reloadAt = shotAt + 32;
             braceUntil = Math.max(braceUntil, struckAt + 30);
         }
         if (shieldHit && (now < braceUntil || now - shotAt <= 72)) {
             shotAt = now;
-            braceUntil = now + (piglin.distance(player) < 4 ? 8 : 0);
+            impact = feet;
+            // A close hit can be followed by another swing. A distant block leaves time for a meal.
+            boolean close = piglin.distance(player) < 4.6;
+            braceUntil = close ? Math.max(braceUntil, now + 26) : now;
+            reloadAt = now + (close ? 32 : 36);
         }
     }
 
@@ -72,19 +109,49 @@ final class NetherCover {
     }
 
     boolean approachingPiglin(Observation player, SeenEntity entity) {
-        return entity.type().equals("minecraft:piglin") && player.tick() - closeAt > 40
-                && entity.distance(player) < 4.6 && !wearingGold(player);
+        int now = player.tick();
+        return entity.type().equals("minecraft:piglin") && entity.distance(player) < 4.6
+                && (now - closeAt > 40 || now - closeAt > 6 && now - shotAt <= 72)
+                && !wearingGold(player);
+    }
+
+    private boolean reloading(Observation player) {
+        int now = player.tick();
+        return impact != null && now >= reloadAt && now - shotAt <= 72 && now - piglinSeen <= 100
+                && impact.distance(player) < 4 && Math.abs(impact.y() - player.y()) < 2
+                && player.equipped("minecraft:shield");
     }
 
     SeenEntity guardPiglin(Observation player) {
         int now = player.tick();
-        if (piglin == null || piglin.distance(player) > 9) {
+        if (piglin == null || piglin.distance(player) > 9 || now == witherSeen) {
             return null;
         }
-        // Eating can hide the shooter for an entire reload. Predict only one follow-up near the last sighting.
-        int elapsed = now - shotAt;
-        boolean reloaded = elapsed >= 39 && elapsed <= 72 && piglinSeen >= shotAt - 12;
-        return now < braceUntil && now - piglinSeen <= 24 || reloaded ? piglin : null;
+        return now < braceUntil && now - piglinSeen <= 24 || reloading(player) ? piglin : null;
+    }
+
+    Controls guardWither(Observation player, SeenEntity target, int lastHit) {
+        int now = player.tick();
+        if (now != witherSeen || !target.type().equals("minecraft:wither_skeleton")
+                || !player.equipped("minecraft:shield") || target.distance(player) > 3) {
+            return null;
+        }
+        int sinceBlock = now - witherBlock;
+        boolean crowded = now < crowdedUntil;
+        // Allow time to lower the shield and swing, then raise it before the next melee contact.
+        boolean counter = witherBlock > lastHit && sinceBlock <= 3 && (!crowded || sinceBlock >= 1);
+        boolean reach = !crowded && target.distance(player) >= 2.5 && sinceBlock > 22;
+        boolean timeout = now - Math.max(witherSince, lastHit) >= (crowded ? 26 : 22);
+        boolean centered = target.equals(player.view().targeted());
+        if (timeout || now == swingAt && centered) {
+            return null;
+        }
+        if ((counter || reach) && centered && player.attackReady() && now - lastHit >= 10) {
+            swingAt = now + 1;
+            return null;
+        }
+        var aim = centered ? player.still() : target.aim(player);
+        return target.distance(player) < 1.8 && !counter ? shield(player, aim) : aim.interact().sneaking();
     }
 
     Controls backstep(Observation player, Controls aim) {
@@ -152,6 +219,14 @@ final class NetherCover {
             return look;
         }
         var stack = player.find(Mining::filler);
+        // An earlier landing block can already form the bottom half of the screen.
+        if (support.y() < origin.y() && support.offset(0, 1, 0).matches(hit)
+                && Mining.filler(hit.block()) && Navigator.dryGround(hit.block())
+                && player.view().targeted() == null && openFlank(player)) {
+            support = Pos.of(hit);
+            footing.remove(support);
+            return Pos.aim(player, support.x() + 0.5, support.y() + 0.99, support.z() + 0.5).sneaking();
+        }
         if (stack == null || player.view().targeted() != null || !support.matches(hit)
                 || !hit.face().equals("up") || !Navigator.dryGround(hit.block()) || Mining.falling(hit.block())) {
             support = null;

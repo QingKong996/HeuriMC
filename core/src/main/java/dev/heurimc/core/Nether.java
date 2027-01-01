@@ -147,8 +147,16 @@ final class Nether {
             var below = new Pos((int) Math.floor(player.x()), footing.y(), (int) Math.floor(player.z()));
             boolean overGround = player.y() >= footing.y() - 0.05 && fortress.firm(player, below);
             if (overGround && (footing.distance(player) <= 0.22 || player.equipped("minecraft:shield")
-                    && (action.use() || action.attack() || action.hotbar() >= 0 || action.click() != null))) {
+                    && (action.use() || action.attack() || action.hotbar() >= 0 || action.click() != null
+                    || !action.forward() && !action.backward() && footing.distance(player) < 1.45))) {
                 return action;
+            }
+            if (!overGround && player.y() >= footing.y() && footing.distance(player) < 1.6
+                    && player.equipped("minecraft:shield") && (action.use() || action.attack())
+                    && Math.abs(Math.IEEEremainder(action.yaw() - footing.aim(player).yaw(), 360)) < 68
+                    && player.view().entities().stream().anyMatch(entity -> entity.type().equals("minecraft:fireball")
+                    && entity.distance(player) < 7)) {
+                return action.move(true, false);
             }
             if (!overGround && (footing.distance(player) > 0.54 || player.y() < footing.y() - 0.35)) {
                 var rescue = catchEdge(player);
