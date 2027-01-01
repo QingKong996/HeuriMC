@@ -97,6 +97,8 @@ final class Supplies {
             case "minecraft:feather", "minecraft:flint" -> player.count(item) < arrowBatches(player);
             case "minecraft:gravel" -> player.count(item) == 0 && player.count("minecraft:flint") < arrowBatches(player);
             case "minecraft:coal", "minecraft:charcoal" -> player.count(item) < 8;
+            case "minecraft:raw_gold" -> !occupied(player, 36) && player.count(item) < 4;
+            case "minecraft:raw_iron" -> player.equipped("minecraft:iron_chestplate") && player.count(item) < 13;
             case HAY, "minecraft:wheat" -> Food.ready(player) < Food.TRIP_POINTS;
             default -> Food.edible(item) && Food.ready(player) < Food.TRIP_POINTS;
         };
@@ -213,11 +215,18 @@ final class Supplies {
         var sword = ready >= 15 && wanted(player, "minecraft:string")
                 ? player.find(item -> item.endsWith("_sword")) : null;
         boolean gravel = ready >= 15 && player.count("minecraft:feather") > 0 && wanted(player, "minecraft:gravel");
+        boolean extras = player.y() < 34 && player.equipped("minecraft:iron_chestplate")
+                && player.count("minecraft:obsidian") == 0 && player.count("minecraft:water_bucket") > 0;
+        boolean iron = extras && player.count("minecraft:raw_iron") + player.count("minecraft:iron_ingot") < 13;
+        boolean gold = extras && !occupied(player, 36)
+                && player.count("minecraft:raw_gold") + player.count("minecraft:gold_ingot") < 4
+                && player.inventory().stream().anyMatch(s -> s.durability() > 9
+                && (s.item().equals("minecraft:iron_pickaxe") || s.item().equals("minecraft:diamond_pickaxe")));
         if (material != null && (player.tick() > mineUntil || material.distance(player) > 4)) {
             skip.put(material, player.tick() + 240);
             material = null;
         }
-        if (sword == null && !gravel && !fuel) {
+        if (sword == null && !gravel && !fuel && !iron && !gold) {
             material = null;
             return null;
         }
@@ -225,13 +234,15 @@ final class Supplies {
         for (var face : player.view().blocks()) {
             String block = face.block();
             boolean web = block.equals("minecraft:cobweb") && sword != null;
-            if (!web && !(gravel && block.equals("minecraft:gravel"))
+            boolean metal = iron && block.endsWith("iron_ore") || gold && block.endsWith("gold_ore");
+            if (!web && !metal && !(gravel && block.equals("minecraft:gravel"))
                     && !(fuel && block.endsWith("coal_ore"))) {
                 continue;
             }
             Pos pos = Pos.of(face);
             if (material != null && !material.equals(pos) || skip.containsKey(pos) || pos.y() < Math.floor(player.y())
-                    || Math.hypot(pos.distance(player), pos.y() + 0.5 - player.eyeY()) > 3.5) {
+                    || Math.hypot(pos.distance(player), pos.y() + 0.5 - player.eyeY()) > 3.5
+                    || metal && (pos.distance(player) > 2.7 || exposed(player, pos))) {
                 continue;
             }
             if (material == null) {
@@ -257,5 +268,15 @@ final class Supplies {
             material = null;
         }
         return null;
+    }
+
+    private static boolean exposed(Observation player, Pos ore) {
+        for (var face : player.view().blocks()) {
+            if (Mining.liquid(face.block()) && face.y() >= ore.y()
+                    && Math.abs(face.x() - ore.x()) + Math.abs(face.z() - ore.z()) <= 1) {
+                return true;
+            }
+        }
+        return false;
     }
 }

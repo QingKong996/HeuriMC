@@ -168,7 +168,7 @@ public final class SurvivalPolicy implements Policy {
         if (portal.building()) {
             return portal.step(player);
         }
-        var forage = supplies.forage(player);
+        var forage = obsidian.digging(player) ? null : supplies.forage(player);
         if (forage != null) {
             return forage;
         }
