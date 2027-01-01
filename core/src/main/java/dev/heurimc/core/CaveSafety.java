@@ -23,6 +23,7 @@ final class CaveSafety {
     private int evacuateStall;
     private Pos cactus;
     private int cactusUntil;
+    private int lavaSeen = -1;
     private Pos anchor;
     private int outside;
     private int anchorStall;
@@ -531,6 +532,9 @@ final class CaveSafety {
                 continue;
             }
             if (Mining.liquid(face.block())) {
+                if (face.block().equals("minecraft:lava")) {
+                    lavaSeen = tick;
+                }
                 floor.remove(Pos.of(face));
                 continue;
             }
@@ -561,6 +565,15 @@ final class CaveSafety {
             }
         }
         boolean moving = action.forward() || action.backward();
+        if (moving && lavaSeen == tick) {
+            double yaw = Math.toRadians(action.yaw() + (action.backward() ? 180 : 0));
+            double sx = -Math.sin(yaw), sz = Math.cos(yaw);
+            for (var face : player.view().blocks()) {
+                if (Explore.crossesLava(player, face, sx, sz)) {
+                    return action.move(false, false).sneaking();
+                }
+            }
+        }
         boolean overGap = minedGap(feet.x(), feet.y(), feet.z(), tick);
         if (!moving && !action.jump() && !action.sneak() && !mined.isEmpty()
                 && !hasSafeFloor(feet.x(), feet.y(), feet.z(), tick)) {

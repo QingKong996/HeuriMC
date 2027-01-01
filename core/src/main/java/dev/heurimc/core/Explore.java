@@ -8,6 +8,9 @@ final class Explore {
     private final Map<Pos, Integer> coarseVisits = new HashMap<>();
     private final Map<Pos, Integer> macroVisits = new HashMap<>();
     private final byte[] terrain = new byte[13 * 13];
+    private final boolean[] lavaBuffer = new boolean[13 * 13];
+    private Pos surveyOrigin;
+    private boolean lavaSeen;
     private final Navigator detour = new Navigator();
     private final CaveExit caveExit = new CaveExit();
     private final boolean trees;
@@ -241,7 +244,15 @@ final class Explore {
         }
         stuck = player.horizontalCollision() ? stuck + 1 : 0;
         if (stuck > 14 || unsafe(player, heading)) {
-            heading = trees && hasExpedition ? steerAround(55) : (heading + 109) % 360;
+            float turn = trees && hasExpedition ? steerAround(55) : (heading + 109) % 360;
+            if (lavaSeen && (unsafe(player, turn) || lavaInDirection(player, turn))) {
+                turn = (heading - 109) % 360;
+                if (unsafe(player, turn) || lavaInDirection(player, turn)) {
+                    turn = (heading + 180) % 360;
+                    nextScan = walkTicks;
+                }
+            }
+            heading = turn;
             stuck = 0;
             return Controls.look(heading, 25).move(false, player.inWater());
         }
@@ -534,6 +545,12 @@ final class Explore {
     }
 
     private void consider(Observation player) {
+        // A later view in the same sweep can reveal a pool beside the leading route.
+        if (lavaInDirection(player, candidate)) {
+            best = -100;
+            candidate = heading;
+            candidateFoliage = false;
+        }
         Pos currentMacro = macroRegion(player.x(), player.z());
         double minDist = trees ? 2.5 : 0.65;
         double maxUp = trees ? 8.0 : 5.0;
@@ -568,7 +585,7 @@ final class Explore {
                 score -= 9;
             }
             if (lavaInDirection(player, yaw)) {
-                score -= 30;
+                continue;
             }
             if (!foliage && waterInDirection(player, yaw, false)) {
                 if (!trees) {
@@ -603,17 +620,28 @@ final class Explore {
 
     private void shoreline(Observation player) {
         java.util.Arrays.fill(terrain, (byte) 0);
-        int px = (int) Math.floor(player.x());
-        int pz = (int) Math.floor(player.z());
+        var feet = Pos.feet(player);
+        if (scan == 0 || scan == 360 || !feet.equals(surveyOrigin)) {
+            if (lavaSeen) {
+                java.util.Arrays.fill(lavaBuffer, false);
+                lavaSeen = false;
+            }
+            surveyOrigin = feet;
+        }
         for (var face : player.view().blocks()) {
-            int dx = face.x() - px, dz = face.z() - pz;
+            int dx = face.x() - feet.x(), dz = face.z() - feet.z();
             if (Math.abs(dx) > 6 || Math.abs(dz) > 6) {
                 continue;
             }
             int index = (dx + 6) * 13 + dz + 6;
             if (face.block().equals("minecraft:lava")
                     && face.y() >= player.y() - 4 && face.y() <= player.y() + 2) {
-                terrain[index] |= 4;
+                for (int x = Math.max(-6, dx - 1); x <= Math.min(6, dx + 1); x++) {
+                    for (int z = Math.max(-6, dz - 1); z <= Math.min(6, dz + 1); z++) {
+                        lavaBuffer[(x + 6) * 13 + z + 6] = true;
+                    }
+                }
+                lavaSeen = true;
                 continue;
             }
             int groundY = snowLayer(face) ? face.y() - 1 : face.y();
@@ -629,13 +657,16 @@ final class Explore {
     }
 
     private boolean lavaInDirection(Observation player, float yaw) {
+        if (!lavaSeen) {
+            return false;
+        }
         double angle = Math.toRadians(yaw);
         double sin = Math.sin(angle), cos = Math.cos(angle);
         double fx = player.x() - Math.floor(player.x()), fz = player.z() - Math.floor(player.z());
         for (int step = 1; step <= 6; step++) {
             int x = (int) Math.floor(fx - sin * step);
             int z = (int) Math.floor(fz + cos * step);
-            if (Math.abs(x) <= 6 && Math.abs(z) <= 6 && (terrain[(x + 6) * 13 + z + 6] & 4) != 0) {
+            if (Math.abs(x) <= 6 && Math.abs(z) <= 6 && lavaBuffer[(x + 6) * 13 + z + 6]) {
                 return true;
             }
         }
@@ -782,6 +813,20 @@ final class Explore {
         return false;
     }
 
+    // Intersect the entire step with a lava cell expanded by the player's half width and slide margin.
+    static boolean crossesLava(Observation player, Observation.BlockFace face, double sx, double sz) {
+        if (!face.block().equals("minecraft:lava") || face.y() < player.y() - 2
+                || face.y() >= player.y() + 2 || player.inLava()) {
+            return false;
+        }
+        double dx = face.x() + 0.5 - player.x();
+        double dz = face.z() + 0.5 - player.z();
+        return dx * sx + dz * sz > 0
+                && Math.abs(dx - sx * 0.75) < 0.88 + Math.abs(sx) * 0.75
+                && Math.abs(dz - sz * 0.75) < 0.88 + Math.abs(sz) * 0.75
+                && Math.abs(dx * sz - dz * sx) < 0.88 * (Math.abs(sx) + Math.abs(sz));
+    }
+
     static boolean unsafe(Observation player, float yaw) {
         double angle = Math.toRadians(yaw);
         double sin = Math.sin(angle), cos = Math.cos(angle);
@@ -789,7 +834,11 @@ final class Explore {
         int z1 = (int) Math.floor(player.z() + 1.0 * cos);
         int x2 = (int) Math.floor(player.x() - 1.45 * sin);
         int z2 = (int) Math.floor(player.z() + 1.45 * cos);
+        boolean surface = player.y() > 57 && player.dimension().equals("minecraft:overworld");
         for (var face : player.view().blocks()) {
+            if (surface && crossesLava(player, face, -sin, cos)) {
+                return true;
+            }
             boolean ahead = face.x() == x1 && face.z() == z1 || face.x() == x2 && face.z() == z2;
             int landingY = face.block().equals("minecraft:snow") ? face.y() : face.y() + 1;
             if (ahead && (face.block().equals("minecraft:lava")
