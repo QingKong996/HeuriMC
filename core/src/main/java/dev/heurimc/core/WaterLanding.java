@@ -67,7 +67,9 @@ final class WaterLanding {
         double z = player.z() + vz * eta;
         var down = Pos.aim(player, x, player.y() - 2.5, z);
         var ground = hit;
-        if (ground == null && player.pitch() > 62) {
+        if ((ground == null || !"up".equals(ground.face()) || !Navigator.dryGround(ground.block()))
+                && player.pitch() > 62) {
+            ground = null;
             double best = 1.6;
             for (var face : player.view().blocks()) {
                 if ("up".equals(face.face()) && Navigator.dryGround(face.block())
@@ -92,7 +94,9 @@ final class WaterLanding {
                 placedAt = player.tick();
                 useAfter = player.tick() + 5;
                 collectUntil = player.tick() + 60;
-                return player.still().interact();
+                double hitX = Math.clamp(x, ground.x() + 0.12, ground.x() + 0.88);
+                double hitZ = Math.clamp(z, ground.z() + 0.12, ground.z() + 0.88);
+                return Pos.aim(player, hitX, ground.y() + 1, hitZ).interact();
             }
         }
         if (player.dimension().equals("minecraft:the_end") && Math.hypot(player.x(), player.z()) > 36) {
