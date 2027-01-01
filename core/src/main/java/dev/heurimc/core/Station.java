@@ -177,9 +177,17 @@ final class Station {
 
     private void observe(Observation player) {
         for (var face : player.view().blocks()) {
-            if (face.block().equals(block) && Pos.of(face).distance(player) < 4.2) {
+            if (!face.block().equals(block)) {
+                continue;
+            }
+            var visible = Pos.of(face);
+            if (Math.hypot(visible.distance(player), face.y() + 0.5 - player.eyeY()) < 4.6
+                    && avoid.getOrDefault(visible, 0) <= player.tick()) {
+                if (!visible.equals(station)) {
+                    acquired = player.tick();
+                }
                 lastSeen = player.tick();
-                station = Pos.of(face);
+                station = visible;
                 placedCount = -1;
                 invalidSupports = 0;
                 liftTicks = 0;
@@ -228,11 +236,15 @@ final class Station {
                 return player.still().interact();
             }
             if (Mining.aligned(player, aim) && cross != null && Mining.vegetation(cross.block())
-                    && player.tick() - acquired <= 24) {
+                    && (player.tick() - acquired <= 24 || lastSeen == player.tick())
+                    && !Pos.feet(player).offset(0, -1, 0).matches(cross)) {
                 return player.still().mine();
             }
             if (player.tick() - acquired > 30 && Mining.aligned(player, aim)) {
-                reject(player, base != null ? base : station);
+                reject(player, station);
+                if (base != null && !base.equals(station)) {
+                    reject(player, base);
+                }
                 if (base == null) {
                     emptyWalls++;
                 }
