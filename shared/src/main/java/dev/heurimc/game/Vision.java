@@ -31,6 +31,7 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -38,6 +39,44 @@ import java.util.function.Predicate;
 
 public final class Vision {
     private static final double RANGE = 24;
+
+    private static final class VisibleHits {
+        private final List<Vec3> points = new ArrayList<>();
+        private double sumX, sumY, sumZ;
+        private Vec3 target;
+
+        void add(Vec3 point, boolean targeted) {
+            if (targeted) {
+                target = point;
+            }
+            points.add(point);
+            sumX += point.x;
+            sumY += point.y;
+            sumZ += point.z;
+        }
+
+        Vec3 representative() {
+            if (target != null) {
+                return target;
+            }
+            if (points.size() == 1) {
+                return points.getFirst();
+            }
+            // A centroid can lie behind cover. Return an actual first hit closest to it.
+            int n = points.size();
+            Vec3 middle = new Vec3(sumX / n, sumY / n, sumZ / n);
+            Vec3 best = points.getFirst();
+            double distance = best.distanceToSqr(middle);
+            for (var point : points) {
+                double d = point.distanceToSqr(middle);
+                if (d < distance) {
+                    best = point;
+                    distance = d;
+                }
+            }
+            return best;
+        }
+    }
 
     private static final class SubmergedRay extends ClipContext {
         SubmergedRay(Vec3 eye, Vec3 end, Player player) {
@@ -75,7 +114,7 @@ public final class Vision {
         Vec3 right = Vec3.directionFromRotation(0, player.getYRot() + 90);
         Vec3 up = right.cross(forward);
         var blocks = new LinkedHashSet<BlockFace>();
-        var entities = new LinkedHashMap<Entity, SeenEntity>();
+        var samples = new LinkedHashMap<Entity, VisibleHits>();
         BlockFace crosshair = null;
         SeenEntity targeted = null;
         Predicate<Entity> visible = entity -> (entity instanceof LivingEntity && !(entity instanceof EnderDragon)
@@ -95,19 +134,9 @@ public final class Vision {
                 var hit = ProjectileUtil.getEntityHitResult(level, player, eye, limit,
                         new AABB(eye, limit), visible, 0.0F);
                 if (hit != null) {
-                    var entity = hit.getEntity();
-                    boolean center = row == 0 && col == 0;
-                    if (center || !entities.containsKey(entity)) {
-                        var point = hit.getLocation();
-                        String id = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString();
-                        String item = entity instanceof ItemEntity drop
-                                ? BuiltInRegistries.ITEM.getKey(drop.getItem().getItem()).toString() : null;
-                        var seen = new SeenEntity(id, point.x, point.y, point.z, item);
-                        entities.put(entity, seen);
-                        if (center && eye.distanceTo(point) <= player.entityInteractionRange()) {
-                            targeted = seen;
-                        }
-                    }
+                    var point = hit.getLocation();
+                    boolean center = row == 0 && col == 0 && eye.distanceTo(point) <= player.entityInteractionRange();
+                    samples.computeIfAbsent(hit.getEntity(), ignored -> new VisibleHits()).add(point, center);
                     continue;
                 }
                 if (block.getType() != HitResult.Type.BLOCK) {
@@ -129,6 +158,21 @@ public final class Vision {
                 }
             }
         }
-        return new View(verticalFov, horizontalFov, List.copyOf(blocks), List.copyOf(entities.values()), crosshair, targeted);
+        var entities = new ArrayList<SeenEntity>(samples.size());
+        for (var entry : samples.entrySet()) {
+            var entity = entry.getKey();
+            var hits = entry.getValue();
+            var point = hits.representative();
+            String id = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString();
+            String item = entity instanceof ItemEntity drop
+                    ? BuiltInRegistries.ITEM.getKey(drop.getItem().getItem()).toString() : null;
+            String part = entity instanceof EnderDragonPart dragonPart ? dragonPart.name : null;
+            var seen = new SeenEntity(id, point.x, point.y, point.z, item, part);
+            entities.add(seen);
+            if (hits.target != null) {
+                targeted = seen;
+            }
+        }
+        return new View(verticalFov, horizontalFov, List.copyOf(blocks), entities, crosshair, targeted);
     }
 }

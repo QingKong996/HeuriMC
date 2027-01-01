@@ -200,9 +200,14 @@ public final class VisionTest implements ModInitializer {
             throw new IllegalStateException("Could not create ender dragon");
         }
         dragon.head.snapTo(player.getX(), player.getEyeY(), player.getZ() + 6, 0, 0);
-        check("Unobstructed dragon part visible", seesEntity(Vision.capture(player, 70, WIDE), "minecraft:ender_dragon"));
+        var dragonView = Vision.capture(player, 70, WIDE);
+        check("Unobstructed dragon part visible", seesEntity(dragonView, "minecraft:ender_dragon"));
+        check("Visible dragon head identified", dragonView.entities().stream()
+                .anyMatch(entity -> "head".equals(entity.part()) && "minecraft:ender_dragon".equals(entity.type())));
         wall(Blocks.STONE);
-        check("Wall occludes dragon part", !seesEntity(Vision.capture(player, 70, WIDE), "minecraft:ender_dragon"));
+        var obscured = Vision.capture(player, 70, WIDE);
+        check("Wall occludes dragon part", !seesEntity(obscured, "minecraft:ender_dragon"));
+        check("Wall hides dragon head", obscured.entities().stream().noneMatch(entity -> entity.part() != null));
         wall(Blocks.AIR);
         dragon.discard();
     }
