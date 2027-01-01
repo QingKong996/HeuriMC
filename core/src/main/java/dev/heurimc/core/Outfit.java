@@ -59,7 +59,7 @@ final class Outfit {
                 && (Food.ready(player) >= 16 || player.food() >= 18)) {
             underground = true;
         }
-        if (!underground && needShield && (pick == null || pick.item().equals("minecraft:wooden_pickaxe"))) {
+        if (!underground && needShield && !ironTool) {
             var hide = night.step(player, shop);
             if (hide != null) {
                 return hide;
