@@ -18,6 +18,8 @@ final class GatherWood {
     private int nextProbe;
     private int probeUntil;
     private Pos probe;
+    private int withoutWood;
+    private int lastStock;
 
     static boolean log(String item) {
         return item.endsWith("_log");
@@ -61,17 +63,27 @@ final class GatherWood {
             }
         }
         chasing = 0;
+        int stock = logs(player);
+        if (stock != lastStock) {
+            lastStock = stock;
+            withoutWood = 0;
+        }
+        withoutWood++;
+        if (probe != null || withoutWood > 85 && (target == null || target.distance(player) > 3.2)) {
+            var below = inspectCanopy(player);
+            if (below != null) {
+                if (target != null) {
+                    forget(player);
+                }
+                return below;
+            }
+        }
         if (target == null) {
             find(player);
         }
         if (target == null) {
-            var below = inspectCanopy(player);
-            if (below != null) {
-                return below;
-            }
             return explore.step(player);
         }
-        probe = null;
         double distance = target.distance(player);
         var cross = player.view().crosshair();
         var aim = target.aim(player);
@@ -135,6 +147,16 @@ final class GatherWood {
             probe = null;
             nextProbe = player.tick() + 35;
             return null;
+        }
+        var below = feet.offset(0, -1, 0);
+        if (withoutWood > 210 && player.health() > 14 && feet.distance(player) < 0.23) {
+            for (var face : player.view().blocks()) {
+                if (below.matches(face) && face.block().endsWith("_leaves") && face.face().equals("up")) {
+                    probe = below;
+                    probeUntil = player.tick() + 23;
+                    return Controls.look(player.yaw(), 90).sneaking();
+                }
+            }
         }
         for (var face : player.view().blocks()) {
             if (face.y() != feet.y() - 1 || !face.block().endsWith("_leaves")

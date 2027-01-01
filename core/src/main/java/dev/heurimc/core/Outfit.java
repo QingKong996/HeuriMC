@@ -142,6 +142,10 @@ final class Outfit {
             int elapsed = player.tick() - huntingStart;
             int goal = player.tick() < huntingUntil ? Food.MINE_POINTS
                     : elapsed < 9000 ? 36 : elapsed < 12000 && player.tick() % 24000 < 12000 ? 18 : 0;
+            if (player.count(Food::raw) > 0 && Food.ready(player) < 40
+                    && (shop.hasFurnace(player) || rock >= 8)) {
+                goal = Math.max(goal, Math.min(40, Food.portions(player) * 5));
+            }
             if (Food.ready(player) < goal) {
                 var action = stockFood(player, goal);
                 return action != null ? action : player.still();
@@ -215,10 +219,11 @@ final class Outfit {
             return pack;
         }
         if (bankY > 0 && (furnace || player.tick() >= shelterUntil)) {
-            if ((!player.onGround() || player.y() < bankY) && player.tick() < shelterUntil + 600) {
+            if ((!player.onGround() || player.y() < bankY - 1) && player.tick() < shelterUntil + 600) {
                 return restock.climb(player);
             }
             bankY = 0;
+            shelter = null;
         }
         if (shelter == null && player.y() >= 55 && Food.portions(player) * 5 < goal
                 && player.find(item -> item.endsWith("_sword")) != null) {

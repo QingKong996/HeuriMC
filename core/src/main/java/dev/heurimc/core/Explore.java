@@ -22,6 +22,8 @@ final class Explore {
     private Pos opening;
     private int cutUntil;
     private int cutDirection;
+    private Pos landing;
+    private int landBy;
 
     Explore(boolean trees) {
         this.trees = trees;
@@ -82,6 +84,13 @@ final class Explore {
     }
 
     private Controls clearPath(Observation player) {
+        if (landing != null) {
+            if (player.tick() < landBy && !player.inWater() && player.y() > landing.y() + 1.02
+                    && landing.distance(player) < 2) {
+                return landing.aim(player).move(landing.distance(player) > 0.46, false);
+            }
+            landing = null;
+        }
         if (!player.onGround() || player.inWater()) {
             return null;
         }
@@ -93,6 +102,16 @@ final class Explore {
         }
         if (opening == null && ++searching >= 140) {
             searching = 90;
+            for (var face : player.view().blocks()) {
+                if (face.face().equals("up") && Navigator.dryGround(face.block())
+                        && face.y() <= feet.y() - 2 && face.y() >= feet.y() - 4
+                        && Math.abs(face.x() - feet.x()) + Math.abs(face.z() - feet.z()) == 1
+                        && !unsafe(player, Pos.of(face).aim(player).yaw())) {
+                    landing = Pos.of(face);
+                    landBy = player.tick() + 15;
+                    return landing.aim(player).move(true, false);
+                }
+            }
             double angle = Math.toRadians(90 * (cutDirection++ % 4));
             opening = feet.offset((int) -Math.round(Math.sin(angle)), 0, (int) Math.round(Math.cos(angle)));
             cutUntil = player.tick() + 42;
