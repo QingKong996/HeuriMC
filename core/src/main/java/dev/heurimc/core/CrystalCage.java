@@ -47,6 +47,11 @@ final class CrystalCage {
                     && highY - lowY >= 2;
         }
 
+        boolean needsVisit(int now) {
+            // A complete outline is enough to inspect a cage whose bars obscure the crystal.
+            return now >= retry && mapped() && (seen > checked || checked < 0 && highY - lowY == 3);
+        }
+
         Pos center() {
             int cx = highX - lowX == 4 ? lowX + 2 : (int) Math.floor(crystalX);
             int cz = highZ - lowZ == 4 ? lowZ + 2 : (int) Math.floor(crystalZ);
@@ -68,8 +73,12 @@ final class CrystalCage {
     private int aiming;
     private int shotTicks;
     private int pillarShots;
+    private boolean triedLowerOpening;
     private boolean pillarDestroyed;
+    private boolean steppingOff;
     private int approachStuck;
+    private Pos pickup;
+    private int pickupUntil;
 
     void observe(BlockFace face) {
         if (BARS.equals(face.block())) {
@@ -124,7 +133,7 @@ final class CrystalCage {
         return phase == Phase.AIM && aiming > 0 ? center : null;
     }
 
-    Controls step(Observation player) {
+    Controls step(Observation player, boolean inBreath) {
         if (chosen == null && player.health() >= 11 && player.onGround() && Mining.pick(player) != null
                 && player.count(DragonFight::arrow) > 0 && player.count("minecraft:bow") > 0) {
             choose(player);
@@ -138,10 +147,14 @@ final class CrystalCage {
         if (chosen == null) {
             return null;
         }
-        if (player.tick() > deadline || player.inWater()
-                || elevated() && (base.distance(player) > 1.5 || !player.onGround() && base.distance(player) > 0.95)) {
+        if (player.tick() > deadline || player.inWater() || elevated() && !steppingOff
+                && (base.distance(player) > 1.5 || !player.onGround() && base.distance(player) > 0.95)) {
             finish(player, 180);
             return null;
+        }
+        if (steppingOff || inBreath && elevated() && player.onGround() && player.y() > ground + 1
+                && player.count("minecraft:water_bucket") > 0) {
+            return stepOff(player);
         }
         return switch (phase) {
             case APPROACH -> approach(player);
@@ -156,23 +169,35 @@ final class CrystalCage {
     private Controls quarry(Observation player) {
         int needed = 0;
         for (var cage : cages) {
-            if (cage.mapped() && player.tick() >= cage.retry && cage.seen > cage.checked && cage.opened < 2) {
+            if (cage.needsVisit(player.tick()) && cage.opened < 2) {
                 needed = Math.max(needed, cage.lowY - (int) Math.floor(player.y()) + 6);
             }
         }
         if (needed == 0 || player.count(Mining::filler) >= needed) {
             return null;
         }
+        Pos feet = Pos.feet(player);
         for (var entity : player.view().entities()) {
             if ("minecraft:end_stone".equals(entity.item()) && entity.distance(player) < 5.0) {
-                return entity.aim(player).move(true, false);
+                var cell = new Pos((int) Math.floor(entity.hitX()), (int) Math.floor(entity.hitY()),
+                        (int) Math.floor(entity.hitZ()));
+                if (cell.y() < feet.y() - 1 || cell.distance(player) < 0.13) {
+                    continue;
+                }
+                if (!cell.equals(pickup) || player.tick() > pickupUntil + 100) {
+                    pickup = cell;
+                    pickupUntil = player.tick() + 34;
+                }
+                if (player.tick() < pickupUntil) {
+                    // Walk over the block center so we don't balance on the lip above the drop.
+                    return cell.aim(player).move(true, player.horizontalCollision() && player.onGround());
+                }
             }
         }
-        Pos feet = Pos.feet(player);
         Pos best = null;
         double closest = 3.8;
         for (var face : player.view().blocks()) {
-            if (!"minecraft:end_stone".equals(face.block()) || face.y() != feet.y() - 1) {
+            if (!"minecraft:end_stone".equals(face.block()) || face.y() < feet.y() - 1 || face.y() > feet.y()) {
                 continue;
             }
             Pos pos = Pos.of(face);
@@ -197,7 +222,7 @@ final class CrystalCage {
     private void choose(Observation player) {
         double nearest = 56;
         for (var cage : cages) {
-            if (!cage.mapped() || player.tick() < cage.retry || cage.seen <= cage.checked) {
+            if (!cage.needsVisit(player.tick())) {
                 continue;
             }
             double distance = cage.center().distance(player);
@@ -227,14 +252,14 @@ final class CrystalCage {
 
     private Controls approach(Observation player) {
         double dist = base.distance(player);
-        if (dist > 2.4 && Math.hypot(player.x(), player.z()) < 48 && approachStuck < 16) {
+        if (dist > 1.6 && Math.hypot(player.x(), player.z()) < 48 && approachStuck < 16) {
             if (player.horizontalCollision()) {
                 approachStuck++;
             } else {
                 approachStuck = Math.max(0, approachStuck - 1);
             }
             float yaw = Pos.aim(player, base.x() + 0.5, player.eyeY(), base.z() + 0.5).yaw();
-            if (!Explore.unsafe(player, yaw)) {
+            if (Math.hypot(player.x(), player.z()) < 40 || !Explore.unsafe(player, yaw)) {
                 var move = Controls.look(yaw, 46).move(true, player.horizontalCollision() && player.onGround());
                 return player.food() > 6 ? move.run() : move;
             }
@@ -245,11 +270,13 @@ final class CrystalCage {
         }
         if (base.distance(player) > 0.28) {
             boolean climbStep = player.horizontalCollision();
-            var move = base.aim(player).move(true, climbStep);
+            var move = Pos.aim(player, base.x() + 0.5, player.y(), base.z() + 0.5).move(true, climbStep);
             return climbStep ? move : move.sneaking();
         }
         ground = Pos.feet(player).y();
         phase = Phase.CLIMB;
+        pillarDestroyed = false;
+        triedLowerOpening = false;
         pillar = new Pillar();
         return climb(player);
     }
@@ -272,10 +299,19 @@ final class CrystalCage {
             phase = Phase.DESCEND;
             return descend(player);
         }
-        if (chosen.opened >= 2) {
+        boolean clearShot = false;
+        if (chosen.opened == 1 && !triedLowerOpening && player.tick() - chosen.seen <= 3) {
+            var aim = pillarAim(player, 1.45);
+            if (!Mining.aligned(player, aim)) {
+                return aim;
+            }
+            triedLowerOpening = true;
+            clearShot = chosen.seen == player.tick() && player.view().crosshair() == null
+                    && player.view().targeted() == null;
+        }
+        if (clearShot || chosen.opened >= 2) {
             shotTicks = 0;
             pillarShots = 0;
-            pillarDestroyed = false;
             phase = Phase.SHOOT;
             return shootFromPillar(player);
         }
@@ -296,6 +332,10 @@ final class CrystalCage {
         return look;
     }
 
+    private Controls pillarAim(Observation player, double height) {
+        return Pos.aim(player, center.x() + 0.5, center.y() + height, center.z() + 0.5).sneaking();
+    }
+
     private Controls shootFromPillar(Observation player) {
         if (player.health() < 9 || pillarShots >= 3) {
             phase = Phase.DESCEND;
@@ -306,12 +346,12 @@ final class CrystalCage {
             phase = Phase.DESCEND;
             return descend(player);
         }
-        double targetY = switch (pillarShots) {
-            case 0 -> center.y() + 1.35;
-            case 1 -> center.y() + 1.7;
-            default -> center.y() + 1.0;
+        double height = switch (pillarShots) {
+            case 0 -> chosen.opened == 1 ? 1.45 : 1.35;
+            case 1 -> 1.7;
+            default -> 1.0;
         };
-        var aim = Pos.aim(player, center.x() + 0.5, targetY, center.z() + 0.5).sneaking();
+        var aim = pillarAim(player, height);
         if (shotTicks <= 18) {
             if (bow.slot() != player.selectedSlot()) {
                 shotTicks = 0;
@@ -320,11 +360,17 @@ final class CrystalCage {
             if (shotTicks == 0 && !Mining.aligned(player, aim)) {
                 return aim;
             }
+            if (shotTicks == 0 && player.tick() - chosen.seen > 3) {
+                chosen.checked = player.tick();
+                phase = Phase.DESCEND;
+                return descend(player);
+            }
             if (shotTicks < 18) {
                 shotTicks++;
                 return aim.interact();
             }
             shotTicks++;
+            chosen.checked = player.tick() + 6;
             return aim;
         }
         if (shotTicks < 30) {
@@ -349,6 +395,10 @@ final class CrystalCage {
             phase = Phase.DESCEND;
             return descend(player);
         }
+        if (chosen.opened == 1) {
+            phase = Phase.OPEN;
+            return open(player);
+        }
         pillarShots++;
         shotTicks = 0;
         return aim;
@@ -369,12 +419,36 @@ final class CrystalCage {
             return aim(player);
         }
         var look = Controls.look(player.yaw(), 90);
+        if (pillarDestroyed && player.y() > ground + 7
+                && player.y() <= ground + 15 && player.count("minecraft:water_bucket") > 0
+                && player.count(Mining::filler) >= 28) {
+            for (var face : player.view().blocks()) {
+                if ("up".equals(face.face()) && "minecraft:end_stone".equals(face.block())
+                        && player.y() - face.y() <= player.health() - 2 && face.y() <= ground
+                        && face.x() == base.x() + dx * 3 && face.z() == base.z() + dz * 3) {
+                    return stepOff(player);
+                }
+            }
+        }
         var hit = player.view().crosshair();
         if (Mining.aligned(player, look) && Pos.feet(player).offset(0, -1, 0).matches(hit)
                 && Mining.filler(hit.block())) {
             return Mining.breakBlock(player);
         }
         return look;
+    }
+
+    private Controls stepOff(Observation player) {
+        steppingOff = true;
+        if (!player.onGround() || base.distance(player) > 1.5) {
+            finish(player, 180);
+            return Controls.look(player.yaw(), 85);
+        }
+        var bucket = player.find("minecraft:water_bucket"::equals);
+        if (bucket != null && bucket.slot() != player.selectedSlot()) {
+            return Crafting.equip(player, bucket.slot());
+        }
+        return Pos.aim(player, player.x() + dx, player.y() - 3, player.z() + dz).move(true, false);
     }
 
     private Controls aim(Observation player) {
@@ -398,14 +472,16 @@ final class CrystalCage {
     void finish(Observation player, int delay) {
         if (chosen != null) {
             chosen.retry = player.tick() + delay;
-            if (phase == Phase.CLIMB || phase == Phase.OPEN) {
+            if (phase == Phase.CLIMB || phase == Phase.OPEN || phase == Phase.SHOOT) {
                 chosen.side++;
+                chosen.opened = 0;
             }
             if (phase == Phase.AIM) {
                 chosen.checked = player.tick() + 18;
             }
         }
         chosen = null;
+        steppingOff = false;
         phase = null;
     }
 }
