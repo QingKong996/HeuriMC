@@ -72,6 +72,7 @@ final class Nether {
             turnAfter = player.tick() + 42;
         }
         fortress.observe(player);
+        seal.observeBreach(player);
         home.observe(player, fortress, returning);
         driftX = player.x() - lastX;
         driftZ = player.z() - lastZ;

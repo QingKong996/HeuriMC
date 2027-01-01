@@ -308,6 +308,11 @@ final class Fortress {
             }
         }
         if (!player.onGround()) {
+            // A stance change can briefly clear onGround without changing the position.
+            if (passage != null && safe != null && Math.abs(player.y() - safe.y()) < 0.06
+                    && safe.distance(player) < 1.6) {
+                return player.still().sneaking();
+            }
             passage = null;
             recoverUntil = 0;
             if (hunt && goal != null && safe != null && now < jumpUntil && player.y() >= safe.y()) {

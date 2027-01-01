@@ -12,6 +12,7 @@ final class LavaSeal {
     private int reuse;
     private int avoidUntil;
     private int recheck;
+    private int spillAfter;
     private Pos threat;
     private int retreatAfter;
     private Pos lastFloor;
@@ -122,6 +123,11 @@ final class LavaSeal {
                 && breaches.getOrDefault(Pos.of(hit), 0) > player.tick();
     }
 
+    private void protect(Pos pos, int now) {
+        breaches.values().removeIf(end -> end <= now);
+        breaches.put(pos, now + 12000);
+    }
+
     void watch(Observation player, Controls controls) {
         var hit = player.view().crosshair();
         if (controls.attack() && hit != null && !Mining.liquid(hit.block()) && support == null) {
@@ -155,16 +161,20 @@ final class LavaSeal {
         return false;
     }
 
-    Controls closeBreach(Observation player) {
+    // A combat sweep can turn away on the only frame that reveals lava through a new opening.
+    void observeBreach(Observation player) {
         int now = player.tick();
         if (opening != null && support == null && now < watchUntil && exposed(player)) {
-            breaches.values().removeIf(end -> end <= now);
-            breaches.put(opening, now + 12000);
+            protect(opening, now);
             support = anchor(player, opening);
             sealUntil = now + 12;
             watchUntil = 0;
             recheck = now + 18;
         }
+    }
+
+    Controls closeBreach(Observation player) {
+        observeBreach(player);
         return place(player);
     }
 
@@ -208,7 +218,16 @@ final class LavaSeal {
         int now = player.tick();
         if (support != null) {
             var block = player.find(Mining::filler);
-            if (block != null && now < sealUntil && !sealed(player, opening)) {
+            boolean closed = sealed(player, opening);
+            if (closed && now < reuse && player.burning() && player.dimension().equals("minecraft:the_nether")) {
+                protect(opening, now);
+                // A plug can redirect a second stream into the dry tile we are about to enter.
+                if (now >= spillAfter) {
+                    recheck = now;
+                    spillAfter = now + 45;
+                }
+            }
+            if (block != null && now < sealUntil && !closed) {
                 if (block.slot() != player.selectedSlot()) {
                     return Crafting.equip(player, block.slot()).sneaking();
                 }
