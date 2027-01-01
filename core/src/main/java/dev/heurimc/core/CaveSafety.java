@@ -6,8 +6,11 @@ import java.util.Map;
 final class CaveSafety {
     private final Map<Pos, Integer> floor = new HashMap<>();
     private final Map<Pos, Integer> cliff = new HashMap<>();
+    private final Map<Pos, Integer> blockedAnchors = new HashMap<>();
     private Pos anchor;
     private int outside;
+    private int anchorStall;
+    private double anchorBest = Double.POSITIVE_INFINITY;
     private int seen = -100;
     private float lastHealth = 20;
     private int lastGround = -100;
@@ -24,6 +27,8 @@ final class CaveSafety {
         int tick = player.tick();
         if (player.inWater() || player.inLava()) {
             dislodged = 0;
+            anchorStall = 0;
+            anchorBest = Double.POSITIVE_INFINITY;
             lastHealth = player.health();
             hasPrev = false;
             return record(action, tick);
@@ -38,16 +43,20 @@ final class CaveSafety {
             if (tick - seen > 25) {
                 floor.clear();
                 cliff.clear();
+                blockedAnchors.clear();
                 anchor = null;
                 outside = 0;
                 dislodged = 0;
                 lastGround = -100;
                 lastJump = -100;
             }
+            anchorStall = 0;
+            anchorBest = Double.POSITIVE_INFINITY;
             seen = tick;
             if (tick % 32 == 0) {
                 floor.values().removeIf(until -> until < tick);
                 cliff.values().removeIf(until -> until < tick);
+                blockedAnchors.values().removeIf(until -> until < tick);
             }
             if (player.onGround()) {
                 observe(player, feet, tick);
@@ -67,6 +76,8 @@ final class CaveSafety {
         }
         lastHealth = player.health();
         if (!player.onGround()) {
+            anchorStall = 0;
+            anchorBest = Double.POSITIVE_INFINITY;
             if (tick < dislodged && lastGround >= 0 && action.click() == null) {
                 double dist = Math.hypot(groundX - player.x(), groundZ - player.z());
                 int projX = (int) Math.floor(player.x() + vx * 3.0);
@@ -84,14 +95,18 @@ final class CaveSafety {
         if (tick - seen > 25) {
             floor.clear();
             cliff.clear();
+            blockedAnchors.clear();
             anchor = null;
             outside = 0;
+            anchorStall = 0;
+            anchorBest = Double.POSITIVE_INFINITY;
             dislodged = 0;
         }
         seen = tick;
         if (tick % 32 == 0) {
             floor.values().removeIf(until -> until < tick);
             cliff.values().removeIf(until -> until < tick);
+            blockedAnchors.values().removeIf(until -> until < tick);
         }
         observe(player, feet, tick);
         lastGround = tick;
@@ -111,24 +126,64 @@ final class CaveSafety {
         if (supported) {
             outside = 0;
             anchor = feet;
+            blockedAnchors.remove(feet);
+            anchorStall = 0;
+            anchorBest = Double.POSITIVE_INFINITY;
         } else if (!threat && ++outside > 16 && !action.use() && !action.attack() && action.click() == null) {
             if (anchor != null && feet.y() == anchor.y() && !anchor.equals(feet)
-                    && anchor.distance(player) < 1.16 && anchor.distance(player) > 0.45) {
-                return record(anchor.aim(player).move(true, false).sneaking(), tick);
+                    && blockedAnchors.getOrDefault(anchor, -1) < tick
+                    && !solidAt(player, anchor.x(), anchor.y(), anchor.z())
+                    && !solidAt(player, anchor.x(), anchor.y() + 1, anchor.z())) {
+                double dist = anchor.distance(player);
+                if (dist < 1.16 && dist > 0.45) {
+                    if (dist + 0.03 < anchorBest) {
+                        anchorBest = dist;
+                        anchorStall = 0;
+                    } else if (++anchorStall >= 12) {
+                        blockedAnchors.put(anchor, tick + 120);
+                        anchor = null;
+                        anchorStall = 0;
+                        anchorBest = Double.POSITIVE_INFINITY;
+                        return record(Controls.look(player.yaw(), 90).sneaking(), tick);
+                    }
+                    return record(anchor.aim(player).move(true, false).sneaking(), tick);
+                }
             }
-            if (moving && outside % 8 == 0) {
-                return record(Controls.look(player.yaw(), 90).sneaking(), tick);
-            }
+            anchorStall = 0;
+            anchorBest = Double.POSITIVE_INFINITY;
+            boolean foundAnchor = false;
             if (player.pitch() > 65) {
+                Pos bestAnchor = null;
+                double bestOffset = Double.POSITIVE_INFINITY;
                 for (var face : player.view().blocks()) {
                     if (face.face().equals("up") && Navigator.dryGround(face.block()) && face.y() == feet.y() - 1
                             && Math.abs(face.x() + 0.5 - player.x()) < 0.81
                             && Math.abs(face.z() + 0.5 - player.z()) < 0.81) {
-                        anchor = Pos.of(face).offset(0, 1, 0);
-                        break;
+                        var cand = Pos.of(face).offset(0, 1, 0);
+                        if (cand.equals(feet) || blockedAnchors.getOrDefault(cand, -1) >= tick
+                                || solidAt(player, cand.x(), cand.y(), cand.z())
+                                || solidAt(player, cand.x(), cand.y() + 1, cand.z())) {
+                            continue;
+                        }
+                        double offset = Math.max(Math.abs(face.x() + 0.5 - player.x()),
+                                Math.abs(face.z() + 0.5 - player.z()));
+                        if (offset < bestOffset) {
+                            bestOffset = offset;
+                            bestAnchor = cand;
+                        }
                     }
                 }
+                if (bestAnchor != null) {
+                    anchor = bestAnchor;
+                    foundAnchor = true;
+                }
             }
+            if (!foundAnchor && moving && outside % 8 == 0) {
+                return record(Controls.look(player.yaw(), 90).sneaking(), tick);
+            }
+        } else {
+            anchorStall = 0;
+            anchorBest = Double.POSITIVE_INFINITY;
         }
         if (action.click() != null || action.sneak() && !(moving && action.jump())) {
             return record(action, tick);
