@@ -163,8 +163,17 @@ final class CaveSafety {
                 if (player.y() >= groundY - 0.5 && dist < 3.4
                         && (unsafeHere || unsafeProj)
                         && (dist > 0.14 || Math.hypot(vx, vz) > 0.08)) {
+                    boolean shieldHold = action.use() && player.equipped("minecraft:shield");
+                    boolean realDrop = player.y() < groundY - 0.05
+                            || minedGap(feet.x(), groundY, feet.z(), tick)
+                            || minedGap(projX, groundY, projZ, tick)
+                            || hasLiquidOrCliff(player, new Pos(feet.x(), groundY, feet.z()), feet.x(), feet.z(), tick)
+                            || hasLiquidOrCliff(player, new Pos(feet.x(), groundY, feet.z()), projX, projZ, tick);
+                    if ((shieldHold || combatActive(player)) && !realDrop) {
+                        return record(action, tick);
+                    }
                     var recovery = regainFooting(player, tick);
-                    if (!unsafeHere && action.use() && player.equipped("minecraft:shield")
+                    if (!unsafeHere && shieldHold
                             && Math.abs(Math.IEEEremainder(recovery.yaw() - action.yaw(), 360)) < 45
                             && player.inventory().stream().anyMatch(stack -> stack.slot() == player.selectedSlot()
                             && stack.item().endsWith("_sword"))) {
@@ -620,6 +629,12 @@ final class CaveSafety {
         if (tick <= crouchedUntil && (!hasSafeFloor(feet.x(), feet.y(), feet.z(), tick)
                 || !hasSafeFloor(x1, feet.y(), z1, tick))) {
             return groundSneak(action);
+        }
+        boolean blindTurn = Math.abs(Math.IEEEremainder(action.yaw() - player.yaw(), 360)) > 55;
+        if (blindTurn && !hasSafeFloor(x1, feet.y(), z1, tick)
+                && (lavaSeen >= 0 && tick - lavaSeen <= 30
+                || action.jump() && !stepUpAhead(player, feet, sx, sz, x1, z1, tick))) {
+            return action.move(false, false).sneaking();
         }
         boolean gap = overGap || minedGap(x1, feet.y(), z1, tick);
         if (gap && !action.jump()) {

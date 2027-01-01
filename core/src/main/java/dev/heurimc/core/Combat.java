@@ -409,13 +409,19 @@ final class Combat {
                 overhead = entity;
                 overheadSeen = player.tick();
             }
-            // A creeper on a high shelf can remain in sight indefinitely through a gap.
-            if (creeperRetreatUntil > 0 && player.tick() >= creeperRetreatUntil && player.tick() < creeperRetreatUntil + 62
-                    && player.tick() >= meleeUntil && entity.type().equals("minecraft:creeper")
-                    && (entity.distance(player) > 3.4 && entity.hitY() > player.eyeY() + 2
-                    || cave && entity.distance(player) > 4.6 && entity.hitY() > player.eyeY() + 0.6)
-                    && !entity.equals(player.view().targeted())) {
-                continue;
+            // A creeper on a high shelf or far below a ledge cannot reach us or ignite from this height.
+            if (entity.type().equals("minecraft:creeper") && !entity.equals(player.view().targeted())) {
+                if (entity.hitY() < player.y() - 2.2 && entity.distance(player) > 4.0) {
+                    continue;
+                }
+                if (creeperRetreatUntil > 0 && player.tick() >= creeperRetreatUntil
+                        && player.tick() < creeperRetreatUntil + 62
+                        && (player.tick() >= meleeUntil
+                        && (entity.distance(player) > 3.4 && entity.hitY() > player.eyeY() + 2
+                        || cave && entity.distance(player) > 4.6 && entity.hitY() > player.eyeY() + 0.6)
+                        || entity.distance(player) > 3.2 && entity.hitY() < player.y() - 1.0)) {
+                    continue;
+                }
             }
             if (entity.type().equals("minecraft:creeper") && entity.distance(player) < 6) {
                 nearbyCreeper = true;
@@ -456,8 +462,8 @@ final class Combat {
                     && entity.hitY() < player.y() - 1.5 && entity.aim(player).pitch() > 40) {
                 continue;
             }
-            if (nether && player.tick() < bypassUntil && entity.type().equals(bypassed.type())
-                    && entity.distance(player) > Math.max(3, bypassDistance - 0.7)
+            if ((nether || cave) && player.tick() < bypassUntil && entity.type().equals(bypassed.type())
+                    && entity.distance(player) > Math.max(nether ? 3 : 2.6, bypassDistance - 0.7)
                     && Math.abs(entity.hitY() - bypassed.hitY()) < 0.72
                     && Math.hypot(entity.hitX() - bypassed.hitX(), entity.hitZ() - bypassed.hitZ()) < 1.15) {
                 continue;
@@ -481,7 +487,8 @@ final class Combat {
             }
             boolean retaliate = player.tick() < alert && (entity.type().equals("minecraft:polar_bear")
                     || entity.type().equals("minecraft:enderman")
-                    || entity.type().equals("minecraft:wolf"));
+                    || entity.type().equals("minecraft:wolf")
+                    || !nether && neutral(entity.type()));
             if (!HOSTILES.contains(entity.type()) && !retaliate) {
                 continue;
             }
@@ -968,11 +975,13 @@ final class Combat {
                         return backFromSlope(player, aim);
                     }
                 }
-                // On an upper ledge the creeper may never move or start its fuse at this distance.
+                // On an upper or lower ledge the creeper may never move or start its fuse at this distance.
                 boolean standoff = cave && !mixed && nearest >= 2.9 && nearest <= 3.2
                         && !threat.equals(player.view().targeted()) && aim.pitch() < -12;
+                boolean belowLedge = nearest > 3.0 && threat.hitY() < player.y() - 1.0 && aim.pitch() > 42
+                        && !threat.equals(player.view().targeted());
                 if (player.tick() >= creeperRetreatUntil && player.onGround()
-                        && (standoff || nearest > 3.2 && aim.pitch() < -30 && player.horizontalCollision())) {
+                        && (standoff || belowLedge || nearest > 3.2 && aim.pitch() < -30 && player.horizontalCollision())) {
                     if (++creeperStall >= (standoff ? 36 : 18)) {
                         creeperRetreatUntil = player.tick() + 52;
                         creeperStall = 0;
@@ -983,7 +992,7 @@ final class Combat {
                 if ((nearest < 2.9 || player.tick() < creeperRetreatUntil) && !Explore.unsafe(player, aim.yaw() + 180)) {
                     return aim.retreat().interact().sneaking();
                 }
-                boolean closer = nearest > 3.2 && !mixed && !Explore.unsafe(player, aim.yaw());
+                boolean closer = nearest > 3.2 && !mixed && !belowLedge && !Explore.unsafe(player, aim.yaw());
                 return aim.move(closer, false).interact().sneaking();
             }
             return flee(player, threat, 48);
@@ -1046,8 +1055,9 @@ final class Combat {
             }
             return null;
         }
-        if (nether && !ranged(threat.type()) && nearest > 3 && fighting > 40) {
-            // A hostile across a ledge can stay in view indefinitely without entering melee range.
+        if (!ranged(threat.type()) && (nether && nearest > 3 && fighting > 40
+                || cave && nearest > 2.8 && threat.hitY() > player.eyeY() + 0.8 && fighting > 30)) {
+            // A hostile across or above a ledge can stay in view indefinitely without entering melee range.
             bypassUntil = player.tick() + 180;
             bypassed = threat;
             bypassDistance = nearest;
@@ -1869,7 +1879,7 @@ final class Combat {
                 return target.aim(player);
             }
         }
-        if (neutral(target.type())) {
+        if (player.dimension().equals("minecraft:the_nether") && neutral(target.type())) {
             var equip = arm(player);
             return equip != null ? equip : cover.shield(player, target.aim(player));
         }
@@ -1957,8 +1967,14 @@ final class Combat {
         boolean phantomAir = target.type().equals("minecraft:phantom")
                 && (target.hitY() > player.eyeY() + 0.8 || !Explore.support(player, aim.yaw()));
         boolean close = distance < 2.45 || phantomAir;
-        return aim.move(!close && !Explore.unsafe(player, aim.yaw()),
+        var move = aim.move(!close && !Explore.unsafe(player, aim.yaw()),
                 player.inWater() || !close && Explore.jump(player));
+        if (!player.inWater() && player.equipped("minecraft:shield") && player.health() <= 6
+                && distance < 3.8 && HOSTILES.contains(target.type())) {
+            guarding = player.tick();
+            return move.interact();
+        }
+        return move;
     }
 
     private static int shieldDurability(Observation player) {
