@@ -2,14 +2,16 @@ package dev.heurimc.core;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.Predicate;
 
 final class PearlSearch {
     private record Clearing(Pos ground, int seen) {}
+    private record Sighting(Pos at, int seen) {}
 
     private final Map<Pos, Integer> visits = new HashMap<>();
     private final Map<Pos, Clearing> clearings = new HashMap<>();
     private final Map<Pos, Clearing> trails = new HashMap<>();
-    private final Map<Pos, Integer> sightings = new HashMap<>();
+    private final Map<Pos, Sighting> sightings = new HashMap<>();
     private Pos destination;
     private Pos candidate;
     private Pos footing;
@@ -47,6 +49,8 @@ final class PearlSearch {
     private int retryShaft;
     private boolean forest;
     private boolean candidateForest;
+    private boolean followSighting;
+    private boolean candidateSighting;
     private int forestUntil;
     private int huntingUntil;
     private int scoutUntil;
@@ -54,6 +58,9 @@ final class PearlSearch {
     private int huntStarted;
     private int lastYield;
     private int nextPatrol;
+    private Pos emptyPatch;
+    private int emptyUntil;
+    private Pos lastSweep;
     private int pearls = -1;
     private int canopyUntil;
     private int crossingAfter;
@@ -80,36 +87,63 @@ final class PearlSearch {
                 || block.equals("minecraft:warped_wart_block");
     }
 
-    void inventory(Observation player) {
+    boolean inventory(Observation player) {
         int now = player.tick();
         int count = player.count("minecraft:ender_pearl");
-        if (pearls >= 0 && count > pearls) {
+        boolean gained = pearls >= 0 && count > pearls;
+        if (gained) {
             lastYield = now;
+            patrolSince = now;
+            extendUntil = 0;
             nextPatrol = 0;
+            emptyPatch = null;
             if (now < scoutAfter && inForest(player)) {
                 startScout(now);
             }
+        } else {
+            expireHunt(player);
         }
         pearls = count;
+        return gained;
+    }
+
+    private void expireHunt(Observation player) {
+        int now = player.tick();
+        if (huntStarted != 0 && now - Math.max(lastYield, huntStarted) >= 3000) {
+            nextPatrol = now + 1200;
+            emptyPatch = Pos.feet(player);
+            emptyUntil = now + 9000;
+            scoutUntil = 0;
+            huntStarted = 0;
+        }
+    }
+
+    private boolean avoidPatch(Observation player) {
+        return player.tick() < nextPatrol || emptyPatch != null && player.tick() < emptyUntil
+                && emptyPatch.distance(player) < 24 && Math.abs(emptyPatch.y() - player.y()) < 5
+                && !nearbySighting(Pos.feet(player), player.tick());
+    }
+
+    boolean canHunt(Observation player) {
+        return player.tick() >= nextPatrol && player.tick() >= retreatUntil;
     }
 
     boolean patrolHere(Observation player, boolean onLand) {
         int now = player.tick();
-        if (shaft != null || crossingGoal != null || now < dropUntil) {
+        if (shaft != null || crossingGoal != null || now < dropUntil || now < retreatUntil) {
             return true;
         }
-        if (!inForest(player) || now < nextPatrol) {
-            huntStarted = 0;
+        expireHunt(player);
+        if (!inForest(player) || avoidPatch(player)) {
             return false;
         }
         if (huntStarted == 0) {
             huntStarted = now;
         }
         // Long-distance travel needs the same bridge reserves and landing checks as fortress exploration.
-        int idle = now - Math.max(lastYield, huntStarted);
-        if (idle >= 9500 || !onLand && narrowSince > 0 && now - narrowSince >= 180
+        if (!onLand && narrowSince > 0 && now - narrowSince >= 180
                 && (now >= forestUntil || !supplied(player))) {
-            nextPatrol = now + (idle >= 9500 ? 1800 : 520);
+            nextPatrol = now + 520;
             scoutUntil = 0;
             turnAway(player);
             narrowSince = 0;
@@ -118,7 +152,7 @@ final class PearlSearch {
         return true;
     }
 
-    Controls step(Observation player, Navigator navigator, boolean onLand) {
+    Controls step(Observation player, Navigator navigator, boolean onLand, Predicate<Pos> walkable) {
         int now = player.tick();
         if (lastStep == 0) {
             bearing = Math.round(player.yaw() / 90) * 90;
@@ -185,7 +219,8 @@ final class PearlSearch {
                 moved = now;
             } else if ((now - moved > (inForest(player) ? 1300 : 510)
                     || now < extendUntil && now - patrolSince > 100 && !blind && destination != null)
-                    && now >= crossingAfter && now >= retreatUntil
+                    && now >= crossingAfter && now >= retreatUntil && (now >= scoutUntil || supplied(player))
+                    && !(followSighting && destination != null)
                     && (now < extendUntil || !inForest(player) || onLand || landing == null || landing.distance(player) < 3)
                     && Mining.pickUses(player) > 50 && player.health() >= 16
                     && navigator.gap() == null) {
@@ -207,6 +242,7 @@ final class PearlSearch {
                         && Math.abs(previous.y() - player.y()) < 4 ? previous : landing;
                 if (back != null && back.distance(player) > 3) {
                     destination = back;
+                    followSighting = false;
                     blind = false;
                     remaining = destination.distance(player);
                     heading = back.aim(player).yaw();
@@ -220,7 +256,7 @@ final class PearlSearch {
             }
         }
         updateHeading(player);
-        return travel(player, navigator);
+        return travel(player, navigator, walkable);
     }
 
     private Controls cross(Observation player) {
@@ -326,7 +362,7 @@ final class PearlSearch {
         }
     }
 
-    private Controls travel(Observation player, Navigator navigator) {
+    private Controls travel(Observation player, Navigator navigator, Predicate<Pos> walkable) {
         int now = player.tick();
         if (destination != null) {
             double distance = destination.distance(player);
@@ -347,10 +383,11 @@ final class PearlSearch {
         if (now >= scanAfter && now >= retreatUntil && navigator.gap() == null && player.onGround()) {
             if (scan == 0) {
                 visits.values().removeIf(tick -> now - tick >= 10500);
-                sightings.values().removeIf(tick -> now - tick >= 9000);
+                sightings.values().removeIf(site -> now - site.seen() >= 600);
                 clearings.values().removeIf(site -> now - site.seen() >= 9000);
                 trails.values().removeIf(site -> now - site.seen() >= 14000);
                 candidate = null;
+                candidateSighting = false;
                 bestScore = Double.NEGATIVE_INFINITY;
                 patrolRange = now < scoutUntil ? supplied(player) ? 40 : 12 : 54;
             } else {
@@ -360,12 +397,17 @@ final class PearlSearch {
                 return Controls.look(player.yaw() + 36, scan % 2 == 0 ? 16 : 5).sneaking();
             }
             scan = 0;
-            scanAfter = now + (inForest(player) ? 32 : conserve ? 46 : 64);
+            boolean repeated = lastSweep != null && lastSweep.distance(player) < 6
+                    && Math.abs(lastSweep.y() - player.y()) < 2 && !nearbySighting(lastSweep, now);
+            scanAfter = now + (repeated ? 80 : inForest(player) ? 32 : conserve ? 46 : 64);
+            lastSweep = Pos.feet(player);
             patrol(player, clearings, 60);
             patrol(player, trails, 50);
             if (candidate != null && (destination == null || !forest && candidateForest
+                    || candidateSighting && !followSighting
                     || blind && (now < extendUntil || conserve || now - progress > 50))) {
                 destination = candidate;
+                followSighting = candidateSighting;
                 blind = false;
                 forest = candidateForest;
                 remaining = candidate.distance(player);
@@ -374,6 +416,7 @@ final class PearlSearch {
         }
         if (destination == null) {
             forest = false;
+            followSighting = false;
             blind = true;
             double yaw = Math.toRadians(heading);
             int length = inForest(player) ? 9 : 32;
@@ -383,6 +426,10 @@ final class PearlSearch {
             progress = now;
         }
         visits.put(region(Pos.feet(player)), now);
+        if (now >= retreatUntil && navigator.gap() == null
+                && (followSighting || now < scoutUntil && !supplied(player))) {
+            return approach(player, walkable);
+        }
         var move = navigator.toward(player, destination.x() + 0.5, destination.z() + 0.5, 1.5);
         if (player.onGround() && move.forward() && !(move.sneak() && navigator.gap() != null)
                 && Explore.unsafe(player, move.yaw())) {
@@ -399,6 +446,41 @@ final class PearlSearch {
             return Controls.look(heading, 36).sneaking();
         }
         return move;
+    }
+
+    // A distant clearing is a bearing. Each step still needs a witnessed floor.
+    private Controls approach(Observation player, Predicate<Pos> walkable) {
+        Pos here = Pos.feet(player);
+        if (!player.onGround()) {
+            return player.still().sneaking();
+        }
+        if (player.tick() - progress > 65) {
+            visits.put(region(destination), player.tick());
+            destination = null;
+            scanAfter = player.tick();
+            if (!supplied(player)) {
+                nextPatrol = player.tick() + 520;
+                scoutUntil = 0;
+            }
+            return player.still().sneaking();
+        }
+        int dx = destination.x() - here.x();
+        int dz = destination.z() - here.z();
+        Pos x = here.offset(Integer.signum(dx), 0, 0);
+        Pos z = here.offset(0, 0, Integer.signum(dz));
+        boolean alongX = Math.abs(dx) >= Math.abs(dz);
+        Pos first = alongX ? x : z;
+        Pos second = alongX ? z : x;
+        Pos next = !first.equals(here) && walkable.test(first) ? first
+                : !second.equals(here) && walkable.test(second) ? second : null;
+        if (!walkable.test(here)) {
+            return Controls.look(player.yaw(), 90).sneaking();
+        }
+        if (next == null || player.horizontalCollision()) {
+            return destination.aim(player).pitch(56).sneaking();
+        }
+        var look = next.aim(player).pitch(46).sneaking();
+        return Explore.unsafe(player, look.yaw()) ? look : look.move(true, false);
     }
 
     private double projection(Observation player) {
@@ -421,7 +503,10 @@ final class PearlSearch {
     // Before the rods are ready, give a witnessed patch one visit. Only pickups extend it.
     boolean scout(Observation player) {
         int now = player.tick();
-        if (now < nextPatrol) {
+        if (now < retreatUntil) {
+            return true;
+        }
+        if (avoidPatch(player)) {
             return false;
         }
         if (now < scoutUntil) {
@@ -433,6 +518,14 @@ final class PearlSearch {
         if (now < forestUntil && now < huntingUntil) {
             startScout(now);
             return true;
+        }
+        for (var patch : clearings.values()) {
+            if (now - patch.seen() < 300 && patch.ground().distance(player) <= 40
+                    && Math.abs(patch.ground().y() + 1 - player.y()) <= 4 && nearbySighting(patch.ground(), now)) {
+                forestUntil = now + 1200;
+                startScout(now);
+                return true;
+            }
         }
         int range = supplied(player) ? 40 : 12;
         for (var face : player.view().blocks()) {
@@ -448,6 +541,9 @@ final class PearlSearch {
     }
 
     private void startScout(int now) {
+        if (huntStarted == 0) {
+            huntStarted = now;
+        }
         scoutUntil = now + 1400;
         scoutAfter = scoutUntil + 1000;
     }
@@ -461,20 +557,33 @@ final class PearlSearch {
 
     void sighting(Observation player, Observation.SeenEntity sighting) {
         if (sighting.hitY() < player.y() - 4) {
-            lowerY = Math.max(48, (int) Math.floor(sighting.hitY()) - 1);
-            lowerUntil = player.tick() + 450;
-        } else if (Math.abs(sighting.hitY() - player.eyeY()) < 4) {
+            if (lowerUntil == 0 || player.tick() >= lowerUntil + 450) {
+                lowerY = Math.max(48, (int) Math.floor(sighting.hitY()) - 1);
+                lowerUntil = player.tick() + 450;
+            }
+        } else if (sighting.hitY() >= player.y() - 1 && Math.abs(sighting.hitY() - player.eyeY()) < 4) {
             Pos at = new Pos((int) Math.floor(sighting.hitX()), (int) Math.floor(sighting.hitY()),
                     (int) Math.floor(sighting.hitZ()));
-            sightings.put(region(at), player.tick());
-            if (sighting.distance(player) <= 24) {
-                huntingUntil = player.tick() + 1500;
-            }
-            if (sighting.distance(player) < 8) {
-                patrolSince = player.tick();
-                extendUntil = 0;
+            var old = sightings.put(region(at), new Sighting(at, player.tick()));
+            if (sighting.distance(player) <= 28 && canHunt(player)) {
+                if (old == null || player.tick() - old.seen() > 300 || huntStarted == 0) {
+                    huntingUntil = player.tick() + 1500;
+                }
+                if (huntStarted == 0) {
+                    huntStarted = player.tick();
+                }
             }
         }
+    }
+
+    private boolean nearbySighting(Pos at, int now) {
+        for (var sight : sightings.values()) {
+            if (now - sight.seen() < 300 && Math.abs(sight.at().y() - at.y() - 2) <= 4
+                    && Math.hypot(sight.at().x() - at.x(), sight.at().z() - at.z()) <= 12) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // Alternate between open patches, giving the previous patch room to repopulate.
@@ -485,17 +594,20 @@ final class PearlSearch {
             double distance = at.distance(player);
             double rise = Math.abs(at.y() + 1 - player.y());
             int age = now - visits.getOrDefault(entry.getKey(), -10000);
-            if (distance < 9 || distance > patrolRange || rise > 4 || age < (now < extendUntil ? 3000 : 400)) {
+            boolean sighted = nearbySighting(at, now);
+            if (distance < 9 || distance > (sighted ? Math.max(40, patrolRange) : patrolRange)
+                    || rise > 4 || age < (sighted ? 400 : now < extendUntil ? 3000 : 1700)) {
                 continue;
             }
             double score = priority - Math.abs(distance - 32) * 0.65 - rise * 2 + Math.min(age, 1600) / 200.0;
-            if (sightings.containsKey(entry.getKey())) {
-                score += 12;
+            if (sighted) {
+                score += 24;
             }
             if (score > bestScore) {
                 bestScore = score;
                 candidate = at;
                 candidateForest = true;
+                candidateSighting = sighted;
             }
         }
     }
@@ -514,8 +626,8 @@ final class PearlSearch {
                 descendAfter = player.tick() + 1400;
             }
             double rise = Math.abs(face.y() + 1 - player.y());
-            if (!warped && (!face.face().equals("up") || !Navigator.dryGround(face.block())
-                    || Mining.falling(face.block()) || rise > 5)) {
+            if (!face.face().equals("up") || !Navigator.dryGround(face.block())
+                    || Mining.falling(face.block()) || rise > 5) {
                 continue;
             }
             Pos at = Pos.of(face);
