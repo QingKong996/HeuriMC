@@ -20,6 +20,10 @@ final class NetherReturn {
     private Passage crossing;
     private Pillar pillar;
     private Shaft shaft;
+    private PortalBuilder alternate;
+    private int retraced;
+    private int buildBy;
+    private int buildAfter;
 
     Pos gate() {
         return gate;
@@ -27,12 +31,19 @@ final class NetherReturn {
 
     void observe(Observation player, Fortress fortress, boolean returning) {
         visible = false;
+        if (player.inLava() && returning) {
+            goal = null;
+            crossing = null;
+            pillar = null;
+            shaft = null;
+            navigator.reset();
+        }
         for (var face : player.view().blocks()) {
             if (!face.block().equals("minecraft:nether_portal")) {
                 continue;
             }
             var seen = Pos.of(face);
-            if (gate == null) {
+            if (gate == null || alternate != null && seen.distance(player) < 4 && gate.distance(player) > 6) {
                 // A replay may first encounter an actual portal well after spawning.
                 trim(0);
                 gate = seen;
@@ -75,6 +86,9 @@ final class NetherReturn {
     Controls step(Observation player, Fortress fortress) {
         int now = player.tick();
         var here = Pos.feet(player);
+        if (retraced == 0) {
+            retraced = now;
+        }
         if (visible && gate.distance(player) < 0.3 && Math.abs(player.y() - gate.y()) < 1.5) {
             return player.still();
         }
@@ -85,11 +99,19 @@ final class NetherReturn {
             if (reached != null) {
                 // Only the actual landing can commit a shortcut, including after a fall.
                 trim(reached);
+                retraced = now;
                 failures = 0;
                 goal = null;
             } else if (detour && here.equals(goal)) {
                 failures++;
                 goal = null;
+            }
+        }
+        if (alternate != null || !visible && (gate == null || now - retraced > 1800
+                || gate.distance(player) > 240)) {
+            var build = alternative(player, fortress, here);
+            if (build != null) {
+                return build;
             }
         }
         if (gate == null && trail.isEmpty()) {
@@ -120,6 +142,32 @@ final class NetherReturn {
             return retry(player, false);
         }
         return action;
+    }
+
+    private Controls alternative(Observation player, Fortress fortress, Pos here) {
+        int now = player.tick();
+        if (alternate == null) {
+            if (now < buildAfter || player.count("minecraft:obsidian") < 10
+                    || player.count("minecraft:flint_and_steel") == 0 || player.count(Mining::filler) < 11
+                    || Mining.pickUses(player) < 8 || !player.onGround() || !fortress.firm(player, here)
+                    || player.burning() || player.inLava() || player.health() < 14 || Combat.immediateThreat(player)
+                    || crossing != null || pillar != null || shaft != null || navigator.gap() != null) {
+                return null;
+            }
+            alternate = new PortalBuilder();
+            buildBy = now + 2800;
+            goal = null;
+            navigator.reset();
+        }
+        if (now < buildBy) {
+            var action = alternate.step(player);
+            if (action != null) {
+                return action;
+            }
+        }
+        alternate = null;
+        buildAfter = now + 420;
+        return null;
     }
 
     private Controls retry(Observation player, boolean fell) {

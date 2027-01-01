@@ -21,6 +21,10 @@ final class PortalBuilder {
             "minecraft:red_sandstone", "minecraft:mud", "minecraft:muddy_mangrove_roots",
             "minecraft:calcite", "minecraft:ice", "minecraft:packed_ice", "minecraft:blue_ice");
 
+    private static final Set<String> NETHER_FLOOR = Set.of("minecraft:netherrack", "minecraft:blackstone",
+            "minecraft:basalt", "minecraft:nether_bricks", "minecraft:crimson_nylium",
+            "minecraft:warped_nylium", "minecraft:soul_soil");
+
     private record Part(Pos target, Pos support, boolean obsidian) {}
 
     private record Site(Pos stand, int dx, int dz) {
@@ -153,10 +157,11 @@ final class PortalBuilder {
 
     private Controls search(Observation player) {
         int now = player.tick();
+        boolean nether = player.dimension().equals("minecraft:the_nether");
         if (platformAfter == 0) {
             platformAfter = now + 1300;
         }
-        if (now >= platformAfter && player.onGround() && !player.inWater() && !player.burning()
+        if (!nether && now >= platformAfter && player.onGround() && !player.inWater() && !player.burning()
                 && player.count(Mining::filler) >= 26 && player.y() < 307
                 && Math.abs(player.y() - Pos.feet(player).y()) < 0.05) {
             int direction = Math.floorMod(Math.round(player.yaw() / 90) + 1, 4);
@@ -168,7 +173,7 @@ final class PortalBuilder {
             return levelPlatform(player);
         }
         if (player.inWater() || now < wanderUntil || !player.onGround()) {
-            return explore.step(player);
+            return nether ? null : explore.step(player);
         }
         Pos below = Pos.feet(player).offset(0, -1, 0);
         boolean onLeaves = false;
@@ -200,7 +205,7 @@ final class PortalBuilder {
                     || block.equals("minecraft:moss_carpet") || block.equals("minecraft:pink_petals")
                     || block.equals("minecraft:wildflowers");
             Pos above = carpet ? Pos.of(face) : Pos.of(face).offset(0, 1, 0);
-            boolean groundBlock = carpet || FLOOR.contains(block)
+            boolean groundBlock = carpet || FLOOR.contains(block) || nether && NETHER_FLOOR.contains(block)
                     || block.endsWith("_planks") || block.endsWith("terracotta");
             if (face.face().equals("up") && groundBlock) {
                 ground.put(above, now);
@@ -208,7 +213,7 @@ final class PortalBuilder {
                 ground.remove(above);
             }
         }
-        double best = 6.5;
+        double best = nether ? 2.8 : 6.5;
         int level = Pos.feet(player).y();
         for (Pos stand : ground.keySet()) {
             double distance = stand.distance(player);
@@ -231,7 +236,18 @@ final class PortalBuilder {
             sweep = 0;
             wanderUntil = now + 75;
             navigator.reset();
-            return explore.step(player);
+            if (nether && level < 120 && Math.abs(player.y() - level) < 0.05
+                    && Mining.pickUses(player) >= 60 && player.count(Mining::filler) >= 16
+                    && !player.burning() && !player.inLava()) {
+                // Walk the sill first to check every support before committing obsidian in a tunnel.
+                int direction = Math.floorMod(Math.round(player.yaw() / 90) + 1, 4);
+                platform = new Site(Pos.feet(player), DIRECTIONS[direction], DIRECTIONS[direction + 1]);
+                platformUntil = now + 1000;
+                stride = 0;
+                crossing = null;
+                return levelPlatform(player);
+            }
+            return nether ? null : explore.step(player);
         }
         return Controls.look(player.yaw() + 55, 56);
     }
@@ -279,7 +295,7 @@ final class PortalBuilder {
 
     private Controls begin(Observation player) {
         prepare();
-        deadline = player.tick() + 550;
+        deadline = player.tick() + (player.dimension().equals("minecraft:the_nether") ? 1050 : 550);
         firstBlockBy = deadline;
         sweep = 0;
         navigator.reset();
@@ -331,15 +347,17 @@ final class PortalBuilder {
     }
 
     private Controls inspect(Observation player) {
+        boolean nether = player.dimension().equals("minecraft:the_nether");
         for (var face : player.view().blocks()) {
             String block = face.block();
             Pos pos = Pos.of(face);
-            if ((Mining.liquid(block) || block.equals("minecraft:fire")
-                    || block.equals("minecraft:cactus")) && pos.distance(player) < 3.8
-                    && Math.abs(pos.y() - player.y()) < 3) {
+            if ((Mining.liquid(block) || block.equals("minecraft:fire") || block.equals("minecraft:soul_fire")
+                    || block.equals("minecraft:cactus") || block.equals("minecraft:magma_block"))
+                    && pos.distance(player) < 3.8 && Math.abs(pos.y() - player.y()) < 3) {
                 return abandon(player);
             }
-            if (space.contains(pos) && !Mining.vegetation(block) && !block.endsWith("_leaves")) {
+            if (space.contains(pos) && !Mining.vegetation(block) && !block.endsWith("_leaves")
+                    && !(nether && excavatable(block))) {
                 return abandon(player);
             }
         }
@@ -350,7 +368,7 @@ final class PortalBuilder {
             }
             for (var face : player.view().blocks()) {
                 Pos pos = Pos.of(face);
-                if (pos.y() >= site.stand().y() + 5 && pos.distance(player) < 1.6
+                if (!nether && pos.y() >= site.stand().y() + 5 && pos.distance(player) < 1.6
                         && !face.block().endsWith("_leaves")) {
                     return abandon(player);
                 }
@@ -363,12 +381,21 @@ final class PortalBuilder {
             return aim;
         }
         var hit = player.view().crosshair();
+        if (nether && hit != null && excavatable(hit.block()) && Mining.pickUses(player) > 6
+                && hit.y() >= site.stand().y() && hit.y() <= site.stand().y() + 5
+                && (space.contains(Pos.of(hit)) || Pos.of(hit).distance(player) < 1.8)) {
+            return Mining.breakBlock(player);
+        }
         if (hit != null && space.contains(Pos.of(hit))) {
             return Mining.vegetation(hit.block()) || hit.block().endsWith("_leaves")
                     ? Mining.breakBlock(player) : abandon(player);
         }
         probe++;
         return probe < space.size() ? space.get(probe).aim(player) : player.still();
+    }
+
+    private static boolean excavatable(String block) {
+        return NETHER_FLOOR.contains(block) || Mining.filler(block) || block.equals("minecraft:stone");
     }
 
     private Controls place(Observation player, Part part) {
@@ -401,6 +428,18 @@ final class PortalBuilder {
         }
         var aim = site.aim(player, part);
         var hit = player.view().crosshair();
+        if (hit != null && player.dimension().equals("minecraft:the_nether") && excavatable(hit.block())
+                && !part.support().matches(hit) && space.contains(Pos.of(hit)) && player.view().targeted() == null
+                && Mining.pickUses(player) > 3 && !Pos.feet(player).offset(0, -1, 0).matches(hit)
+                && (Mining.aligned(player, aim) || Mining.aligned(player, part.target().aim(player)))) {
+            // Raising the scaffold reveals corners that the initial inspection could not see.
+            for (int i = 0; i < index; i++) {
+                if (frame.get(i).target().matches(hit)) {
+                    return part.target().aim(player);
+                }
+            }
+            return Mining.breakBlock(player);
+        }
         if (hit != null && Mining.vegetation(hit.block()) && hit.y() >= site.stand().y()
                 && Pos.of(hit).distance(player) < 3.7 && player.view().targeted() == null
                 && (Mining.aligned(player, aim) || Mining.aligned(player, part.target().aim(player)))) {

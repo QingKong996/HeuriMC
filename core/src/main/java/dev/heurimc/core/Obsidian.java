@@ -39,6 +39,8 @@ final class Obsidian {
     private int waterAfter;
     private int stopDigging;
     private int resumeUntil;
+    private int reserveUntil;
+    private Pos reserveSite;
 
     void remember(Observation player) {
         if (player.y() < 30 && player.count(PICK) == 0 && player.count(OBSIDIAN) < 10) {
@@ -139,13 +141,42 @@ final class Obsidian {
         return aim.sneaking();
     }
 
+    private Controls reserve(Observation player, int count) {
+        int now = player.tick();
+        if (reserveSite == null && count >= 10 && pickupUntil > 0 && now < pickupUntil + 80) {
+            reserveSite = Pos.feet(player);
+            reserveUntil = now + 4800;
+        }
+        var pick = player.find(PICK::equals);
+        if (reserveSite == null || now >= reserveUntil) {
+            return null;
+        }
+        if (count >= 20 || pick == null || pick.durability() < 360 || reserveSite.distance(player) > 6
+                || Math.abs(player.y() - reserveSite.y()) > 2.5
+                || player.count(WATER) == 0 || player.inWater() || player.burning() || !player.onGround()
+                || player.health() < 18 || player.food() < 16 || Combat.immediateThreat(player)) {
+            reserveUntil = now;
+            return null;
+        }
+        // Only use the current deposit. Finding the first ten blocks must always suffice to depart.
+        var action = step(player, true);
+        if (action == null) {
+            reserveUntil = now;
+        }
+        return action;
+    }
+
     private Controls resume(Observation player) {
+        int count = player.count(OBSIDIAN);
+        if (count >= 10) {
+            resumeUntil = 0;
+            return reserve(player, count);
+        }
         // A bucket refill can interrupt mining while the current is still moving us.
         if (player.tick() >= resumeUntil && !player.inWater()) {
             return null;
         }
-        int count = player.count(OBSIDIAN);
-        if (count == 0 || count >= 10) {
+        if (count == 0) {
             resumeUntil = 0;
             return null;
         }
@@ -434,7 +465,8 @@ final class Obsidian {
     }
 
     private Controls collect(Observation player) {
-        if (player.tick() >= pickupUntil || player.count(OBSIDIAN) >= 10 || !player.onGround()) {
+        int limit = player.tick() < reserveUntil ? 20 : 10;
+        if (player.tick() >= pickupUntil || player.count(OBSIDIAN) >= limit || !player.onGround()) {
             return null;
         }
         Observation.SeenEntity nearest = null;
