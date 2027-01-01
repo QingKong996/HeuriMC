@@ -30,6 +30,7 @@ final class StrongholdSearch {
     private final Map<Pos, List<Exit>> routes = new HashMap<>();
     private final Map<Attempt, Integer> blocked = new HashMap<>();
     private final Set<Pos> landmarks = new HashSet<>();
+    private final Set<Pos> cleared = new HashSet<>();
     private final Map<Pos, String> visible = new HashMap<>();
     private final Set<Pos> tops = new HashSet<>();
 
@@ -38,8 +39,10 @@ final class StrongholdSearch {
     private Passage passage;
     private Pos bore, contact, focus;
     private int boreDirection, boreLength = 1, boreLeft = 1;
-    private int low, surveyY, crossY, sweep, shifts;
+    private int low, surveyY, sweep, shifts;
     private int passDirection, passLeft, probeUntil;
+    private int approachUntil;
+    private Pos landing, support;
 
     private Pos surveyed, previous, opening;
     private int turns, wallCuts;
@@ -51,7 +54,11 @@ final class StrongholdSearch {
         this.frames = frames;
     }
 
-    Controls step(Observation player) {
+    Controls step(Observation player, double x, double z) {
+        if (bore == null) {
+            bore = new Pos((int) Math.floor(x), Pos.feet(player).y(), (int) Math.floor(z));
+            startBore(player);
+        }
         observe(player);
         return switch (stage) {
             case DIG -> dig(player);
@@ -61,13 +68,24 @@ final class StrongholdSearch {
     }
 
     private void observe(Observation player) {
+        Pos here = Pos.feet(player);
         for (var face : player.view().blocks()) {
             Pos pos = Pos.of(face);
             String block = face.block();
-            if (landmark(block) && landmarks.add(pos) && stage == Stage.DIG) {
+            if (landmark(block) && landmarks.add(pos) && stage == Stage.DIG
+                    && (contact == null || distance(pos, here) < distance(contact, here))) {
                 contact = pos;
+                approachUntil = player.tick() + 600;
+                probe = Probe.DOWN;
+            }
+            if (stage == Stage.DIG && player.onGround() && face.face().equals("up")
+                    && pos.y() == here.y() - 1 && pos.distance(player) < 1
+                    && (support == null || support.y() != pos.y() || pos.distance(player) < support.distance(player))
+                    && Navigator.dryGround(block) && !unsafe(block)) {
+                support = pos;
             }
             if (stage == Stage.SCAN) {
+                cleared.remove(pos);
                 visible.put(pos, block);
                 if (face.face().equals("up")) {
                     tops.add(pos);
@@ -86,6 +104,10 @@ final class StrongholdSearch {
         return block != null && (block.endsWith("_door")
                 || block.equals("minecraft:iron_bars")
                 || block.equals("minecraft:spawner"));
+    }
+
+    private static boolean masonry(String block) {
+        return brick(block) || "minecraft:smooth_stone_slab".equals(block);
     }
 
     private static boolean landmark(String block) {
@@ -120,7 +142,7 @@ final class StrongholdSearch {
         probe = Probe.DOWN;
         low = Pos.feet(player).y();
         surveyY = low;
-        crossY = low - 12;
+        landing = support = null;
         sweep = shifts = passLeft = 0;
         passage = null;
         probeUntil = player.tick() + 180;
@@ -143,33 +165,62 @@ final class StrongholdSearch {
         navigator.reset();
     }
 
-    private Controls dig(Observation player) {
-        Pos here = Pos.feet(player);
-
-        if (bore == null) {
-            bore = here;
-            startBore(player);
+    private Controls approach(Observation player, Pos here) {
+        if (landing != null) {
+            if (!player.onGround()) {
+                return landing.aim(player).move(landing.distance(player) > 0.35, false);
+            }
+            if (player.y() > landing.y() + 1.1 && player.tick() < deadline) {
+                return landing.aim(player).move(true, player.tick() >= deadline - 12);
+            }
+            landing = null;
+            contact = null;
+            previous = null;
+            return beginScan(player);
         }
 
+        if (player.tick() < approachUntil) {
+            if (contact.y() > here.y() + 1) {
+                if (lift == null) {
+                    lift = new Pillar();
+                }
+                return lift.climb(player);
+            }
+            if (contact.y() < here.y()) {
+                landing = roomBelow(player, here);
+                if (landing != null) {
+                    deadline = player.tick() + 25;
+                    return landing.aim(player);
+                }
+                if (contact.distance(player) < 1.4 && player.tick() < probeUntil) {
+                    return descend(player);
+                }
+            }
+            if (contact.distance(player) > 1.5 && contact.distance(player) < 12) {
+                return startPassage(player, contact.x() + 0.5, contact.z() + 0.5);
+            }
+        }
+        focus = contact;
+        contact = previous = null;
+        passLeft = 0;
+        shaft.reset();
+        return beginScan(player);
+    }
+
+    private Controls dig(Observation player) {
+        Pos here = Pos.feet(player);
         if (player.inWater() || player.inLava()) {
             shaft.reset();
             passage = null;
             passLeft = 0;
             return Controls.look(player.yaw(), -35).move(true, true);
         }
-
-        if (contact != null && player.onGround()) {
-            focus = contact;
-            contact = null;
-            previous = null;
-            passage = null;
-            passLeft = 0;
-            shaft.reset();
-            return beginScan(player);
+        if (landing != null || contact != null && player.onGround() && passage == null) {
+            return approach(player, here);
         }
 
         if (probe == Probe.RISE) {
-            if (player.onGround() && player.y() >= bore.y() - 1) {
+            if (player.onGround() && player.y() >= Math.min(bore.y() - 1, 38)) {
                 nextBore(player);
                 return player.still();
             }
@@ -185,12 +236,8 @@ final class StrongholdSearch {
         }
 
         if (probe == Probe.MOVE) {
-            if (player.onGround() && bore.distance(player) < 0.9) {
+            if (player.onGround() && (bore.distance(player) < 0.9 || player.tick() >= probeUntil)) {
                 startBore(player);
-                return player.still();
-            }
-            if (player.tick() >= probeUntil) {
-                nextBore(player);
                 return player.still();
             }
             return navigator.toward(player, bore.x() + 0.5, bore.z() + 0.5, 0.6);
@@ -211,6 +258,8 @@ final class StrongholdSearch {
             if (!passage.crossed(player)) {
                 passLeft = 0;
                 passDirection = (passDirection + 1) % 4;
+                shifts++;
+                approachUntil = 0;
             }
             passage = null;
             shaft.reset();
@@ -235,10 +284,18 @@ final class StrongholdSearch {
         }
 
         var hit = player.view().crosshair();
-        boolean bottom = here.y() <= -24 || hit != null && hit.y() < here.y()
+        boolean bottom = here.y() <= -54 || hit != null && hit.y() < here.y()
                 && hit.block().equals("minecraft:bedrock");
 
         if (bottom || player.tick() >= probeUntil && shifts >= 3) {
+            if (here.y() >= 38) {
+                // A blocked shaft above the search depth says nothing about the eye fix.
+                passDirection = (passDirection + 1) % 4;
+                shifts = 0;
+                passLeft = 3;
+                probeUntil = player.tick() + 180;
+                return player.still();
+            }
             probe = Probe.RISE;
             lift = new Pillar();
             low = here.y();
@@ -250,21 +307,79 @@ final class StrongholdSearch {
             shifts++;
             passLeft = 3;
             probeUntil = player.tick() + 180;
-        } else if (here.y() <= crossY && passLeft == 0) {
-            crossY = here.y() - 12;
-            passDirection = (passDirection + 1) % 4;
-            passLeft = 3;
+        } else if (here.y() < 34 && bore.distance(player) > 1.3 && passLeft == 0 && shifts == 0) {
+            return startPassage(player, bore.x() + 0.5, bore.z() + 0.5);
         }
 
         if (passLeft > 0) {
-            passLeft--;
-            passage = new Passage();
-            passage.start(player, player.x() + DX[passDirection] * 3,
+            return startPassage(player, player.x() + DX[passDirection] * 3,
                     player.z() + DZ[passDirection] * 3);
-            return player.still();
         }
 
-        return shaft.descend(player);
+        return descend(player);
+    }
+
+    private Controls startPassage(Observation player, double x, double z) {
+        // A shaft can leave the player straddling a solid block and a hole.
+        var down = Controls.look(player.yaw(), 90).sneaking();
+        if (!Mining.aligned(player, down)) {
+            return down;
+        }
+        Pos floor = below(Pos.feet(player));
+        var hit = player.view().crosshair();
+        if (!floor.matches(hit) || !hit.face().equals("up") || !Navigator.dryGround(hit.block())) {
+            if (hit != null && hit.y() == floor.y() + 1 && Mining.falling(hit.block())) {
+                return Mining.breakBlock(player).sneaking();
+            }
+            if (support != null && support.y() == floor.y() && support.distance(player) < 1
+                    && !support.equals(floor)) {
+                return support.aim(player).move(true, false).sneaking();
+            }
+            if (hit != null && Mining.vegetation(hit.block())) {
+                return down.mine();
+            }
+            passLeft = 0;
+            shifts++;
+            approachUntil = 0;
+            shaft.reset();
+            return down;
+        }
+        if (passLeft > 0) {
+            passLeft--;
+        }
+        passage = new Passage();
+        passage.start(player, x, z);
+        return down;
+    }
+
+    private Controls descend(Observation player) {
+        // Keep the same eye height while aiming and mining at the edge.
+        var action = shaft.descend(player).sneaking();
+        if (action.attack() && support != null && support.matches(player.view().crosshair())) {
+            support = null;
+        }
+        if (action.forward() && support != null && support.y() == Pos.feet(player).y() - 1) {
+            double yaw = Math.toRadians(action.yaw());
+            double x = player.x() - 0.1 * Math.sin(yaw);
+            double z = player.z() + 0.1 * Math.cos(yaw);
+            if (Math.abs(x - support.x() - 0.5) > 0.66 || Math.abs(z - support.z() - 0.5) > 0.66) {
+                shaft.reset();
+                return support.aim(player).move(true, false).sneaking();
+            }
+        }
+        return action;
+    }
+
+    private Pos roomBelow(Observation player, Pos here) {
+        for (var face : player.view().blocks()) {
+            Pos pos = Pos.of(face);
+            if (face.face().equals("up") && masonry(face.block())
+                    && pos.y() <= here.y() - 2 && pos.y() >= here.y() - (player.health() > 10 ? 6 : 4)
+                    && pos.distance(player) < 1.15) {
+                return pos;
+            }
+        }
+        return null;
     }
 
     private Controls beginScan(Observation player) {
@@ -293,16 +408,15 @@ final class StrongholdSearch {
             return beginScan(player);
         }
 
-        if (turns < 8) {
+        while (turns < 8) {
             var aim = Controls.look((turns % 4) * 90f, turns < 4 ? 12 : 58);
             if (!Mining.aligned(player, aim)) {
                 return aim;
             }
             turns++;
-            return aim;
         }
 
-        if (tops.stream().filter(pos -> brick(visible.get(pos))
+        if (tops.stream().filter(pos -> masonry(visible.get(pos))
                 && Math.abs(pos.y() + 1 - here.y()) <= 1
                 && pos.distance(player) < 5).count() >= 2) {
             inside = true;
@@ -311,7 +425,7 @@ final class StrongholdSearch {
         var exits = new ArrayList<Exit>();
 
         for (int i = 0; i < 4; i++) {
-            addExit(exits, here, DX[i], DZ[i]);
+            addExit(exits, here, player.y(), DX[i], DZ[i]);
         }
 
         for (var entry : visible.entrySet()) {
@@ -332,7 +446,7 @@ final class StrongholdSearch {
         return explore(player);
     }
 
-    private void addExit(List<Exit> exits, Pos from, int dx, int dz) {
+    private void addExit(List<Exit> exits, Pos from, double standingY, int dx, int dz) {
         Pos foot = from.offset(dx, 0, dz);
         Pos head = foot.offset(0, 1, 0);
 
@@ -345,7 +459,13 @@ final class StrongholdSearch {
 
         if (barrier(upper) || barrier(lower)) {
             Pos target = barrier(upper) ? head : foot;
-            exits.add(new Exit(from, target, true, 85));
+            int score = 85;
+            if ("minecraft:iron_bars".equals(visible.get(target))) {
+                Pos left = foot.offset(-dz, 0, dx);
+                Pos right = foot.offset(dz, 0, -dx);
+                score = open(left) || open(right) ? -60 : 40;
+            }
+            exits.add(new Exit(from, target, true, score));
             return;
         }
 
@@ -363,7 +483,7 @@ final class StrongholdSearch {
             return;
         }
 
-        for (int dy = 1; dy >= -1; dy--) {
+        for (int dy = 1; dy >= -2; dy--) {
             Pos next = foot.offset(0, dy, 0);
             Pos floor = below(next);
             String block = visible.get(floor);
@@ -372,25 +492,30 @@ final class StrongholdSearch {
             if (frame || tops.contains(floor) && block != null
                     && Navigator.dryGround(block) && !unsafe(block)) {
 
-                if (dy == 1 && (visible.containsKey(from.offset(0, 2, 0))
+                boolean partial = block != null && (block.endsWith("_stairs") || block.endsWith("_slab"));
+                if (dy == 1 && (next.y() - standingY > 1.25 && !partial && !frame
+                        || visible.containsKey(from.offset(0, 2, 0))
                         || visible.containsKey(next.offset(0, 1, 0)))) {
                     break;
                 }
 
-                int score = frame ? 500 : brick(block) ? 16 : 2;
+                int score = frame ? 500 : masonry(block) ? 16 : 2;
 
-                if (block != null && block.endsWith("_stairs")) {
+                if (partial) {
                     score += 12;
                 }
 
                 for (int step = 2; step <= 6; step++) {
                     Pos ahead = from.offset(dx * step, dy, dz * step);
-                    if (tops.contains(below(ahead))) {
-                        score += 3;
+                    if (tops.contains(below(ahead)) && !routes.containsKey(ahead)) {
+                        score += masonry(visible.get(below(ahead))) ? 6 : 1;
                     }
-                    if (barrier(visible.get(ahead))
-                            || barrier(visible.get(ahead.offset(0, 1, 0)))) {
+                    if (barrier(visible.get(ahead)) || barrier(visible.get(ahead.offset(0, 1, 0)))) {
                         score += 25;
+                        break;
+                    }
+                    if (visible.containsKey(ahead.offset(0, 1, 0))) {
+                        break;
                     }
                 }
 
@@ -406,6 +531,11 @@ final class StrongholdSearch {
         if (brick(lower)) {
             addBreach(exits, from, foot);
         }
+    }
+
+    private boolean open(Pos feet) {
+        return tops.contains(below(feet)) && masonry(visible.get(below(feet)))
+                && !visible.containsKey(feet) && !visible.containsKey(feet.offset(0, 1, 0));
     }
 
     private void addBreach(List<Exit> exits, Pos from, Pos target) {
@@ -430,6 +560,9 @@ final class StrongholdSearch {
             Path path = queue.remove();
 
             for (var exit : routes.getOrDefault(path.at(), List.of())) {
+                if (exit.mine() && cleared.contains(exit.to())) {
+                    continue;
+                }
                 var key = new Attempt(exit.from(), exit.to(), exit.mine());
                 if (blocked.getOrDefault(key, 0) > player.tick()) {
                     continue;
@@ -451,7 +584,7 @@ final class StrongholdSearch {
                     for (var frame : frames.keySet()) {
                         nearest = Math.min(nearest, distance(exit.to(), frame));
                     }
-                    score -= Math.min(nearest, 20) * 4;
+                    score -= Math.min(nearest, 20) * 15;
 
                 } else if (!inside && focus != null) {
                     score -= Math.min(distance(exit.to(), focus), 15) * 3;
@@ -469,7 +602,7 @@ final class StrongholdSearch {
 
     private Controls failed(Observation player) {
         var key = new Attempt(edge.from(), edge.to(), edge.mine());
-        int delay = blocked.containsKey(key) ? 500 : 100;
+        int delay = blocked.containsKey(key) ? 4000 : 200;
         blocked.put(key, player.tick() + delay);
 
         edge = null;
@@ -546,9 +679,10 @@ final class StrongholdSearch {
             int dx = target.x() - edge.from().x();
             int dz = target.z() - edge.from().z();
 
+            String block = visible.get(floor);
+            double height = block != null && block.endsWith("_slab") ? 0.47 : onRim(target) ? 0.65 : 0.94;
             var aim = Pos.aim(player, floor.x() + 0.5 + dx * 0.12,
-                    floor.y() + (onRim(target) ? 0.65 : 0.94),
-                    floor.z() + 0.5 + dz * 0.12);
+                    floor.y() + height, floor.z() + 0.5 + dz * 0.12);
 
             if (!Mining.aligned(player, aim)) {
                 return aim;
@@ -604,6 +738,7 @@ final class StrongholdSearch {
                 return failed(player);
             }
 
+            cleared.add(target);
             if (target.y() == edge.from().y() + 1) {
                 opening = below(target);
             } else {

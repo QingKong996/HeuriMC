@@ -8,20 +8,26 @@ final class Waterfall {
     private int nextTry;
     private int exitUntil;
     private int dx, dz;
+    private boolean pool;
+    private boolean collecting;
 
     boolean descending() {
         return channel != null;
     }
 
     void begin(Observation player, Pos gap) {
-        if (gap == null || channel != null || player.tick() < nextTry || player.y() < 65
-                || player.count("minecraft:water_bucket") == 0 || !player.onGround()) {
+        if (gap == null || channel != null || player.tick() < nextTry || !player.onGround()) {
             return;
         }
         Pos base = Pos.feet(player).offset(0, -1, 0);
         if (Math.abs(gap.x() - base.x()) + Math.abs(gap.z() - base.z()) != 1 || gap.y() != base.y()) {
             return;
         }
+        if ((player.y() < 65 || player.count("minecraft:water_bucket") == 0)
+                && player.view().blocks().stream().noneMatch(face -> face.block().equals("minecraft:water"))) {
+            return;
+        }
+        pool = collecting = false;
         ledge = base;
         channel = gap;
         started = player.tick();
@@ -35,17 +41,23 @@ final class Waterfall {
         if (channel == null) {
             return null;
         }
-        if (player.air() < 80 || channel.distance(player) > 3.2 || player.tick() > started + 1140) {
+        if (player.air() < 80 || channel.distance(player) > 3.2 || player.tick() > started + 450) {
             return finish(player);
+        }
+        if (pool) {
+            if (player.inWater() || player.onGround() && (player.y() < ledge.y() || player.tick() > started + 20)) {
+                return finish(player);
+            }
+            return channel.aim(player).move(channel.distance(player) > 0.37, false);
         }
         if (poured == 0) {
             return pour(player);
         }
         int elapsed = player.tick() - poured;
-        if (player.count("minecraft:water_bucket") > 0 && elapsed > 6) {
+        if (!collecting && player.count("minecraft:water_bucket") > 0 && elapsed > 6) {
             return finish(player);
         }
-        int fillTime = Math.clamp((ledge.y() - 58) * 4, 32, 240);
+        int fillTime = Math.clamp((ledge.y() - 58) * 5, 32, 220);
         if (elapsed < fillTime && player.onGround()) {
             return channel.aim(player).sneaking();
         }
@@ -60,7 +72,20 @@ final class Waterfall {
         }
         var aim = Pos.aim(player, channel.x() + 0.5, player.y() - 2, channel.z() + 0.5);
         if (!player.inWater()) {
-            return aim.move(channel.distance(player) > 0.32, false);
+            return aim.move(channel.distance(player) > (player.onGround() ? 0.1 : 0.32), false);
+        }
+        if (player.onGround()) {
+            return aim.move(true, false);
+        }
+        var hit = player.view().crosshair();
+        if (!collecting && player.y() < ledge.y() + 0.4 && channel.matches(hit)
+                && hit.block().equals("minecraft:water")) {
+            var bucket = player.find("minecraft:bucket"::equals);
+            if (bucket == null || bucket.slot() != player.selectedSlot()) {
+                return aim.sneaking();
+            }
+            collecting = true;
+            return player.still().interact().sneaking();
         }
         if (player.air() < 215) {
             double x = channel.x() + 0.5 + dx * 0.58;
@@ -73,12 +98,23 @@ final class Waterfall {
 
     private Controls pour(Observation player) {
         var bucket = player.find("minecraft:water_bucket"::equals);
-        if (bucket == null || player.tick() - started > 70 || !player.onGround()) {
+        if (player.tick() - started > 70 || !player.onGround()) {
             return finish(player);
         }
         double progress = (player.x() - ledge.x() - 0.5) * dx + (player.z() - ledge.z() - 0.5) * dz;
         if (progress < 0.65) {
             return channel.aim(player).move(true, false).sneaking();
+        }
+        for (var face : player.view().blocks()) {
+            if (face.x() == channel.x() && face.z() == channel.z() && face.y() < channel.y()
+                    && face.face().equals("up") && face.block().equals("minecraft:water")) {
+                pool = true;
+                started = player.tick();
+                return channel.aim(player).move(true, false);
+            }
+        }
+        if (bucket == null || player.y() < 65) {
+            return finish(player);
         }
         if (bucket.slot() != player.selectedSlot()) {
             return Crafting.equip(player, bucket.slot()).sneaking();
