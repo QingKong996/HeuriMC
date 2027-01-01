@@ -23,7 +23,7 @@ final class Navigator {
     private static final Set<String> ROCK = Set.of("stone", "cobblestone", "deepslate",
             "cobbled_deepslate", "andesite", "diorite", "granite", "tuff", "calcite",
             "netherrack", "blackstone", "sandstone", "red_sandstone", "basalt", "end_stone",
-            "crimson_nylium", "warped_nylium", "nether_quartz_ore", "soul_soil", "soul_sand", "cinnabar");
+            "crimson_nylium", "warped_nylium", "nether_quartz_ore", "soul_soil", "soul_sand", "cinnabar", "sulfur");
     private static final Set<String> GROUND = Set.of("water", "sand", "red_sand", "gravel",
             "ice", "packed_ice", "blue_ice", "obsidian", "bedrock", "soul_sand", "soul_soil",
             "farmland", "dirt_path", "terracotta", "glowstone", "shroomlight", "dripstone_block", "smooth_basalt");

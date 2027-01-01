@@ -22,6 +22,8 @@ final class OreMiner {
     private int nextDescent;
     private int scan;
     private int chase;
+    private int lastChaseTick = -100;
+    private int lastDropCount = -1;
     private int ignoreDrops;
     private int heading;
     private int stalled;
@@ -206,30 +208,49 @@ final class OreMiner {
             descentNoSwing = 0;
             scan = 4;
         }
+        if (drop != null) {
+            int have = player.count(drop);
+            if (lastDropCount >= 0 && have > lastDropCount) {
+                chase = 0;
+            }
+            lastDropCount = have;
+        }
         if (mined > 0 && target != null && player.count(drop) > before) {
             target = null;
             mined = 0;
             scan = 6;
         }
-        if (drop != null && player.tick() >= ignoreDrops) {
+        var activeHit = player.view().crosshair();
+        boolean breakingOre = mined > 0 && target != null && player.tick() - mined <= 4
+                && target.matches(activeHit) && activeHit.block().endsWith(ore);
+        if (drop != null && !breakingOre && player.tick() >= ignoreDrops) {
             for (var entity : player.view().entities()) {
                 if (!drop.equals(entity.item()) || Math.abs(entity.hitY() - player.y()) > 2.2) {
                     continue;
-                }
-                if (++chase > 35) {
-                    ignoreDrops = player.tick() + 100;
-                    break;
                 }
                 var aim = entity.aim(player);
                 if (Explore.unsafe(player, aim.yaw())) {
                     continue;
                 }
                 double distance = Math.hypot(entity.hitX() - player.x(), entity.hitZ() - player.z());
+                boolean stepDown = safeDropStep(player, feet, entity);
+                chase += !stepDown && distance <= 0.48 && Math.abs(entity.hitY() - player.y()) > 0.35 ? 3 : 1;
+                if (chase > 35) {
+                    ignoreDrops = player.tick() + 240;
+                    chase = 0;
+                    break;
+                }
+                lastChaseTick = player.tick();
+                if (stepDown) {
+                    return aim.move(distance > 0.15, false);
+                }
                 boolean jump = distance < 0.8 && entity.hitY() > player.y() + 1.6;
                 return aim.move(distance > 0.48, jump).sneaking();
             }
         }
-        chase = 0;
+        if (player.tick() - lastChaseTick > 45) {
+            chase = 0;
+        }
         if (target != null && player.tick() > deadline) {
             skip.put(target, player.tick() + 240);
             target = null;
@@ -324,6 +345,38 @@ final class OreMiner {
         var action = tunnel(player, feet);
         shaft.follow(heading);
         return action;
+    }
+
+    private boolean safeDropStep(Observation player, Pos feet, Observation.SeenEntity entity) {
+        if (entity.hitY() >= player.y() - 0.35 || entity.hitY() < player.y() - 1.2) {
+            return false;
+        }
+        int tx = (int) Math.floor(entity.hitX());
+        int tz = (int) Math.floor(entity.hitZ());
+        if (Math.abs(tx - feet.x()) + Math.abs(tz - feet.z()) > 1) {
+            return false;
+        }
+        Pos dropFloor = new Pos(tx, feet.y() - 2, tz);
+        if (banks.getOrDefault(dropFloor, 0) > player.tick()
+                || banks.getOrDefault(dropFloor.offset(0, 1, 0), 0) > player.tick()) {
+            return false;
+        }
+        boolean seenFloor = false;
+        for (var face : player.view().blocks()) {
+            if (Math.abs(face.x() - tx) <= 1 && Math.abs(face.z() - tz) <= 1
+                    && face.y() >= feet.y() - 3 && face.y() <= feet.y() + 1
+                    && (Mining.liquid(face.block()) || face.block().equals("minecraft:powder_snow")
+                    || face.block().equals("minecraft:magma_block") || face.block().equals("minecraft:cactus")
+                    || face.block().equals("minecraft:pointed_dripstone"))) {
+                return false;
+            }
+            if (dropFloor.matches(face) && face.face().equals("up")
+                    && Navigator.dryGround(face.block())
+                    && !Mining.falling(face.block()) && !face.block().endsWith("_leaves")) {
+                seenFloor = true;
+            }
+        }
+        return seenFloor;
     }
 
     private static boolean overDrop(Observation player, Pos feet) {
@@ -427,7 +480,19 @@ final class OreMiner {
             }
         }
         var ahead = Pos.aim(player, front.x() + 0.5, feet.y(), front.z() + 0.5);
-        if (!Mining.aligned(player, ahead)) {
+        // Pitch changes with each stride. Still line up precisely along a narrow bridge.
+        boolean aligned = Mining.aligned(player, ahead);
+        if (hit != null && hit.x() == front.x() && hit.z() == front.z() && hit.y() < feet.y()
+                && hit.y() >= feet.y() - 2 && hit.face().equals("up") && Navigator.dryGround(hit.block())
+                && (aligned || !relocate.onBridge(feet, player.tick()) && !relocate.bridgeFloor(player)
+                && Math.cos(Math.toRadians(player.yaw() - ahead.yaw())) > 0.98)) {
+            emptyAhead = 0;
+            if (player.tick() < fallingUntil) {
+                return ahead;
+            }
+            return ahead.move(true, false);
+        }
+        if (!aligned) {
             return ahead;
         }
         if (hit == null && player.view().targeted() != null && player.view().targeted().item() != null) {
@@ -450,14 +515,6 @@ final class OreMiner {
                 return player.still().sneaking();
             }
             return turn(player, feet);
-        }
-        if (hit != null && hit.x() == front.x() && hit.z() == front.z() && hit.y() < feet.y()
-                && hit.y() >= feet.y() - 2 && hit.face().equals("up") && !Mining.liquid(hit.block())) {
-            emptyAhead = 0;
-            if (player.tick() < fallingUntil) {
-                return ahead;
-            }
-            return ahead.move(true, false);
         }
         if (hit != null && hit.y() >= feet.y() && Mining.vegetation(hit.block())) {
             emptyAhead = 0;
