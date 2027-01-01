@@ -14,6 +14,7 @@ final class GatherWood {
     private int stuck;
     private int leafStuck;
     private int leafLookUntil;
+    private int leafProbeAfter;
     private Pos clearingLeaf;
     private int clearLeafUntil;
     private int initialLogs;
@@ -30,6 +31,9 @@ final class GatherWood {
     private Pos lastTree;
     private int treeLookUntil;
     private int navUntil;
+    private Pos failSpot;
+    private int consecutiveFails;
+    private int exploreUntil;
     private double prevY = Double.NaN;
 
     static boolean log(String item) {
@@ -123,8 +127,19 @@ final class GatherWood {
             if (stock > lastStock && lastTree != null && lastTree.distance(player) < 6.5) {
                 treeLookUntil = player.tick() + 6;
             }
+            if (stock > lastStock) {
+                consecutiveFails = 0;
+                failSpot = null;
+                exploreUntil = 0;
+                leafProbeAfter = 0;
+            }
             lastStock = stock;
             withoutWood = 0;
+        }
+        if (failSpot != null && (failSpot.distance(player) > 5.0 || Pos.feet(player).y() >= failSpot.y() + 2)) {
+            consecutiveFails = 0;
+            failSpot = null;
+            exploreUntil = 0;
         }
         withoutWood++;
         if (probe != null || withoutWood > 85 && (target == null || target.distance(player) > 3.2)) {
@@ -136,8 +151,8 @@ final class GatherWood {
                 return below;
             }
         }
-        if (target == null) {
-            find(player);
+        if (target == null && player.tick() >= exploreUntil) {
+            find(player, explore.escapingCave());
         }
         if (target == null) {
             leafStuck = 0;
@@ -250,8 +265,10 @@ final class GatherWood {
             }
         }
         if (best == null) {
-            if (player.horizontalCollision() && (leafStuck == 8 || leafStuck == 16)) {
+            if (player.horizontalCollision() && (leafStuck == 8 || leafStuck == 16)
+                    && player.tick() >= leafProbeAfter) {
                 leafLookUntil = player.tick() + 3;
+                leafProbeAfter = player.tick() + 45;
                 return Controls.look(moveYaw, -75);
             }
             return null;
@@ -310,16 +327,20 @@ final class GatherWood {
         return null;
     }
 
-    private void find(Observation player) {
+    private void find(Observation player, boolean escapingCave) {
         avoid.values().removeIf(until -> until <= player.tick());
+        var feet = Pos.feet(player);
         double best = Double.POSITIVE_INFINITY;
         for (var face : player.view().blocks()) {
             if (!log(face.block())) {
                 continue;
             }
             Pos pos = Pos.of(face);
-            double height = Math.abs(pos.y() + 0.5 - player.eyeY());
             double distance = pos.distance(player);
+            if (escapingCave && (pos.y() < feet.y() - 1 || pos.y() > feet.y() + 1 || distance > 4.5)) {
+                continue;
+            }
+            double height = Math.abs(pos.y() + 0.5 - player.eyeY());
             double cost = distance + height * 1.25;
             if (cost < best && !avoid.containsKey(pos) && height < 4.5 + distance * 0.6) {
                 best = cost;
@@ -341,7 +362,19 @@ final class GatherWood {
             if (failed && mining == 0) {
                 avoid.put(target.offset(0, 1, 0), player.tick() + duration);
                 avoid.put(target.offset(0, -1, 0), player.tick() + duration);
+                var feet = Pos.feet(player);
+                if (failSpot == null || failSpot.distance(player) > 4.5
+                        || Math.abs(failSpot.y() - feet.y()) > 1) {
+                    failSpot = feet;
+                    consecutiveFails = 1;
+                } else if (++consecutiveFails >= 2) {
+                    int pause = feet.y() < 56 ? 220 : feet.y() < 60 || consecutiveFails >= 4 ? 380 : 120;
+                    exploreUntil = Math.max(exploreUntil, player.tick() + pause);
+                }
             }
+        }
+        if (!failed) {
+            leafProbeAfter = 0;
         }
         target = null;
         mining = 0;

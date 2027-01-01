@@ -24,6 +24,10 @@ final class CaveExit {
     private boolean openSkyHere;
     private boolean pillarMode;
     private int pillarTicks;
+    private Pos pillarCol;
+    private int pillarBaseY;
+    private int dropDirs;
+    private boolean descendingPillar;
     private Pos lastSoft;
     private int lastSoftTick = -1000;
 
@@ -42,11 +46,12 @@ final class CaveExit {
                 return null;
             }
         }
-        if (Mining.pick(player) != null || player.inWater() || player.inLava() || player.burning() || sawTree) {
+        var feet = Pos.feet(player);
+        if (Mining.pick(player) != null || player.inWater() || player.inLava() || player.burning()
+                || sawTree && !active && feet.y() >= 58) {
             reset(now + 160);
             return null;
         }
-        var feet = Pos.feet(player);
         rememberSoft(player, feet, now);
         if (!active && !checkingRoof) {
             if (boxAnchor == null || boxAnchor.distance(player) > 42 || feet.y() >= boxAnchor.y() + 6) {
@@ -82,8 +87,12 @@ final class CaveExit {
             climbed = 0;
             dirTries = 0;
             skyChecks = 0;
-            pillarMode = !roof && feet.y() < 58 && fillerCount(player) >= 4;
+            pillarMode = !roof && canPillarSafely(player, feet);
             pillarTicks = 0;
+            if (pillarMode) {
+                pillarCol = feet;
+                pillarBaseY = feet.y();
+            }
             dir = chooseDirection(player, feet);
             beginStep(feet, now);
         }
@@ -91,7 +100,7 @@ final class CaveExit {
             var stack = player.find(CaveExit::softBlock);
             if (stack == null || ++pillarTicks > 220 || feet.y() >= 62 && !hasSolidRoof(player, feet)) {
                 pillarMode = false;
-                if (feet.y() >= 62 && !hasSolidRoof(player, feet)) {
+                if (feet.y() >= 62 && !hasSolidRoof(player, feet) && hasAdjacentGround(player, feet)) {
                     reset(now + 300);
                     return null;
                 }
@@ -121,6 +130,27 @@ final class CaveExit {
                     }
                 }
             }
+        }
+        if (descendingPillar) {
+            if (!player.onGround()) {
+                return player.still().sneaking();
+            }
+            var down = Controls.look(player.yaw(), 90).sneaking();
+            if (!Mining.aligned(player, down)) {
+                return down;
+            }
+            var below = stepBase.offset(0, -1, 0);
+            var hit = player.view().crosshair();
+            boolean ownPillar = pillarCol != null && stepBase.x() == pillarCol.x()
+                    && stepBase.z() == pillarCol.z() && stepBase.y() > pillarBaseY;
+            boolean safeBlock = below.matches(hit)
+                    && (gravityPillar(hit.block()) || ownPillar && softBlock(hit.block()));
+            if (!safeBlock || lavaBelow(player, stepBase) || ++digTicks > 45) {
+                descendingPillar = false;
+                abort(now + 240);
+                return null;
+            }
+            return down.mine();
         }
         if (dirTries >= 8) {
             abort(now + 240);
@@ -152,9 +182,11 @@ final class CaveExit {
                 return player.still();
             }
             openSkyHere = !hasSolidRoof(player, stepBase);
-            if (openSkyHere && stepBase.y() < 58 && fillerCount(player) >= 4) {
+            if (player.pitch() <= -78 && openSkyHere && canPillarSafely(player, stepBase)) {
                 pillarMode = true;
                 pillarTicks = 0;
+                pillarCol = stepBase;
+                pillarBaseY = stepBase.y();
                 return player.still();
             }
             resetDig();
@@ -214,6 +246,12 @@ final class CaveExit {
             } else if (floorAhead.matches(cross) && solidTerrain(cross.block())) {
                 solidFloor = true;
             } else {
+                dropDirs |= 1 << dir;
+                if (dropDirs == 0b1111) {
+                    descendingPillar = true;
+                    resetDig();
+                    return Controls.look(player.yaw(), 90).sneaking();
+                }
                 rotateDir(stepBase, now);
                 return player.still().sneaking();
             }
@@ -251,6 +289,10 @@ final class CaveExit {
     }
 
     private void beginStep(Pos feet, int now) {
+        if (!feet.equals(stepBase)) {
+            dropDirs = 0;
+            descendingPillar = false;
+        }
         stepBase = feet;
         stepStart = now;
         stage = 0;
@@ -267,6 +309,8 @@ final class CaveExit {
         active = false;
         checkingRoof = false;
         pillarMode = false;
+        descendingPillar = false;
+        dropDirs = 0;
         stepBase = null;
         resetDig();
         checkAfter = nextCheck;
@@ -276,6 +320,7 @@ final class CaveExit {
     private void reset(int nextCheck) {
         abort(nextCheck);
         boxAnchor = null;
+        pillarCol = null;
     }
 
     private void rememberSoft(Observation player, Pos feet, int now) {
@@ -460,6 +505,50 @@ final class CaveExit {
                     "minecraft:mud", "minecraft:moss_block", "minecraft:snow_block", "minecraft:mycelium" -> true;
             default -> false;
         };
+    }
+
+    private static boolean canPillarSafely(Observation player, Pos feet) {
+        int blocks = fillerCount(player);
+        if (feet.y() >= 58 || blocks < 4) {
+            return false;
+        }
+        if (feet.y() + blocks >= 62) {
+            return true;
+        }
+        for (var face : player.view().blocks()) {
+            if (Math.abs(face.x() - feet.x()) + Math.abs(face.z() - feet.z()) == 1
+                    && face.y() >= feet.y() + 1 && face.y() <= feet.y() + blocks - 1
+                    && solidTerrain(face.block())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasAdjacentGround(Observation player, Pos feet) {
+        for (var dir : DIRS) {
+            if (hasSolidAt(player, feet.offset(dir[0], 0, dir[1]))
+                    || hasSolidAt(player, feet.offset(dir[0], -1, dir[1]))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean gravityPillar(String block) {
+        return block.equals("minecraft:sand") || block.equals("minecraft:red_sand")
+                || block.equals("minecraft:gravel");
+    }
+
+    private static boolean lavaBelow(Observation player, Pos feet) {
+        for (var face : player.view().blocks()) {
+            if ((face.block().equals("minecraft:lava") || face.block().equals("minecraft:magma_block"))
+                    && face.y() < feet.y()
+                    && Math.abs(face.x() - feet.x()) <= 2 && Math.abs(face.z() - feet.z()) <= 2) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static int fillerCount(Observation player) {

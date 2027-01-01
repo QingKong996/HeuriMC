@@ -153,7 +153,7 @@ final class Explore {
                     crossCooldown = now + 180;
                 }
             }
-            var cave = caveExit.step(player, candidateFoliage);
+            var cave = caveExit.step(player, candidateFoliage && player.y() >= 58);
             if (cave != null) {
                 return cave;
             }
