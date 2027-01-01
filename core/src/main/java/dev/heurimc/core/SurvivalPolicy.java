@@ -34,6 +34,7 @@ public final class SurvivalPolicy implements Policy {
         boolean inNether = player.dimension().equals("minecraft:the_nether");
         if (inNether) {
             nether.observe(player);
+            portal.inNether(player.tick());
         }
         if (player.menu().kind().equals("chest")) {
             return supplies.chest(player);

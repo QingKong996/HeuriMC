@@ -116,7 +116,8 @@ final class Fortress {
     }
 
     boolean firm(Observation player, Pos feet) {
-        return surfaces.getOrDefault(feet, 0) > player.tick() + 60 && !unsafe(feet);
+        return surfaces.getOrDefault(feet, 0) > player.tick() + 60
+                && !hazards.containsKey(feet.offset(0, -1, 0));
     }
 
     private void see(BlockFace face, int now) {

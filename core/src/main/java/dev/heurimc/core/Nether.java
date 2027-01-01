@@ -33,6 +33,11 @@ final class Nether {
     private int gateFlankUntil;
     private int gateSide = 1;
     private int trailStuck;
+    private Pos footing;
+    private int overhang;
+    private int dislodged;
+    private int lastGround;
+    private float health = 20;
 
     Nether(Combat combat, Workshop shop) {
         this.shop = shop;
@@ -44,7 +49,7 @@ final class Nether {
         if (entry == null) {
             entry = Pos.feet(player);
             exitYaw = Math.round(player.yaw() / 90) * 90;
-            turnAfter = player.tick() + 17;
+            turnAfter = player.tick() + 42;
         }
         for (var face : player.view().blocks()) {
             if (!PORTAL.equals(face.block())) {
@@ -56,6 +61,19 @@ final class Nether {
             }
         }
         fortress.observe(player);
+        if (player.onGround() && !player.inLava()) {
+            var feet = Pos.feet(player);
+            lastGround = player.tick();
+            if (fortress.firm(player, feet) || feet.distance(player) < 0.195) {
+                footing = feet;
+                overhang = 0;
+            } else {
+                overhang++;
+            }
+        } else if (health > player.health() && player.tick() - lastGround < 5 && !player.inLava()) {
+            dislodged = player.tick() + 28;
+        }
+        health = player.health();
         if (returning) {
             return;
         }
@@ -73,6 +91,10 @@ final class Nether {
     }
 
     Controls guard(Observation player, Controls action) {
+        if (footing != null && !player.inLava() && !player.onGround() && player.tick() < dislodged
+                && player.y() >= footing.y() - 0.5 && footing.distance(player) > 0.4) {
+            return footing.aim(player).move(true, false);
+        }
         if (!player.onGround() || player.inLava() || action.sneak() || action.jump()) {
             return action;
         }
@@ -89,6 +111,14 @@ final class Nether {
     }
 
     Controls step(Observation player) {
+        if (player.onGround() && overhang > 22 && footing != null && footing.distance(player) < 1.1
+                && footing.distance(player) > 0.3 && Pos.feet(player).y() == footing.y()
+                && !inside(player) && player.tick() >= clearAfter) {
+            if (fortress.firm(player, Pos.feet(player).offset(0, -1, 0))) {
+                return Controls.look(footing.aim(player).yaw() + 180, 62).move(true, false);
+            }
+            return footing.aim(player).move(true, false).sneaking();
+        }
         var protection = seal.step(player);
         var action = protection != null ? protection : progress(player);
         seal.watch(player, action);
@@ -141,7 +171,7 @@ final class Nether {
 
     Controls exit(Observation player) {
         if (inside(player)) {
-            clearAfter = player.tick() + 15;
+            clearAfter = player.tick() + 21;
         } else if (player.tick() >= clearAfter) {
             return null;
         }

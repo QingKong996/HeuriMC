@@ -62,6 +62,7 @@ final class PortalBuilder {
     private int probe;
     private int waitUntil;
     private int enterUntil;
+    private int leaveUntil;
     private int climbFrom = Integer.MIN_VALUE;
     private int placing;
     private int lastCount;
@@ -73,9 +74,18 @@ final class PortalBuilder {
         return site != null;
     }
 
+    void inNether(int tick) {
+        leaveUntil = tick + 24;
+        enterUntil = tick + 230;
+    }
+
     Controls step(Observation player) {
         if (site == null) {
             return search(player);
+        }
+        if (player.tick() < leaveUntil) {
+            var stand = site.stand();
+            return stand.aim(player).move(stand.distance(player) > 0.45, false);
         }
         if (player.tick() < enterUntil) {
             return enter(player);
@@ -88,7 +98,8 @@ final class PortalBuilder {
             return abandon(player);
         }
         if (stand.distance(player) > 0.21 || player.inWater()) {
-            if (stand.distance(player) < 0.9 && player.onGround() && !player.inWater()) {
+            if (stand.distance(player) < 0.9 && player.onGround() && !player.inWater()
+                    && player.y() <= stand.y() + 0.5) {
                 return stand.aim(player).move(true, false).sneaking();
             }
             return navigator.toward(player, stand.x() + 0.5, stand.z() + 0.5, 0.18);
