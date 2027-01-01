@@ -1091,6 +1091,9 @@ final class Pearls {
         }
 
         if (result == null) {
+            result = NetherKit.recipe(player, table);
+        }
+        if (result == null) {
             if ((!table || !sword || Mining.pickUses(player) < 35)
                     && planks < 4 && player.find(item -> Crafting.accepts('L', item)) != null) {
                 return Recipe.PLANKS;

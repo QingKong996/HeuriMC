@@ -383,66 +383,56 @@ final class Outfit {
         if (provisionsUntil == 0) {
             provisionsUntil = now + 13200;
         }
+        if (departBy != 0 && now >= departBy) {
+            return shop.pack(player);
+        }
+        boolean tableOut = shop.hasTable(player) && player.count("minecraft:crafting_table") == 0;
+        boolean furnaceOut = shop.hasFurnace(player) && player.count("minecraft:furnace") == 0;
+        int packed = Backpack.occupied(player) + (tableOut ? 1 : 0) + (furnaceOut ? 1 : 0);
         int hardFoodLimit = provisionsUntil + 8600;
-        int goal = now < provisionsUntil ? Food.TRIP_POINTS : now < hardFoodLimit ? 64
-                : now < hardFoodLimit + 7200 ? 32 : 0;
+        int goal = now < provisionsUntil ? Food.TRIP_POINTS : now < hardFoodLimit ? 88
+                : now < hardFoodLimit + 7200 ? 64 : 0;
+        if (packed >= 35) {
+            if (packed == 35 && goal > 0 && shop.hasFurnace(player) && Mining.pick(player) != null
+                    && player.onGround() && !player.inWater() && !player.burning() && !player.inLava()) {
+                var meal = cook(player, goal, Smelting.capacity(player));
+                if (meal != null) {
+                    return meal;
+                }
+            }
+            return shop.pack(player);
+        }
         if (Food.ready(player) < goal) {
             var action = stockFood(player, goal);
             return action != null ? action : player.still();
         }
         if (departBy == 0) {
             departBy = now + 9800;
-            feathersUntil = now + 3000;
-            woodUntil = now + 4800;
+            woodUntil = now + 3600;
         }
-        if (now >= departBy) {
+        if (player.burning() || player.inLava()) {
             return shop.pack(player);
         }
         if (player.inWater()) {
             return forage.step(player);
         }
         if (!shop.hasTable(player)) {
-            return supply(player, Recipe.TABLE, 4);
+            return now < woodUntil || player.count(Crafting::planks) + GatherWood.logs(player) * 4 >= 4
+                    ? supply(player, Recipe.TABLE, 4) : shop.pack(player);
         }
-        boolean bow = player.count("minecraft:bow") > 0;
-        boolean makeBow = !bow && player.count("minecraft:string") >= 3;
-        int batches = Supplies.arrowBatches(player);
-        int feathers = player.count("minecraft:feather");
-        boolean arrows = bow && feathers > 0 && batches > 0;
-        if ((makeBow || arrows) && player.count("minecraft:stick") < (makeBow ? 3 : 1)) {
-            return supply(player, Recipe.STICKS, 2);
-        }
-        if (makeBow) {
-            return shop.craft(player, Recipe.BOW);
-        }
-        if (arrows && player.count("minecraft:flint") > 0) {
-            return shop.craft(player, Recipe.ARROWS);
-        }
-        if (bow && feathers < batches && now < feathersUntil) {
-            var pack = shop.pack(player);
-            if (pack != null) {
-                return pack;
-            }
-            var prey = food.hunt(player, 16, true);
-            return prey != null ? prey : forage.step(player);
-        }
-        if (arrows) {
-            if (flintUntil == 0) {
-                flintUntil = Math.min(departBy - 100, now + 1200);
-            }
-            if (now < flintUntil) {
-                var gather = flint.step(player);
-                if (gather == null && player.count("minecraft:gravel") == 0) {
-                    gather = gravel.step(player, true);
-                }
-                if (gather != null) {
-                    return gather;
-                }
-            }
-        }
-        if (now < woodUntil && player.count(Crafting::planks) < 32
-                && player.count(Crafting::planks) + GatherWood.logs(player) * 4 < 36) {
+        if (player.count(Crafting::planks) < 32 && (GatherWood.logs(player) > 0
+                || now < woodUntil && packed < 34)) {
             return moreWood(player);
+        }
+        int ironGoal = (!has(player, "_leggings") ? 7 : 0) + (!has(player, "_helmet") ? 5 : 0)
+                + (player.count("minecraft:shield") == 0 ? 1 : 0) + 2;
+        if (now < woodUntil && player.count(IRON) + player.count("minecraft:raw_iron") < ironGoal
+                && packed < 34 && !tableOut && !furnaceOut && player.view().blocks().stream()
+                .anyMatch(face -> face.block().endsWith("iron_ore") && Pos.of(face).distance(player) < 10)) {
+            var vein = iron.step(player, true);
+            if (vein != null) {
+                return vein;
+            }
         }
         int time = Math.max(0, (departBy - now - 600) / 200);
         if (time > 0 && (shop.hasFurnace(player) || player.count(Crafting::cobble) >= 8)) {
@@ -456,26 +446,24 @@ final class Outfit {
                     && player.count("minecraft:raw_gold") >= gold) {
                 return shop.smelt(player, "minecraft:raw_gold", gold);
             }
-            int available = player.count(IRON) + player.count("minecraft:raw_iron");
-            int extra = !has(player, "_leggings") && available >= 7 ? 7
-                    : !has(player, "_helmet") && available >= 5 ? 5
-                    : player.equipped("minecraft:shield") && player.count("minecraft:shield") == 0
-                    && player.count(Crafting::planks) >= 14 ? 1 : 0;
-            int iron = extra - player.count(IRON);
-            if (iron > 0 && iron <= budget && player.count("minecraft:raw_iron") >= iron) {
-                return shop.smelt(player, "minecraft:raw_iron", iron);
+            int smelt = Math.min(ironGoal - player.count(IRON), player.count("minecraft:raw_iron"));
+            if (smelt > 0 && budget > 0) {
+                return shop.smelt(player, "minecraft:raw_iron", Math.min(smelt, budget));
             }
         }
         var armor = gear(player, player.count(IRON));
         if (armor != null) {
             return armor;
         }
-        if (player.count(IRON) > 0 && player.equipped("minecraft:shield")
-                && player.count("minecraft:shield") == 0 && player.count(Crafting::planks) >= 14
-                && Backpack.occupied(player) < 34) {
-            return shop.craft(player, Recipe.SHIELD);
+        var recipe = NetherKit.recipe(player, true);
+        if (recipe != null) {
+            return shop.craft(player, recipe);
         }
-        return shop.pack(player);
+        var pack = shop.pack(player);
+        if (pack != null || packed >= 34) {
+            return pack;
+        }
+        return rangedSupplies(player);
     }
 
     Controls travel(Observation player) {
@@ -517,6 +505,43 @@ final class Outfit {
             campUntil = 0;
         }
         return pack;
+    }
+
+    private Controls rangedSupplies(Observation player) {
+        int now = player.tick();
+        int batches = Supplies.arrowBatches(player);
+        int feathers = player.count("minecraft:feather");
+        boolean bow = player.count("minecraft:bow") > 0;
+        if (feathersUntil == 0) {
+            feathersUntil = Math.min(departBy - 800, now + 2400);
+        }
+        if (now < feathersUntil && !bow && player.count("minecraft:string") < 3) {
+            for (var face : player.view().blocks()) {
+                if (face.block().equals("minecraft:cobweb") && Math.abs(face.y() - player.y()) < 2
+                        && Pos.of(face).distance(player) < 10 && Pos.of(face).distance(player) > 3) {
+                    var aim = Pos.of(face).aim(player);
+                    if (!Explore.unsafe(player, aim.yaw())) {
+                        return aim.move(true, Explore.jump(player));
+                    }
+                }
+            }
+        }
+        if (now < feathersUntil && feathers < batches) {
+            var prey = food.hunt(player, 16, true);
+            if (prey != null || bow) {
+                return prey != null ? prey : forage.step(player);
+            }
+        }
+        if (feathers > 0 && batches > 0 && player.count("minecraft:flint") == 0) {
+            if (flintUntil == 0) {
+                flintUntil = Math.min(departBy - 100, now + 1200);
+            }
+            if (now < flintUntil) {
+                var gather = flint.step(player);
+                return gather == null && player.count("minecraft:gravel") == 0 ? gravel.step(player, true) : gather;
+            }
+        }
+        return null;
     }
 
     private Controls cook(Observation player, int goal, int limit) {
