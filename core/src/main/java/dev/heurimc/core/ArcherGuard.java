@@ -170,6 +170,29 @@ final class ArcherGuard {
         return player.tick() < braceUntil ? bearing : null;
     }
 
+    Controls coverBlast(Observation player, Controls blast) {
+        var shot = incoming(player);
+        if (shot == null && skeleton != null && player.tick() - skeletonSeen <= 10 && skeleton.distance(player) < 8) {
+            shot = skeleton.aim(player);
+        }
+        if (shot == null) {
+            return blast;
+        }
+        double turn = Math.IEEEremainder(shot.yaw() - blast.yaw(), 360);
+        if (Math.abs(turn) > 120) {
+            return blast;
+        }
+        float yaw = blast.yaw() + (float) Math.clamp(turn / 2, -45, 45);
+        // Keep both explosions in front when two creepers close together.
+        for (var entity : player.view().entities()) {
+            if (entity.type().equals("minecraft:creeper") && entity.distance(player) < 4.6
+                    && Math.abs(Math.IEEEremainder(entity.aim(player).yaw() - yaw, 360)) > 70) {
+                return blast;
+            }
+        }
+        return Controls.look(yaw, blast.pitch());
+    }
+
     // A shooter below a ledge can fire again during the stalled-target bypass.
     Controls skeletonShot(Observation player) {
         int elapsed = player.tick() - blocked;
