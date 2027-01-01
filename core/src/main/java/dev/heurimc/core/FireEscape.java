@@ -13,6 +13,8 @@ final class FireEscape {
     private int burnTicks;
     private Pos burnPos;
     private Pos fireGoal;
+    private Pos flame;
+    private int punchUntil;
     private int fireGoalUntil;
     private int burnMoveCooldown;
 
@@ -20,7 +22,14 @@ final class FireEscape {
         if (!player.dimension().equals(dimension)) {
             dimension = player.dimension();
             safe = previous = bank = null;
+            flame = null;
             steerUntil = 0;
+        }
+        if (!player.inLava() && player.onGround() && player.dimension().equals("minecraft:the_nether")) {
+            var clear = extinguish(player);
+            if (clear != null) {
+                return clear;
+            }
         }
         if (!player.inLava() && !player.burning()) {
             bank = null;
@@ -181,5 +190,39 @@ final class FireEscape {
             steerUntil = player.tick() + 18;
         }
         return Controls.look(escapeYaw, 22).move(true, true);
+    }
+
+    private Controls extinguish(Observation player) {
+        var hit = player.view().crosshair();
+        if (hit != null && fire(hit.block()) && Pos.of(hit).distance(player) < 2.5) {
+            flame = null;
+            fireGoal = null;
+            return player.still().mine().sneaking();
+        }
+        if (flame != null && player.tick() < punchUntil && !Mining.aligned(player, flame.aim(player))) {
+            return flame.aim(player).sneaking();
+        }
+        Pos previousFlame = flame;
+        flame = null;
+        double nearest = player.burning() ? 2.25 : 1.25;
+        for (var face : player.view().blocks()) {
+            if (fire(face.block()) && Math.abs(face.y() - player.y()) < 1.3) {
+                Pos pos = Pos.of(face);
+                double distance = pos.distance(player);
+                if (distance < nearest && !pos.equals(previousFlame)) {
+                    flame = pos;
+                    nearest = distance;
+                }
+            }
+        }
+        if (flame == null) {
+            return null;
+        }
+        punchUntil = player.tick() + 3;
+        return flame.aim(player).sneaking();
+    }
+
+    private static boolean fire(String block) {
+        return block.equals("minecraft:fire") || block.equals("minecraft:soul_fire");
     }
 }

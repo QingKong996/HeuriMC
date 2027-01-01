@@ -67,6 +67,7 @@ final class Fortress {
     private Pillar pillar;
     private Shaft shaft;
     private int heightUntil;
+    private Pos heightStart;
     private int heightAfter;
     private int jumpUntil;
     private int bricksCooldown;
@@ -387,7 +388,6 @@ final class Fortress {
             }
         }
         if (choice == null) {
-            heightAfter = Math.min(heightAfter, now);
             int pref = here.y() < targetY ? 1 : -1;
             var escape = adjust(player, pref, RESERVE);
             if (escape == null) {
@@ -473,7 +473,7 @@ final class Fortress {
         if (!unsafe(next)) {
             var action = passage.advance(player);
             if (action != null && (gap || passage.gap() == null
-                    || canBridge(player, safe.offset(0, -1, 0), passage.gap()))) {
+                    || canBridge(player, Pos.feet(player).offset(0, -1, 0), passage.gap()))) {
                 var hit = player.view().crosshair();
                 boolean working = action.attack() || action.hotbar() >= 0 || action.click() != null;
                 if (working && hit != null && (next.matches(hit) || next.offset(0, 1, 0).matches(hit))) {
@@ -558,18 +558,19 @@ final class Fortress {
         } else {
             return null;
         }
+        heightStart = feet;
         heightUntil = player.tick() + 110;
         return vertical(player);
     }
 
     private Controls vertical(Observation player) {
-        if (!player.onGround() && (shaft != null || player.y() < safe.y() - 0.1)) {
+        if (!player.onGround() && (shaft != null || player.y() < heightStart.y() - 0.1)) {
             return player.still();
         }
-        boolean changed = player.onGround() && Pos.feet(player).y() != safe.y();
+        boolean changed = player.onGround() && Pos.feet(player).y() != heightStart.y();
         if (!changed && player.tick() < heightUntil) {
             Controls action = null;
-            if (pillar != null && !nearHazard(safe.offset(0, 2, 0))) {
+            if (pillar != null && !nearHazard(heightStart.offset(0, 2, 0))) {
                 var stack = player.find(Mining::filler);
                 if (stack != null) {
                     action = pillar.rise(player, stack);

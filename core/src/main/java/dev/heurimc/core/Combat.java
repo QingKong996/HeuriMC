@@ -108,7 +108,7 @@ final class Combat {
                     return aim.mine();
                 }
                 boolean advance = lastRanged.distance(player) > 2.2 && !Explore.unsafe(player, aim.yaw());
-                return aim.move(advance, advance && player.horizontalCollision()).interact();
+                return approachRanged(player, aim, advance);
             }
             fighting = 0;
             if (scan > 0) {
@@ -166,6 +166,9 @@ final class Combat {
                 arrowSeen = player.tick();
             }
             boolean advance = !Explore.unsafe(player, aim.yaw());
+            if (player.dimension().equals("minecraft:the_nether")) {
+                return approachRanged(player, aim, advance);
+            }
             var move = aim.move(advance, advance && player.horizontalCollision());
             int sinceArrow = player.tick() - arrowSeen;
             if (advance && sinceArrow >= 4 && sinceArrow < 21
@@ -175,6 +178,13 @@ final class Combat {
             return move.interact();
         }
         return strike(player, threat);
+    }
+
+    private static Controls approachRanged(Observation player, Controls aim, boolean advance) {
+        if (player.dimension().equals("minecraft:the_nether")) {
+            return aim.move(advance && aim.pitch() > -42, false).interact().sneaking();
+        }
+        return aim.move(advance, advance && player.horizontalCollision()).interact();
     }
 
     private static boolean ranged(String type) {
@@ -223,6 +233,14 @@ final class Combat {
             return null;
         }
         var aim = ghast.aim(player);
+        if (now < guardUntil && ghast.type().equals("minecraft:fireball")
+                && ghast.distance(player) < 5 && player.attackReady()) {
+            var hit = player.view().targeted();
+            if (hit != null && hit.type().equals("minecraft:fireball")) {
+                guardUntil = now;
+                return player.still().mine().sneaking();
+            }
+        }
         if (now < guardUntil && player.equipped("minecraft:shield")) {
             drawUntil = 0;
             var equip = arm(player);
