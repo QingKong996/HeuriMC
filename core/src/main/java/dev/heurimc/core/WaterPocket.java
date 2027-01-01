@@ -12,6 +12,7 @@ final class WaterPocket {
     private static final int SOUTH = 8;
     private static final int WEST = 16;
     private static final int EAST = 32;
+    private static final int OPEN_POCKET = 5;
     private static final int[][] DIRS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
 
     private enum PendingKind { PLATFORM, FOOTHOLD, EXIT_LEDGE }
@@ -24,6 +25,8 @@ final class WaterPocket {
     private double lastY = Double.NaN;
     private int stallTicks;
     private Pos airPocket;
+    private Pos airCandidate;
+    private int airTick;
     private int pocketUntil;
     private int returnUntil;
     private Pos highTarget;
@@ -70,6 +73,7 @@ final class WaterPocket {
         lastY = Double.NaN;
         stallTicks = 0;
         airPocket = null;
+        airCandidate = null;
         pocketUntil = 0;
         returnUntil = 0;
         highTarget = null;
@@ -206,9 +210,15 @@ final class WaterPocket {
     }
 
     void rememberAir(Observation player) {
-        airPocket = Pos.feet(player);
-        pocketUntil = player.tick() + 170;
-        returnUntil = 0;
+        // Air can still read full on the first tick across a flooded boundary.
+        var here = Pos.feet(player);
+        if (here.equals(airCandidate) && player.tick() == airTick + 1) {
+            airPocket = here;
+            pocketUntil = player.tick() + 170;
+            returnUntil = 0;
+        }
+        airCandidate = here;
+        airTick = player.tick();
     }
 
     void observe(Observation player) {
@@ -680,6 +690,12 @@ final class WaterPocket {
 
     Controls exit(Observation player) {
         if (player.air() < 292) {
+            // A shallow pocket can force us back up before the ledge face comes into view.
+            if (exitStage == 0 && exitUntil > player.tick() && pendingKind == null
+                    && pocket.distance(player) < 0.45 && knownSolid(pocket.offset(0, 1, 0))) {
+                exitStage = OPEN_POCKET;
+                exitUntil = player.tick() + 180;
+            }
             return centerAndRise(player, pocket);
         }
         if (exitTries >= 4) {
@@ -777,14 +793,24 @@ final class WaterPocket {
             }
         }
 
-        if (exitStage == 1) {
+        if (exitStage == 1 || exitStage == OPEN_POCKET) {
             if (above.matches(hit) && !Mining.liquid(hit.block()) && !Mining.falling(hit.block())
-                    && !hit.block().equals("minecraft:bedrock")) {
+                    && !hit.block().equals("minecraft:bedrock")
+                    && (exitStage == 1 || !hardBlock(hit.block()) || Mining.pick(player) != null)) {
                 return mineBlock(player, hit, true);
             }
             var up = Controls.look(player.yaw(), -90);
             if (!Mining.aligned(player, up)) {
                 return up.move(false, true);
+            }
+            if (exitStage == OPEN_POCKET) {
+                // There is no verified ledge yet. Resume the normal surface/platform search.
+                if (pocket.distance(player) < 0.45 && !above.matches(hit)) {
+                    memory.remove(above);
+                }
+                pocket = null;
+                exitStage = 0;
+                return null;
             }
             memory.remove(above);
             exitStage = 2;
@@ -933,12 +959,12 @@ final class WaterPocket {
 
             double dx = player.x() - (ceilPos.x() + 0.5);
             double dz = player.z() - (ceilPos.z() + 0.5);
-            if (Math.abs(dx) > 0.18 || Math.abs(dz) > 0.18) {
-                return Controls.look(Pos.aim(player, ceilPos.x() + 0.5, player.y(), ceilPos.z() + 0.5).yaw(), -90)
-                        .move(true, true);
+            boolean centered = Math.abs(dx) <= 0.18 && Math.abs(dz) <= 0.18;
+            if (!centered && stallTicks < 10) {
+                return ceilPos.aim(player).pitch(-90).move(true, true);
             }
 
-            if (!player.onGround() && hardBlock(hit.block()) && !hasFloorInReach(ceilPos)
+            if (centered && !player.onGround() && hardBlock(hit.block()) && !hasFloorInReach(ceilPos)
                     && player.find(Mining::filler) != null && tryPlanFoothold(player, ceilPos)) {
                 var action = placeFoothold(player);
                 if (action != null) {
@@ -948,18 +974,18 @@ final class WaterPocket {
 
             miningCeiling = ceilPos;
             miningTicks = 0;
-            return mineBlock(player, hit, shouldJumpWhileMining(player, ceilPos, hit.block()));
+            return mineCeiling(player, hit);
         }
 
         return up.move(false, true);
     }
 
     private Controls continueMining(Observation player, Controls up, BlockFace hit) {
-        double dx = player.x() - (miningCeiling.x() + 0.5);
-        double dz = player.z() - (miningCeiling.z() + 0.5);
-        if (Math.abs(dx) > 0.28 || Math.abs(dz) > 0.28) {
-            return Controls.look(Pos.aim(player, miningCeiling.x() + 0.5, player.y(), miningCeiling.z() + 0.5).yaw(), -90)
-                    .move(true, true);
+        if (Math.floor(player.x()) != miningCeiling.x() || Math.floor(player.z()) != miningCeiling.z()) {
+            // After knockback, inspect the new column without marking the old roof as cleared.
+            miningCeiling = null;
+            miningTicks = 0;
+            return null;
         }
         if (!Mining.aligned(player, up)) {
             return up.move(false, shouldJumpWhileMining(player, miningCeiling, "minecraft:stone"));
@@ -989,7 +1015,17 @@ final class WaterPocket {
             miningTicks = 0;
             return startSidestep(player);
         }
-        return mineBlock(player, hit, shouldJumpWhileMining(player, miningCeiling, hit.block()));
+        return mineCeiling(player, hit);
+    }
+
+    private Controls mineCeiling(Observation player, BlockFace hit) {
+        var action = mineBlock(player, hit, shouldJumpWhileMining(player, miningCeiling, hit.block()));
+        if (action.attack() && (Math.abs(player.x() - miningCeiling.x() - 0.5) > 0.28
+                || Math.abs(player.z() - miningCeiling.z() - 0.5) > 0.28)) {
+            // Yaw can correct drift without releasing attack on the same straight-up hit.
+            return miningCeiling.aim(player).pitch(-90).move(true, !player.onGround()).mine();
+        }
+        return action;
     }
 
     private Controls swimToHighCeiling(Observation player) {
