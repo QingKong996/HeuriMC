@@ -131,7 +131,7 @@ final class Pillar {
         if (base.offset(0, -1, 0).matches(hit) && hit.face().equals("up") && !Mining.liquid(hit.block())) {
             if (player.y() >= base.y() + 1.01) {
                 placed = player.tick();
-                return down.interact();
+                return down.sneaking().interact();
             }
             return down.move(false, player.onGround());
         }

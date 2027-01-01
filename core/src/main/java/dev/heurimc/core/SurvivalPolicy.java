@@ -99,7 +99,7 @@ public final class SurvivalPolicy implements Policy {
                 && !combat.imminentHit(player)) {
             var meal = food.eat(player);
             if (meal != null) {
-                return meal.pitch(player.pitch()).sneaking();
+                return meal.sneaking();
             }
         }
         // Unarmed stone and deepslate breaks need about 150 and 300 uninterrupted ticks.
@@ -192,7 +192,7 @@ public final class SurvivalPolicy implements Policy {
         if (portal.building()) {
             return portal.step(player);
         }
-        var forage = obsidian.digging(player) ? null : supplies.forage(player);
+        var forage = obsidian.digging(player) || outfit.preparingGear(player) ? null : supplies.forage(player);
         if (forage != null) {
             return forage;
         }
@@ -213,7 +213,7 @@ public final class SurvivalPolicy implements Policy {
             }
             return player.count("minecraft:water_bucket") > 0 ? obsidian.step(player) : bucket.seek(player);
         }
-        var ascend = pillar.surface(player);
+        var ascend = outfit.provisioning(player) ? null : pillar.surface(player);
         if (ascend != null) {
             return ascend;
         }

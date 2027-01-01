@@ -119,6 +119,9 @@ final class Food {
         if (player.dimension().equals("minecraft:overworld") && player.onGround() && !player.inWater()) {
             return Controls.look(player.yaw() + 18, 12).sneaking().interact();
         }
+        if (player.dimension().equals("minecraft:the_nether") && player.onGround() && !player.inLava()) {
+            return Controls.look(player.yaw(), Math.clamp(player.pitch(), -12, 12)).sneaking().interact();
+        }
         return Controls.look(player.yaw(), -65).move(false, player.inWater()).interact();
     }
 

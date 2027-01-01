@@ -38,6 +38,10 @@ final class Station {
         return station != null;
     }
 
+    boolean underfoot(Observation player) {
+        return station != null && station.equals(Pos.feet(player).offset(0, -1, 0));
+    }
+
     Controls pack(Observation player) {
         if (player.count(block) > 0) {
             station = null;

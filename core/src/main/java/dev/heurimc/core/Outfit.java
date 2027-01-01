@@ -33,6 +33,7 @@ final class Outfit {
     private int timberUntil;
     private int armorUntil;
     private int goldUntil;
+    private int bootsUntil;
 
     Outfit(Workshop shop, Food food) {
         this.shop = shop;
@@ -41,6 +42,16 @@ final class Outfit {
 
     boolean swimmingToTree(Observation player) {
         return wood.swimmingToTree(player);
+    }
+
+    boolean provisioning(Observation player) {
+        return provisionsUntil > 0 && player.count("minecraft:obsidian") >= 10 && player.y() >= 58;
+    }
+
+    boolean preparingGear(Observation player) {
+        return provisioning(player) && (departBy != 0 || player.tick() < bootsUntil
+                || shop.hasFurnace(player) && player.count("minecraft:furnace") == 0
+                || shop.hasTable(player) && player.count("minecraft:crafting_table") == 0);
     }
 
     Controls step(Observation player) {
@@ -302,10 +313,10 @@ final class Outfit {
             if (Mining.pick(player) == null) {
                 return start(player);
             }
-            if ((shelter == null || player.tick() >= shelterUntil + 200)
-                    && player.onGround() && player.y() >= 58) {
+            if ((shelter == null || player.tick() >= shelterUntil + 200) && player.onGround()) {
                 bankY = Pos.feet(player).y();
-                shelter = new OreMiner(bankY - 5);
+                // Save enough stone for a pick and furnace before spending the first drops climbing.
+                shelter = new OreMiner(bankY >= 58 ? bankY - 5 : bankY);
                 shelterUntil = player.tick() + 600;
             }
             if (shelter != null && player.tick() < shelterUntil) {
@@ -392,6 +403,21 @@ final class Outfit {
         int hardFoodLimit = provisionsUntil + 8600;
         int goal = now < provisionsUntil ? Food.TRIP_POINTS : now < hardFoodLimit ? 88
                 : now < hardFoodLimit + 7200 ? 64 : 0;
+        if (packed < 35 && !has(player, "_boots") && shop.hasTable(player)
+                && player.onGround() && !player.inWater() && !player.burning()
+                && player.food() >= 12 && player.health() >= 14) {
+            int gold = 4 - player.count("minecraft:gold_ingot");
+            boolean ready = gold <= 0 || player.count("minecraft:raw_gold") >= gold
+                    && Smelting.capacity(player) >= gold
+                    && (shop.hasFurnace(player) || player.count(Crafting::cobble) >= 8);
+            if (ready && bootsUntil == 0) {
+                bootsUntil = now + 1650;
+            }
+            if (ready && now < bootsUntil) {
+                return gold <= 0 ? shop.craft(player, Recipe.GOLD_BOOTS)
+                        : shop.smelt(player, "minecraft:raw_gold", gold);
+            }
+        }
         if (packed >= 35) {
             if (packed == 35 && goal > 0 && shop.hasFurnace(player) && Mining.pick(player) != null
                     && player.onGround() && !player.inWater() && !player.burning() && !player.inLava()) {

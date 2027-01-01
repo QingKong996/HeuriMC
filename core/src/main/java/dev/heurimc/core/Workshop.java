@@ -212,6 +212,12 @@ final class Workshop {
     }
 
     Controls pack(Observation player) {
+        if (bench.underfoot(player) && furnace.known()) {
+            var action = bench.pack(player);
+            if (action != null) {
+                return action;
+            }
+        }
         if (furnace.known()) {
             var action = furnace.pack(player);
             if (action != null) {
