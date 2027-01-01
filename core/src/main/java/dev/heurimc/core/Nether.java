@@ -144,6 +144,11 @@ final class Nether {
     Controls guard(Observation player, Controls action) {
         if (footing != null && !player.inLava() && !player.onGround() && player.tick() < dislodged
                 && player.y() >= footing.y() - 0.5 && footing.distance(player) > 0.22) {
+            var below = new Pos((int) Math.floor(player.x()), footing.y(), (int) Math.floor(player.z()));
+            if (fortress.firm(player, below) && player.equipped("minecraft:shield")
+                    && (action.use() || action.attack() || action.hotbar() >= 0 || action.click() != null)) {
+                return action;
+            }
             var rescue = catchEdge(player);
             return rescue != null ? rescue : footing.aim(player).pitch(42).run();
         }

@@ -27,6 +27,7 @@ final class Combat {
     private SeenEntity bypassed;
     private SeenEntity leaper;
     private int guardJumpUntil;
+    private int meleeUntil;
     private int escapeUntil;
     private float escapeYaw;
     private float away;
@@ -72,12 +73,15 @@ final class Combat {
     }
 
     boolean imminentHit(Observation player) {
-        if (player.tick() < guardUntil || player.tick() < deflectUntil || player.tick() < guardJumpUntil) {
+        if (player.tick() < guardUntil || player.tick() < deflectUntil || player.tick() < guardJumpUntil
+                || player.tick() < meleeUntil || player.health() < health && !player.burning()) {
             return true;
         }
         for (var entity : player.view().entities()) {
             if (entity.type().endsWith("fireball") || !ranged(entity.type())
                     && HOSTILES.contains(entity.type()) && entity.distance(player) < 4.5
+                    || player.tick() < alert && entity.type().equals("minecraft:enderman")
+                    && entity.distance(player) < 5.8
                     || entity.distance(player) < 3 && (HOSTILES.contains(entity.type())
                     || entity.type().equals("minecraft:enderman") || entity.type().equals("minecraft:piglin"))) {
                 return true;
@@ -98,6 +102,7 @@ final class Combat {
         if (player.health() < health) {
             if (!player.burning()) {
                 scan = 6;
+                meleeUntil = player.tick() + 26;
             }
             alert = player.tick() + 80;
             ignoreUntil = 0;
@@ -172,6 +177,7 @@ final class Combat {
                 case "minecraft:creeper" -> 6;
                 case "minecraft:blaze" -> 13;
                 case "minecraft:magma_cube" -> 5.4;
+                case "minecraft:enderman" -> 5.8;
                 case "minecraft:skeleton", "minecraft:stray", "minecraft:bogged" -> 9;
                 default -> 4.5;
             };
@@ -185,8 +191,8 @@ final class Combat {
                 nearest = entity.distance(player);
             }
         }
-        if (bear != null && !player.inWater() && !player.equipped("minecraft:shield")
-                && (threat == null || threat == bear)) {
+        if (bear != null && !player.inWater() && (threat == null || threat == bear)
+                && (!player.equipped("minecraft:shield") || bear.distance(player) > 3.6 && player.tick() >= alert)) {
             return flee(player, bear, 40);
         }
         if (creeper != null && !player.inWater()) {
@@ -243,7 +249,10 @@ final class Combat {
             fighting = 0;
             if (scan > 0) {
                 scan--;
-                return Controls.look(player.yaw() + 65, 10).move(false, player.inWater());
+                var look = Controls.look(player.yaw() + 65, 10).move(false, player.inWater());
+                return nether && player.tick() < meleeUntil && player.equipped("minecraft:shield")
+                        && player.inventory().stream().anyMatch(stack -> stack.slot() == player.selectedSlot()
+                        && stack.item().endsWith("_sword")) ? look.interact() : look;
             }
             return miningObsidian ? null : checkRear(player);
         }
@@ -541,6 +550,13 @@ final class Combat {
     }
 
     Controls strike(Observation player, SeenEntity target) {
+        boolean counter = switch (target.type()) {
+            case "minecraft:enderman", "minecraft:polar_bear", "minecraft:piglin" -> true;
+            default -> false;
+        };
+        if (counter && target.distance(player) <= 4.5) {
+            meleeUntil = player.tick() + 26;
+        }
         var equip = arm(player);
         if (equip != null) {
             return equip;
@@ -559,9 +575,8 @@ final class Combat {
                 return aim.move(false, player.inWater()).mine();
             }
         }
-        if (player.equipped("minecraft:shield")
-                && (target.type().equals("minecraft:magma_cube") || distance < 3.25 && !player.attackReady())
-                && (HOSTILES.contains(target.type()) || target.type().equals("minecraft:enderman"))) {
+        if (player.equipped("minecraft:shield") && (counter || target.type().equals("minecraft:magma_cube")
+                || distance < 3.25 && !player.attackReady() && HOSTILES.contains(target.type()))) {
             guarding = player.tick();
             return aim.interact();
         }

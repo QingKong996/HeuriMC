@@ -121,7 +121,7 @@ public final class SurvivalPolicy implements Policy {
         if (escape != null) {
             return escape;
         }
-        var eat = food.eat(player);
+        var eat = inNether && combat.imminentHit(player) ? null : food.eat(player);
         if (eat != null) {
             return eat;
         }
