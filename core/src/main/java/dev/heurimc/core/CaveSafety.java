@@ -551,16 +551,19 @@ final class CaveSafety {
                 floor.remove(Pos.of(face));
                 continue;
             }
-            if (face.face().equals("up") && Navigator.dryGround(face.block())) {
+            boolean snow = face.block().equals("minecraft:snow") && face.face().equals("up");
+            if (snow || face.face().equals("up") && Navigator.dryGround(face.block())) {
+                Pos ground = snow ? Pos.of(face).offset(0, -1, 0) : Pos.of(face);
+                int gy = ground.y();
                 if (!mined.isEmpty()) {
-                    mined.remove(Pos.of(face));
+                    mined.remove(ground);
                 }
-                if (face.y() <= feet.y() && face.y() >= feet.y() - 3) {
+                if (gy <= feet.y() && gy >= feet.y() - 3) {
                     if (dx <= 2 && dz <= 2) {
-                        floor.put(Pos.of(face), tick + 24);
+                        floor.put(ground, tick + 24);
                     }
                     cliff.remove(col);
-                } else if (face.y() <= feet.y() - 5 && !hasSafeFloor(face.x(), feet.y(), face.z(), tick)) {
+                } else if (gy <= feet.y() - 5 && !hasSafeFloor(face.x(), feet.y(), face.z(), tick)) {
                     cliff.put(col, tick + 25);
                 }
             }

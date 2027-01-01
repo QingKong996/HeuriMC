@@ -74,6 +74,17 @@ final class ArcherGuard {
                     pillagerSeen = now;
                 }
             }
+            if (entity.type().equals("minecraft:trident") && entity.distance(player) < 16
+                    && player.dimension().equals("minecraft:overworld")) {
+                tridentSeen = now;
+                if (tridentThreat == null || entity.distance(player) < 4.5) {
+                    tridentThreat = entity;
+                }
+                if (entity.distance(player) < 4.5) {
+                    tridentHit = now;
+                    tridentHitAt = Pos.feet(player);
+                }
+            }
             if (now != observed + 1 || !projectile(entity.type())) {
                 continue;
             }
@@ -455,15 +466,21 @@ final class ArcherGuard {
 
     // Vines can hide the shooter throughout a reload. A fresh impact can renew the guard, a lodged arrow cannot.
     Controls followUp(Observation player) {
-        int tridentElapsed = player.tick() - tridentHit;
-        if (tridentThreat != null && player.tick() - tridentSeen <= 160 && tridentHitAt != null) {
+        int now = player.tick();
+        int tridentElapsed = now - tridentHit;
+        if (tridentThreat != null && now - tridentSeen <= 160 && tridentHitAt != null) {
             boolean waterGuard = (player.inWater() || !player.onGround() && player.y() <= 64.5)
                     && player.equipped("minecraft:shield") && player.air() >= 180
                     && tridentElapsed >= 18 && tridentElapsed <= 155
                     && tridentHitAt.distance(player) <= 24 && Math.abs(tridentHitAt.y() - player.y()) <= 4
                     && (tridentElapsed <= 60 || tridentElapsed % 42 >= 20 || tridentElapsed % 42 <= 8);
             boolean landGuard = tridentElapsed >= 24 && tridentElapsed <= 60
-                    && tridentHitAt.distance(player) <= 6 && Math.abs(tridentHitAt.y() - player.y()) <= 3;
+                    && tridentHitAt.distance(player) <= 6 && Math.abs(tridentHitAt.y() - player.y()) <= 3
+                    || !player.inWater() && player.equipped("minecraft:shield")
+                    && tridentThreat.distance(player) <= 16 && Math.abs(tridentThreat.hitY() - player.y()) <= 4
+                    && tridentElapsed >= 0 && tridentElapsed <= 180
+                    && (player.health() <= 10 || tridentElapsed >= 20
+                    && (tridentElapsed % 42 >= 20 || tridentElapsed % 42 <= 8));
             if (waterGuard || landGuard) {
                 return tridentThreat.aim(player);
             }

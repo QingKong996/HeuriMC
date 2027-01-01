@@ -630,6 +630,12 @@ final class Combat {
                         ? guard.move(false, true).retreat().interact()
                         : guard.move(false, true).interact();
             }
+            if (guardArchers && !player.inWater() && melee == null && !nearbyCreeper
+                    && archers.tridentRecent(player) && player.onGround()
+                    && !Explore.unsafe(player, guard.yaw() + 180)
+                    && Explore.support(player, guard.yaw() + 180)) {
+                return guard.retreat().interact().sneaking();
+            }
             return nether ? cover.shield(player, guard) : guard.interact().sneaking();
         }
         // At sword range the first shot can hit the shield between observations.
@@ -672,10 +678,12 @@ final class Combat {
         boolean unshieldedBlaze = nether && !shield && threat != null
                 && threat.type().equals("minecraft:blaze") && nearest > 3.5
                 && player.count(Mining::filler) >= 10;
-        if (nether && (shieldDrain || unshieldedBlaze || cover.building(player))
-                && (unshieldedBlaze || closestFireball > 6.5) && player.onGround()
-                && !player.inLava() && !deferScan && threat != null && threat.type().equals("minecraft:blaze")
-                && nearest > 3.05) {
+        boolean freshLull = deflectUntil > 0 && player.tick() >= deflectUntil && player.tick() - deflectUntil < 45;
+        boolean closeLethal = shield && player.health() <= 8 && nearest < 8.5 && !freshLull && !cover.building(player);
+        if (nether && (shieldDrain || unshieldedBlaze || cover.building(player)) && !closeLethal
+                && (unshieldedBlaze || closestFireball > 6.5 && !expectVolley(player) && player.tick() >= deflectUntil)
+                && player.onGround() && !player.inLava() && !deferScan
+                && threat != null && threat.type().equals("minecraft:blaze") && nearest > 3.05) {
             var screen = cover.screen(player, threat, true, true, true);
             if (screen != null) {
                 if (drawingAt != null) {
@@ -796,12 +804,13 @@ final class Combat {
                     return look.sneaking();
                 }
             }
-            boolean urgent = threat != null && threat.type().equals("minecraft:blaze") && nearest >= 3.6
+            boolean urgent = !closeLethal && threat != null && threat.type().equals("minecraft:blaze") && nearest >= 3.6
                     && (player.burning() && player.health() <= 11
                     && (player.food() < 20 && Food.ready(player) > 0 || nearest >= 6.5 && threat.aim(player).pitch() < -35)
                     || player.health() <= 9 && (player.burning() || player.food() < 18));
-            boolean lull = !shield || urgent || shieldDrain || deflectUntil > 0 && player.tick() - deflectUntil < 70;
-            var screen = cover.screen(player, threat, lull,
+            boolean lull = !shield || urgent || !closeLethal && shieldDrain
+                    || deflectUntil > 0 && player.tick() - deflectUntil < 70;
+            var screen = closeLethal ? null : cover.screen(player, threat, lull,
                     player.tick() < withdrawUntil && player.food() < 18 || shieldDrain, shieldDrain || urgent);
             if (screen != null) {
                 if (drawingAt != null) {
@@ -1174,7 +1183,7 @@ final class Combat {
             }
             boolean crowdedLow = guardArchers && ArcherGuard.archer(threat.type())
                     && (archers.crowded(player) && player.health() <= 6
-                    || player.health() <= 4 && player.food() >= 18);
+                    || player.health() <= 4 && (player.food() >= 18 || Food.ready(player) > 0));
             boolean advance = !mixed && !crowdedLow && !Explore.unsafe(player, aim.yaw());
             if (guardArchers) {
                 guarding = player.tick();
@@ -1559,10 +1568,14 @@ final class Combat {
                     : !underground && player.tick() >= alert && player.tick() % 24000 < 11500 ? 80 : 36);
             facing = player.yaw();
             sweepPitch = deck ? 6 : (nether && (checkBehind / 48 & 1) == 1 ? -16 : 18);
-            if (nether && !deck && player.pitch() > 55 && player.tick() >= alert && !immediateDanger(player)
-                    && bystanders.entrySet().stream().anyMatch(entry -> entry.getValue() > player.tick()
-                    && entry.getKey().type().equals("minecraft:enderman") && entry.getKey().distance(player) < 6)) {
-                sweepPitch = 50;
+            if (nether && !deck && !immediateDanger(player)) {
+                boolean hasEnderman = bystanders.entrySet().stream().anyMatch(entry ->
+                        entry.getValue() > player.tick() && entry.getKey().type().equals("minecraft:enderman"));
+                boolean warped = !hasEnderman && player.view().blocks().stream().anyMatch(face ->
+                        face.block().equals("minecraft:warped_nylium") || face.block().equals("minecraft:warped_roots"));
+                if (hasEnderman || warped) {
+                    sweepPitch = player.pitch() > 55 && player.tick() >= alert ? 50 : 36;
+                }
             }
             turns = 4;
             if (emerged && player.find(item -> item.endsWith("_sword")) != null) {
@@ -1988,7 +2001,7 @@ final class Combat {
                 return aim.interact().sneaking();
             }
             boolean holdLow = archers.crowded(player) && player.health() <= 6
-                    || player.health() <= 4 && player.food() >= 18;
+                    || player.health() <= 4 && (player.food() >= 18 || Food.ready(player) > 0);
             boolean step = centered == null && distance > 2.5 && !holdLow && !Explore.unsafe(player, aim.yaw());
             return aim.move(step, player.inWater()).interact();
         }
