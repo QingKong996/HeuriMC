@@ -48,11 +48,63 @@ final class PearlSearch {
     private boolean candidateForest;
     private int forestUntil;
     private int huntingUntil;
+    private int huntStarted;
+    private int lastYield;
+    private int nextPatrol;
+    private int pearls;
     private int canopyUntil;
     private int crossingAfter;
     private int crossingUntil;
     private Pos crossingGoal;
     private Passage crossing;
+
+    void notice(Observation player, Observation.BlockFace face) {
+        if (!warped(face.block()) || Math.abs(face.y() + 1 - player.y()) > 5) {
+            return;
+        }
+        var at = Pos.of(face);
+        if (at.distance(player) <= 20) {
+            forestUntil = player.tick() + 1200;
+            if (face.face().equals("up") && face.block().equals("minecraft:warped_nylium")) {
+                clearings.put(region(at), new Clearing(at, player.tick()));
+            }
+        }
+    }
+
+    private static boolean warped(String block) {
+        return block.equals("minecraft:warped_nylium") || block.equals("minecraft:warped_stem")
+                || block.equals("minecraft:warped_wart_block");
+    }
+
+    boolean patrolHere(Observation player, boolean onLand) {
+        int now = player.tick();
+        if (shaft != null || crossingGoal != null || now < dropUntil) {
+            return true;
+        }
+        int count = player.count("minecraft:ender_pearl");
+        if (count > pearls) {
+            lastYield = now;
+            nextPatrol = 0;
+        }
+        pearls = count;
+        if (!inForest(player) || now < nextPatrol) {
+            huntStarted = 0;
+            return false;
+        }
+        if (huntStarted == 0) {
+            huntStarted = now;
+        }
+        // Long-distance travel needs the same bridge reserves and landing checks as fortress exploration.
+        int idle = now - Math.max(lastYield, huntStarted);
+        if (idle >= 9500 || !onLand && narrowSince > 0 && now - narrowSince >= 180
+                && (now >= forestUntil || player.count(Mining::filler) < 16)) {
+            nextPatrol = now + (idle >= 9500 ? 1800 : 520);
+            turnAway(player);
+            narrowSince = 0;
+            return false;
+        }
+        return true;
+    }
 
     Controls step(Observation player, Navigator navigator, boolean onLand) {
         int now = player.tick();
@@ -348,7 +400,9 @@ final class PearlSearch {
             Pos at = new Pos((int) Math.floor(sighting.hitX()), (int) Math.floor(sighting.hitY()),
                     (int) Math.floor(sighting.hitZ()));
             sightings.put(region(at), player.tick());
-            huntingUntil = player.tick() + 1500;
+            if (sighting.distance(player) <= 24) {
+                huntingUntil = player.tick() + 1500;
+            }
             if (sighting.distance(player) < 8) {
                 patrolSince = player.tick();
                 extendUntil = 0;
@@ -388,9 +442,7 @@ final class PearlSearch {
             }
         }
         for (var face : player.view().blocks()) {
-            boolean warped = face.block().equals("minecraft:warped_nylium")
-                    || face.block().equals("minecraft:warped_stem")
-                    || face.block().equals("minecraft:warped_wart_block");
+            boolean warped = warped(face.block());
             if (warped && Math.abs(face.y() - player.y()) < 7) {
                 descendAfter = player.tick() + 1400;
             }

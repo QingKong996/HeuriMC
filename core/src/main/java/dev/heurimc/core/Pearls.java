@@ -401,7 +401,11 @@ final class Pearls {
                 && Pos.of(hit).distance(player) < 1.3 && player.pitch() > 45) {
             return player.still().mine().sneaking();
         }
-        var route = search.step(player, navigator, onLand(player));
+        boolean land = onLand(player);
+        if (navigator.gap() == null && !search.patrolHere(player, land)) {
+            return null;
+        }
+        var route = search.step(player, navigator, land);
         if (search.inForest(player) && player.onGround() && route.forward() && !route.sneak()
                 && !route.attack() && !route.use() && route.hotbar() < 0 && route.click() == null) {
             var equip = Combat.arm(player);
@@ -447,6 +451,7 @@ final class Pearls {
         });
         for (var face : player.view().blocks()) {
             remember(face);
+            search.notice(player, face);
         }
         if (player.view().crosshair() != null) {
             remember(player.view().crosshair());
