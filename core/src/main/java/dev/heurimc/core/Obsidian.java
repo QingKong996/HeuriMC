@@ -54,7 +54,13 @@ final class Obsidian {
     }
 
     boolean needsSpace(Observation player) {
-        return player.count(OBSIDIAN) == 0 && Backpack.occupied(player) >= 36;
+        if (player.count(OBSIDIAN) > 0 || Backpack.occupied(player) < 36) {
+            return false;
+        }
+        // Keep tunnelling away from discarded rock until a deposit is actually in reach.
+        return target != null || player.tick() < pickupUntil || player.view().blocks().stream().anyMatch(face ->
+                face.block().equals(OBSIDIAN) && Math.hypot(Pos.of(face).distance(player),
+                face.y() + 0.5 - player.eyeY()) < 4.15 && !supporting(player, Pos.of(face)));
     }
 
     Controls tend(Observation player) {
@@ -154,8 +160,12 @@ final class Obsidian {
         if (count >= 20 || pick == null || pick.durability() < 360 || reserveSite.distance(player) > 6
                 || Math.abs(player.y() - reserveSite.y()) > 2.5
                 || player.count(WATER) == 0 || player.inWater() || player.burning() || !player.onGround()
-                || player.health() < 18 || player.food() < 16 || Combat.immediateThreat(player)) {
+                || player.health() < 18 || player.food() < 16 || Combat.immediateThreat(player)
+                || player.view().blocks().stream().anyMatch(face -> face.block().equals(LAVA)
+                && face.y() >= player.y() - 1 && face.y() <= player.y() + 2 && Pos.of(face).distance(player) < 1.65)) {
             reserveUntil = now;
+            target = null;
+            mining = false;
             return null;
         }
         // Only use the current deposit. Finding the first ten blocks must always suffice to depart.
@@ -543,7 +553,8 @@ final class Obsidian {
         if (!Mining.aligned(player, aim)) {
             return aim.sneaking();
         }
-        if (!mining && hit != null && hit.y() >= feet.y() && Navigator.dryGround(hit.block())
+        // Clearing a cooled wall for optional return-portal blocks can reopen a lava spill.
+        if (!mining && picked < 10 && hit != null && hit.y() >= feet.y() && Navigator.dryGround(hit.block())
                 && !hit.block().equals("minecraft:bedrock") && !hit.block().equals(OBSIDIAN)
                 && !supporting(player, Pos.of(hit)) && !Explore.unsafe(player, player.yaw())
                 && approach.safeToMine(player, Pos.of(hit))) {

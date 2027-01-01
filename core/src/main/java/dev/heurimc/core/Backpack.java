@@ -192,7 +192,8 @@ final class Backpack {
     }
 
     private void recordDrop(Observation player, String item) {
-        boolean sameSpot = atDropSpot(player) && player.tick() - lastDrop < 180;
+        // A routine discard at the end of its cooldown starts a fresh pair of attempts.
+        boolean sameSpot = atDropSpot(player) && player.tick() - lastDrop < 100;
         lastDrop = player.tick();
         discardedAt = Pos.feet(player);
         sameSpotDrops = sameSpot ? sameSpotDrops + 1 : 1;
