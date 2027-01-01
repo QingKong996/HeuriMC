@@ -72,9 +72,18 @@ final class PortalBuilder {
     private boolean climbingBack;
     private int lightAttempts;
     private int canopyTicks;
+    private int platformAfter;
+    private Site platform;
+    private Passage crossing;
+    private int stride;
+    private int platformUntil;
+    private final Pillar platformLift = new Pillar();
+    // Build a continuous approach, walk both ends of the sill and return to the scaffold.
+    private static final int[][] WALK = {{0, 1}, {0, 2}, {-1, 2}, {0, 2}, {1, 2},
+            {2, 2}, {1, 2}, {0, 2}, {0, 1}, {0, 0}};
 
     boolean building() {
-        return site != null;
+        return site != null || platform != null;
     }
 
     void inNether(int tick) {
@@ -83,6 +92,9 @@ final class PortalBuilder {
     }
 
     Controls step(Observation player) {
+        if (platform != null) {
+            return levelPlatform(player);
+        }
         if (site == null) {
             return search(player);
         }
@@ -141,6 +153,20 @@ final class PortalBuilder {
 
     private Controls search(Observation player) {
         int now = player.tick();
+        if (platformAfter == 0) {
+            platformAfter = now + 1300;
+        }
+        if (now >= platformAfter && player.onGround() && !player.inWater() && !player.burning()
+                && player.count(Mining::filler) >= 26 && player.y() < 307
+                && Math.abs(player.y() - Pos.feet(player).y()) < 0.05) {
+            int direction = Math.floorMod(Math.round(player.yaw() / 90) + 1, 4);
+            platform = new Site(Pos.feet(player).offset(0, 6, 0),
+                    DIRECTIONS[direction], DIRECTIONS[direction + 1]);
+            platformUntil = now + 2000;
+            stride = 0;
+            crossing = null;
+            return levelPlatform(player);
+        }
         if (player.inWater() || now < wanderUntil || !player.onGround()) {
             return explore.step(player);
         }
@@ -199,12 +225,7 @@ final class PortalBuilder {
             }
         }
         if (site != null) {
-            prepare();
-            deadline = now + 550;
-            firstBlockBy = deadline;
-            sweep = 0;
-            navigator.reset();
-            return site.stand().aim(player);
+            return begin(player);
         }
         if (++sweep >= 8) {
             sweep = 0;
@@ -213,6 +234,56 @@ final class PortalBuilder {
             return explore.step(player);
         }
         return Controls.look(player.yaw() + 55, 56);
+    }
+
+    private Controls levelPlatform(Observation player) {
+        Pos stand = platform.stand();
+        if (player.tick() >= platformUntil || player.inWater() || player.burning()
+                || player.count(Mining::filler) < 9 || stand.distance(player) > 4.2
+                || player.y() < stand.y() - 7 || player.y() > stand.y() + 1.4) {
+            return abandon(player);
+        }
+        if (stride == 0 && crossing == null && (!player.onGround() || player.y() < stand.y() - 0.05)) {
+            if (stand.distance(player) > 0.86) {
+                return abandon(player);
+            }
+            return platformLift.rise(player, player.find(Mining::filler));
+        }
+        if (!player.onGround()) {
+            return player.still().sneaking();
+        }
+        if (Math.abs(player.y() - stand.y()) > 0.05) {
+            return abandon(player);
+        }
+        if (crossing != null) {
+            var move = crossing.advance(player);
+            if (move != null) {
+                return move;
+            }
+            if (!crossing.crossed(player)) {
+                return abandon(player);
+            }
+            stride++;
+            crossing = null;
+        }
+        if (stride == WALK.length) {
+            site = platform;
+            platform = null;
+            return begin(player);
+        }
+        Pos next = platform.at(WALK[stride][0], 0, WALK[stride][1]);
+        crossing = new Passage();
+        crossing.start(player, next.x() + 0.5, next.z() + 0.5, true);
+        return next.aim(player).sneaking();
+    }
+
+    private Controls begin(Observation player) {
+        prepare();
+        deadline = player.tick() + 550;
+        firstBlockBy = deadline;
+        sweep = 0;
+        navigator.reset();
+        return site.stand().aim(player);
     }
 
     private void prepare() {
@@ -246,7 +317,14 @@ final class PortalBuilder {
     }
 
     private Controls abandon(Observation player) {
-        avoid.put(site.stand(), player.tick() + 500);
+        if (site != null) {
+            avoid.put(site.stand(), player.tick() + 500);
+        }
+        if (platform != null || player.tick() >= platformAfter) {
+            platformAfter = player.tick() + 680;
+        }
+        platform = null;
+        crossing = null;
         site = null;
         navigator.reset();
         return player.still();

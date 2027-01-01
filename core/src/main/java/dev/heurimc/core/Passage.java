@@ -13,6 +13,7 @@ final class Passage {
     private int waitUntil;
     private int drop;
     private boolean surface;
+    private boolean level;
     private Pos gap;
 
     Pos gap() {
@@ -24,6 +25,11 @@ final class Passage {
     }
 
     void start(Observation player, double x, double z) {
+        start(player, x, z, false);
+    }
+
+    void start(Observation player, double x, double z, boolean level) {
+        this.level = level;
         start = Pos.feet(player);
         double east = x - start.x() - 0.5;
         double south = z - start.z() - 0.5;
@@ -97,7 +103,7 @@ final class Passage {
                     return player.still().mine().sneaking();
                 }
                 return null;
-            } else if (drop < 2 && !player.dimension().equals("minecraft:the_nether")) {
+            } else if (!level && drop < 2 && !player.dimension().equals("minecraft:the_nether")) {
                 drop++;
                 return look;
             } else {
