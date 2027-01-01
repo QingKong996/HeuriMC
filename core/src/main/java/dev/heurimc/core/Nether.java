@@ -33,6 +33,8 @@ final class Nether {
     private int grazed = -1;
     private int catchAfter;
     private int restockAfter;
+    private int lowSince;
+    private int withdrawAfter;
     private double groundX, groundZ;
     private double lastX, lastY, lastZ, driftX, driftY, driftZ;
     private float health = 20;
@@ -76,6 +78,9 @@ final class Nether {
         }
         fortress.observe(player);
         seal.observeBreach(player);
+        if (!returning) {
+            pearls.noticeSupplies(player);
+        }
         boolean needRods = !enoughRods(player);
         if (hunting && !needRods && player.count(EYE) + player.count(PEARL) < EYES) {
             // Vacate the spawner on the path we actually walked before looking for pearls.
@@ -433,6 +438,11 @@ final class Nether {
         if (home.withdrawing()) {
             return home.step(player, fortress);
         }
+        if (player.count(Mining::filler) > 3 || player.count(Crafting::planks) > 8 || GatherWood.logs(player) > 0) {
+            lowSince = 0;
+        } else if (lowSince == 0) {
+            lowSince = player.tick();
+        }
         boolean hunt = !enoughRods;
         if (player.tick() >= restockAfter && !pearls.committed(player) && !fortress.moving(player)
                 && fortress.needsBoards(player) && !player.burning() && !Combat.immediateThreat(player)
@@ -445,7 +455,21 @@ final class Nether {
             return fortress.step(player, hunt);
         }
         var gather = pearls.step(player, enoughRods);
-        return gather != null ? gather : fortress.step(player, hunt);
+        if (gather != null) {
+            return gather;
+        }
+        // If no way off a depleted crossing is visible, retrace known steps to a new supply site.
+        if (lowSince > 0 && player.tick() - lowSince > 350 && player.tick() >= withdrawAfter
+                && !pearls.committed(player) && fortress.scouting(player) && !player.burning()
+                && fortress.firm(player, Pos.feet(player)) && !Combat.immediateThreat(player)) {
+            withdrawAfter = player.tick() + 1500;
+            home.withdraw(player);
+            if (home.withdrawing()) {
+                fortress.backtrack(player, Pos.feet(player));
+                return home.step(player, fortress);
+            }
+        }
+        return fortress.step(player, hunt);
     }
 
     private static boolean inside(Observation player) {

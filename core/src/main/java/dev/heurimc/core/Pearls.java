@@ -98,6 +98,7 @@ final class Pearls {
     private final Map<Pos, Integer> footholds = new HashMap<>();
     private final Map<Pos, Integer> cuts = new HashMap<>();
     private final Map<Pos, Vein> veins = new HashMap<>();
+    private final Map<Pos, Vein> supplies = new HashMap<>();
 
     private int now = -1;
     private Pos lastDig;
@@ -458,7 +459,7 @@ final class Pearls {
     }
 
     private Controls resupply(Observation player) {
-        boolean low = player.count(Mining::filler) < 15 || Mining.pickUses(player) < 35
+        boolean low = player.count(Mining::filler) < 32 || Mining.pickUses(player) < 35
                 || player.find(item -> item.endsWith("_sword")) == null;
         if (!low && (wearingGold(player) || now < mineAfter || player.count(INGOT) >= 4)) {
             ore = null;
@@ -503,6 +504,13 @@ final class Pearls {
         return guard(player, route, search.descending());
     }
 
+    // Walking a bridge leaves the nearby wall behind before the next idle survey.
+    void noticeSupplies(Observation player) {
+        if (player.onGround() && !player.inLava() && player.count(Mining::filler) < 32) {
+            observe(player);
+        }
+    }
+
     private void observe(Observation player) {
         if (now == player.tick()) {
             return;
@@ -531,6 +539,7 @@ final class Pearls {
             footholds.put(Pos.feet(player), now + 100);
         }
         veins.values().removeIf(vein -> now - vein.seen() > 180);
+        supplies.values().removeIf(site -> now - site.seen() > 42);
         contacts.values().removeIf(contact -> {
             var hit = contact.hit();
             int lifetime = PIGLIN.equals(hit.type()) ? 500
@@ -540,8 +549,15 @@ final class Pearls {
                     || ITEM.equals(hit.type()) && hit.distance(player) < 3
                     && player.count(hit.item()) > contact.count();
         });
+        boolean low = player.count(Mining::filler) < 32;
         for (var face : player.view().blocks()) {
             remember(face);
+            if (low && face.y() >= player.y() && face.y() <= player.y() + 2 && !face.face().equals("up")
+                    && (RACK.equals(face.block()) || face.block().equals("minecraft:basalt")
+                    || face.block().equals("minecraft:blackstone") || GatherWood.log(face.block()))
+                    && Pos.of(face).distance(player) < 3.25) {
+                supplies.put(Pos.of(face), new Vein(face, now));
+            }
             search.notice(player, face);
         }
         if (player.view().crosshair() != null) {
@@ -1424,7 +1440,7 @@ final class Pearls {
         } else if (!wearingGold(player) && player.count(BOOTS) == 0 && player.count(INGOT) >= 4) {
             result = Recipe.GOLD_BOOTS;
         } else if (player.count(NUGGET) >= 9 && (workUntil != 0 || !wearingGold(player)
-                || player.count(NUGGET) >= 54 || closest(player, PIGLIN) != null)) {
+                || player.count(NUGGET) >= 36 && onLand(player) || closest(player, PIGLIN) != null)) {
             result = Recipe.GOLD_INGOT;
         }
 
@@ -1536,7 +1552,7 @@ final class Pearls {
                 || block.endsWith("polished_blackstone_bricks"))
                 && face.y() <= player.y() + 2
                 && Pos.of(face).distance(player) < 2.4
-                && player.count(Mining::filler) <= 7 && Mining.pickUses(player) > 20) {
+                && player.count(Mining::filler) < 24 && Mining.pickUses(player) > 20) {
             return true;
         }
         if (Mining.wartBlock(block)) {
@@ -1544,7 +1560,7 @@ final class Pearls {
                     && roofBlocks(player) < 12 && player.count(PEARL) + player.count("minecraft:ender_eye") < Nether.EYES;
         }
         if (RACK.equals(block)) {
-            return player.count(Mining::filler) < 15 && Mining.pickUses(player) > 12;
+            return player.count(Mining::filler) < 32 && Mining.pickUses(player) > 12;
         }
         if (SHROOMLIGHT.equals(block)) {
             return player.count(Mining::filler) + player.count(SHROOMLIGHT) <= 7;
@@ -1588,7 +1604,8 @@ final class Pearls {
         }
         if (ore == null) {
             var visible = Stream.concat(Stream.ofNullable(player.view().crosshair()), player.view().blocks().stream());
-            ore = Stream.concat(veins.values().stream().map(Vein::face), visible)
+            var remembered = Stream.concat(veins.values().stream(), supplies.values().stream());
+            ore = Stream.concat(visible, remembered.map(Vein::face))
                     .filter(face -> wanted(player, face, gather))
                     .filter(face -> Math.abs(face.y() + 0.5 - player.eyeY()) < 3.9)
                     .filter(face -> !underfoot(player, Pos.of(face)))
@@ -1615,6 +1632,7 @@ final class Pearls {
             return player.still();
         }
         if (digging && !centered) {
+            supplies.remove(pos);
             if (ORE.equals(ore.block())) {
                 veins.remove(pos);
                 mined = pos;
