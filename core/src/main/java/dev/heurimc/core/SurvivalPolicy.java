@@ -22,6 +22,11 @@ public final class SurvivalPolicy implements Policy {
     private boolean surfacing;
     private Pos breaking;
     private int breakTicks;
+    private float prevOverworldHealth = 20;
+    private int sonicEscapeUntil;
+    private float sonicEscapeYaw;
+    private Pos sonicStart;
+    private int sonicColliding;
 
     @Override
     public Controls decide(Observation player) {
@@ -90,6 +95,14 @@ public final class SurvivalPolicy implements Policy {
             return player.still().mine();
         }
         if (overworld) {
+            if (player.y() < 0 && !player.inLava() && !player.burning() && !player.inWater()
+                    && prevOverworldHealth - player.health() >= 8.0f && !Combat.immediateThreat(player)) {
+                sonicEscapeUntil = player.tick() + 70;
+                sonicStart = Pos.feet(player);
+                sonicEscapeYaw = Math.round((player.yaw() + 180) / 90.0f) * 90.0f;
+                sonicColliding = 0;
+            }
+            prevOverworldHealth = player.health();
             bucket.remember(player);
             food.remember(player);
             if (!seekingStronghold && !portal.building()) {
@@ -128,6 +141,25 @@ public final class SurvivalPolicy implements Policy {
                 }
             }
             return defense;
+        }
+        if (overworld && player.tick() < sonicEscapeUntil && player.y() < 0 && !player.inLava() && !player.inWater()) {
+            if (sonicStart != null && sonicStart.distance(player) >= 18) {
+                sonicEscapeUntil = 0;
+            } else {
+                if (player.horizontalCollision()) {
+                    if (++sonicColliding >= 5) {
+                        sonicEscapeYaw += 90;
+                        sonicColliding = 0;
+                    }
+                } else {
+                    sonicColliding = 0;
+                }
+                if (Explore.unsafe(player, sonicEscapeYaw)) {
+                    sonicEscapeYaw += 90;
+                    return Controls.look(sonicEscapeYaw, 18).sneaking();
+                }
+                return Controls.look(sonicEscapeYaw, 18).move(true, Explore.jump(player)).run();
+            }
         }
         var camp = shop.checkCamp(player);
         if (camp != null) {

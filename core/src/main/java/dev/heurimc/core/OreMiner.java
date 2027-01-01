@@ -80,7 +80,7 @@ final class OreMiner {
         }
         Pos warden = nearbyWarden(player);
         boolean sonicBoom = player.dimension().equals("minecraft:overworld") && player.y() < 0
-                && player.onGround() && !player.inLava() && !player.burning()
+                && !player.inLava() && !player.burning()
                 && lastHealth - player.health() >= 8.0f && warden == null;
         lastHealth = player.health();
         Pos shrieker = null;

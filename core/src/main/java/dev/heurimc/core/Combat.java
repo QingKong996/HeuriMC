@@ -1160,7 +1160,10 @@ final class Combat {
             if (equip != null) {
                 return equip;
             }
-            boolean advance = !mixed && !Explore.unsafe(player, aim.yaw());
+            boolean crowdedLow = guardArchers && ArcherGuard.archer(threat.type())
+                    && (archers.crowded(player) && player.health() <= 6
+                    || player.health() <= 4 && player.food() >= 18);
+            boolean advance = !mixed && !crowdedLow && !Explore.unsafe(player, aim.yaw());
             if (guardArchers) {
                 guarding = player.tick();
             }
@@ -1557,6 +1560,11 @@ final class Combat {
         rearTurn = player.tick();
         var look = Controls.look(facing + turn, sweepPitch).sneaking();
         if (underground && player.equipped("minecraft:shield")) {
+            boolean holdingFood = player.inventory().stream().anyMatch(stack ->
+                    stack.slot() == player.selectedSlot() && Food.edible(stack.item()));
+            if (holdingFood) {
+                return look;
+            }
             var equip = prepareShield(player, look);
             if (equip != null) {
                 return equip;
@@ -1957,7 +1965,9 @@ final class Combat {
             if (player.dimension().equals("minecraft:the_nether")) {
                 return aim.interact().sneaking();
             }
-            boolean step = centered == null && distance > 2.5 && !Explore.unsafe(player, aim.yaw());
+            boolean holdLow = archers.crowded(player) && player.health() <= 6
+                    || player.health() <= 4 && player.food() >= 18;
+            boolean step = centered == null && distance > 2.5 && !holdLow && !Explore.unsafe(player, aim.yaw());
             return aim.move(step, player.inWater()).interact();
         }
         if (player.tick() < withdrawUntil && player.food() < 18 && target.type().equals("minecraft:blaze")
