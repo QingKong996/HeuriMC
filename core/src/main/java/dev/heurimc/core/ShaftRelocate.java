@@ -343,7 +343,7 @@ final class ShaftRelocate {
             return stepDiagonal(player, banks);
         }
 
-        if (byWater && !bankScanned) {
+        if (!bankScanned && (byWater || bridgeBlockCount(player) > 0)) {
             bankScanned = true;
             mode = Mode.BANK_SCAN;
             scanStep = 0;
@@ -388,10 +388,11 @@ final class ShaftRelocate {
                 if (!gapClear(origin, dir[0], dir[1], gap, hasWater, banks, now)) {
                     continue;
                 }
-                int[] dys = hasWater ? new int[]{0} : (gap == 1 ? new int[]{0, -1} : new int[]{0});
+                int[] dys = hasWater ? new int[]{0} : new int[]{0, -1, 1, -2};
                 for (int dy : dys) {
                     Pos land = origin.offset(dir[0] * (gap + 1), dy, dir[1] * (gap + 1));
-                    if (isBadSpot(land, now) || !safeLanding(land, banks, now)) {
+                    Pos last = origin.offset(dir[0] * gap, 0, dir[1] * gap);
+                    if (isBadSpot(land, now) || !walkableCardinal(last, land, dir[0], dy, dir[1], banks, now)) {
                         continue;
                     }
                     int cluster = bankCluster(land.offset(0, -1, 0), origin, dir[0], dir[1], gap);
