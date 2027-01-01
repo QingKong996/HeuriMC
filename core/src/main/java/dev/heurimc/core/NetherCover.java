@@ -228,9 +228,11 @@ final class NetherCover {
         int sinceBlock = now - witherBlock;
         boolean crowded = now < crowdedUntil;
         // Allow time to lower the shield and swing, then raise it before the next melee contact.
-        boolean counter = witherBlock > lastHit && sinceBlock <= 3 && (!crowded || sinceBlock >= 1);
-        boolean reach = !crowded && target.distance(player) >= 2.5 && sinceBlock > 22;
-        boolean timeout = now - Math.max(witherSince, lastHit) >= (crowded ? 26 : 22);
+        boolean counter = witherBlock > lastHit && sinceBlock <= 2
+                && (!crowded || sinceBlock >= 1 && (player.health() > 12 || target.distance(player) >= 2.0));
+        boolean reach = !crowded && target.distance(player) >= 2.35 && sinceBlock > 22;
+        boolean timeout = !crowded && (player.health() > 12 || target.distance(player) >= 2.2)
+                && now - Math.max(witherSince, lastHit) >= 22;
         boolean centered = target.equals(player.view().targeted());
         if (timeout || now == swingAt && centered) {
             return null;
@@ -240,7 +242,7 @@ final class NetherCover {
             return null;
         }
         var aim = centered ? player.still() : target.aim(player);
-        return target.distance(player) < 1.8 && !counter ? shield(player, aim) : aim.interact().sneaking();
+        return target.distance(player) < 2.2 && !counter ? shield(player, aim) : aim.interact().sneaking();
     }
 
     boolean supported(Observation player) {
@@ -458,7 +460,7 @@ final class NetherCover {
 
     boolean sheltered(Observation player) {
         return support == null && player.tick() < recoverUntil && player.onGround() && origin.equals(Pos.feet(player))
-                && (player.health() < 16 || forcedCover);
+                && (player.health() < 16 || forcedCover || player.burning());
     }
 
     Controls watchOpening(Observation player) {

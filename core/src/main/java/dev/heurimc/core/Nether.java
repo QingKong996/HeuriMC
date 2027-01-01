@@ -471,7 +471,12 @@ final class Nether {
             restockAfter = player.tick() + 24;
             return shop.craft(player, Recipe.PLANKS).sneaking();
         }
-        if (!pearls.committed(player) && fortress.close(player, hunt)
+        boolean needGoldBoots = player.inventory().stream().noneMatch(stack ->
+                stack.slot() >= 36 && stack.slot() < 40 && stack.item().startsWith("minecraft:golden_"))
+                && (player.count("minecraft:golden_boots") > 0
+                || player.count("minecraft:gold_ingot") >= 4
+                || player.count("minecraft:gold_nugget") >= 36);
+        if (!pearls.committed(player) && !needGoldBoots && fortress.close(player, hunt)
                 && !(hunt && fortress.scouting(player) && pearls.opportunity(player))) {
             return fortress.step(player, hunt);
         }

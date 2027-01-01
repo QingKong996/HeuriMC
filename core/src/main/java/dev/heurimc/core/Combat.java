@@ -303,6 +303,8 @@ final class Combat {
         double closestFireball = Double.POSITIVE_INFINITY;
         int nearbyBlazes = 0;
         int distantBlazes = 0;
+        float firstBlazeYaw = Float.NaN;
+        boolean blazeCrossfire = false;
         int nearbyBrutes = 0;
         int skeletons = 0;
         int arrows = nether ? player.count("minecraft:arrow") : 0;
@@ -338,6 +340,12 @@ final class Combat {
                 }
                 if (entity.distance(player) < 18) {
                     distantBlazes++;
+                    float byaw = entity.aim(player).yaw();
+                    if (Float.isNaN(firstBlazeYaw)) {
+                        firstBlazeYaw = byaw;
+                    } else if (Math.abs(Math.IEEEremainder(byaw - firstBlazeYaw, 360)) > 32) {
+                        blazeCrossfire = true;
+                    }
                 }
             }
             if (entity.type().equals("minecraft:polar_bear") && entity.distance(player) < 10
@@ -571,10 +579,15 @@ final class Combat {
             lastBlazeBlock = player.tick();
         }
         int shieldDur = shield ? shieldDurability(player) : 0;
+        boolean hoveringBlaze = threat != null && threat.type().equals("minecraft:blaze")
+                && nearest > 3.2 && threat.aim(player).pitch() < -25 && firingFrom != null
+                && player.tick() - firingSince > 45 && player.count("minecraft:bow") == 0;
         boolean shieldDrain = nether && shield && threat != null && threat.type().equals("minecraft:blaze")
                 && nearest > 3.05 && (nearbyBlazes >= 2 && blazeBlocks >= 4 && player.tick() - lastHit > 60
                 || distantBlazes >= 3 && blazeBlocks >= 2 && player.tick() - lastHit > 40
-                || player.health() <= 10 && distantBlazes >= 2
+                || blazeCrossfire && (player.burning() || player.health() <= 16 || blazeBlocks >= 2)
+                || distantBlazes >= 2 && (player.health() <= 11 || player.burning() && player.health() <= 16)
+                || hoveringBlaze
                 || shieldDur > 0 && shieldDur <= 80 && player.count("minecraft:shield") == 0);
         if (nether && (shieldDrain || cover.building(player)) && closestFireball > 6.5 && player.onGround()
                 && !player.inLava() && !deferScan && threat != null && threat.type().equals("minecraft:blaze")
@@ -1330,11 +1343,14 @@ final class Combat {
                     return aim.move(true, true).interact().sneaking();
                 }
                 if (aim.pitch() > -42 && target.distance(player) > 3) {
+                    boolean wideBridge = Explore.support(player, aim.yaw() + 90)
+                            && Explore.support(player, aim.yaw() - 90);
                     if (deflectUntil > 0 && player.tick() >= deflectUntil && player.tick() < deflectUntil + 54
-                            && target.distance(player) > 3.65 && player.onGround() && Explore.support(player, aim.yaw())) {
+                            && target.distance(player) > 3.65 && player.onGround()
+                            && wideBridge && Explore.support(player, aim.yaw())) {
                         return aim.move(true, false);
                     }
-                    return aim.move(true, false).interact();
+                    return aim.move(true, false).interact().sneaking();
                 }
             }
             return aim.move(advance && aim.pitch() > -42, false).interact().sneaking();
@@ -1392,7 +1408,7 @@ final class Combat {
             checkBehind = player.tick() + (nether ? 48 : cave ? 24
                     : !underground && player.tick() >= alert && player.tick() % 24000 < 11500 ? 80 : 36);
             facing = player.yaw();
-            sweepPitch = deck ? 6 : 18;
+            sweepPitch = deck ? 6 : (nether && (checkBehind / 48 & 1) == 1 ? -16 : 18);
             if (nether && !deck && player.pitch() > 55 && player.tick() >= alert && !immediateDanger(player)
                     && bystanders.entrySet().stream().anyMatch(entry -> entry.getValue() > player.tick()
                     && entry.getKey().type().equals("minecraft:enderman") && entry.getKey().distance(player) < 6)) {

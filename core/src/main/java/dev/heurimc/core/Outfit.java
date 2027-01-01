@@ -496,7 +496,8 @@ final class Outfit {
         int packed = Backpack.occupied(player) + (tableOut ? 1 : 0) + (furnaceOut ? 1 : 0);
         int hardFoodLimit = provisionsUntil + 5500;
         int goal = now < provisionsUntil ? 160 : now < hardFoodLimit ? 112
-                : now < hardFoodLimit + 3600 ? 72 : 0;
+                : now < hardFoodLimit + 3600 ? 72
+                : now < hardFoodLimit + 8500 ? 48 : 0;
         if (packed < 35 && !has(player, "_boots") && shop.hasTable(player)
                 && player.onGround() && !player.inWater() && !player.burning()
                 && player.food() >= 12 && player.health() >= 14) {

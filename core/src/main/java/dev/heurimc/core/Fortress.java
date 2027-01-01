@@ -283,7 +283,8 @@ final class Fortress {
         if (!cage && !bricks(block)) {
             return;
         }
-        if (face.face().equals("up") && block.equals("minecraft:nether_bricks")) {
+        if (face.face().equals("up") && (block.equals("minecraft:nether_bricks")
+                || block.equals("minecraft:nether_brick_stairs"))) {
             deck.put(at, now);
         }
         boolean top = deck.containsKey(at);
