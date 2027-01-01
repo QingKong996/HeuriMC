@@ -13,7 +13,7 @@ import zipfile
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import ExitStack
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import orjson
@@ -127,7 +127,11 @@ def combine_batches(batches):
             raise ValueError(f"Inconsistent {key} across batches")
     sources = []
     episodes = []
+    events = []
     for batch in sorted(batches, key=lambda b: datetime.fromisoformat(b["startedAt"])):
+        start = datetime.fromisoformat(batch["startedAt"])
+        end = start + timedelta(seconds=batch["wallSeconds"])
+        events.extend(((start, batch["workers"]), (end, -batch["workers"])))
         sources.append({
             "id": batch["id"], "startedAt": batch["startedAt"], "workers": batch["workers"],
             "wallSeconds": batch["wallSeconds"], "episodes": len(batch["episodes"]),
@@ -137,10 +141,19 @@ def combine_batches(batches):
                 **trial, "number": len(episodes) + 1,
                 "batchId": batch["id"], "sourceEpisode": trial["number"],
             })
+    # End events precede starts at a shared boundary. Idle gaps are excluded.
+    active = peak = 0
+    elapsed = timedelta()
+    previous = None
+    for time, change in sorted(events):
+        if active:
+            elapsed += time - previous
+        active += change
+        peak = max(peak, active)
+        previous = time
     return {
         **first, "id": sources[0]["id"], "startedAt": sources[0]["startedAt"], "sources": sources,
-        "episodes": episodes, "workers": max(batch["workers"] for batch in batches),
-        "wallSeconds": sum(batch["wallSeconds"] for batch in batches),
+        "episodes": episodes, "workers": peak, "wallSeconds": elapsed.total_seconds(),
     }
 
 
