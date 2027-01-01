@@ -41,6 +41,9 @@ final class Combat {
     private float away;
     private boolean fleeingArcher;
     private boolean canopyEscape;
+    private SeenEntity closeBear;
+    private int bearSeen = -100;
+    private int bearUntil = -100;
     private int watchSpiderUntil = -100;
     private int colliding;
     private int escapeTurns;
@@ -202,9 +205,18 @@ final class Combat {
                 }
             }
         }
+        boolean shield = player.equipped("minecraft:shield");
+        if (shield && player.y() >= 50 && player.dimension().equals("minecraft:overworld")
+                && (!player.view().entities().isEmpty() || player.tick() - bearSeen <= 10)
+                && (!player.inWater() || player.air() >= 290)) {
+            var guard = guardBear(player);
+            if (guard != null) {
+                return guard;
+            }
+        }
         if (player.tick() < escapeUntil && !player.inWater()) {
             colliding = player.horizontalCollision() ? colliding + 1 : 0;
-            boolean unshielded = player.dimension().equals("minecraft:overworld") && !player.equipped("minecraft:shield");
+            boolean unshielded = player.dimension().equals("minecraft:overworld") && !shield;
             if (unshielded) {
                 if (!steerEscape(player)) {
                     return Controls.look(away, 50).sneaking();
@@ -230,7 +242,6 @@ final class Combat {
             return null;
         }
         boolean nether = player.dimension().equals("minecraft:the_nether");
-        boolean shield = player.equipped("minecraft:shield");
         boolean guardArchers = player.dimension().equals("minecraft:overworld") && shield;
         boolean trackArrows = guardArchers || nether && shield;
         boolean cave = player.y() < 55 && player.dimension().equals("minecraft:overworld");
@@ -258,6 +269,7 @@ final class Combat {
         SeenEntity bear = null;
         SeenEntity piglin = nether ? cover.guardPiglin(player) : null;
         SeenEntity melee = null;
+        SeenEntity approaching = null;
         SeenEntity spider = null;
         boolean smallFireball = false;
         int nearbyBlazes = 0;
@@ -331,6 +343,11 @@ final class Combat {
                 continue;
             }
             boolean ranged = ranged(entity.type());
+            if (cave && guardArchers && entity.type().equals("minecraft:zombie")
+                    && entity.distance(player) < 7 && (approaching == null
+                    || entity.distance(player) < approaching.distance(player))) {
+                approaching = entity;
+            }
             if (trackArrows && ranged && player.tick() - struckAt > 8 && archers.passing(player, entity)) {
                 continue;
             }
@@ -448,6 +465,9 @@ final class Combat {
         var incoming = trackArrows && creeper == null ? archers.incoming(player) : null;
         if (guardArchers && incoming == null && creeper == null && (threat == null || melee != null)) {
             incoming = archers.followUp(player);
+        }
+        if (guardArchers && incoming == null && !nearbyCreeper && !deferScan) {
+            incoming = archers.crossfire(player, cave ? (melee != null ? melee : approaching) : null);
         }
         if (guardArchers && incoming == null && (threat == null || threat.type().equals("minecraft:skeleton"))) {
             incoming = archers.skeletonShot(player);
@@ -979,6 +999,50 @@ final class Combat {
         return (Explore.unsafe(player, aim.yaw() + 180) ? aim : aim.retreat()).interact().sneaking();
     }
 
+    private Controls guardBear(Observation player) {
+        int now = player.tick();
+        SeenEntity nearest = null;
+        int bears = 0;
+        for (var entity : player.view().entities()) {
+            if (entity.type().equals("minecraft:polar_bear") && entity.distance(player) < 7) {
+                bears++;
+                if (nearest == null || entity.distance(player) < nearest.distance(player)) {
+                    nearest = entity;
+                }
+            }
+        }
+        if (nearest != null && nearest.distance(player) < (bears > 1 ? 3.6 : 2.6)) {
+            escapeUntil = now;
+            if (now < alert) {
+                return null;
+            }
+            if (now >= bearUntil + 40 || now - bearSeen > 20) {
+                bearUntil = now + 34;
+            }
+            closeBear = nearest;
+            bearSeen = now;
+        }
+        // A neutral bear may just be passing. Cover the approach without starting a fight.
+        if (closeBear == null || now >= bearUntil || now - bearSeen > 10 || now < alert
+                || closeBear.distance(player) > 4 || immediateThreat(player)) {
+            return null;
+        }
+        var aim = closeBear.aim(player);
+        var equip = prepareShield(player, aim);
+        if (equip != null) {
+            return player.inWater() ? equip.move(false, true) : equip;
+        }
+        guarding = now;
+        if (player.inWater()) {
+            return aim.move(false, true).retreat().interact();
+        }
+        if (player.onGround() && Explore.support(player, aim.yaw() + 180)
+                && !Explore.unsafe(player, aim.yaw() + 180)) {
+            aim = aim.retreat();
+        }
+        return aim.interact().sneaking();
+    }
+
     private Controls flee(Observation player, SeenEntity threat, int ticks) {
         fleeingArcher = player.health() <= 8 && ArcherGuard.archer(threat.type())
                 && player.dimension().equals("minecraft:overworld");
@@ -1187,7 +1251,7 @@ final class Combat {
             boolean emerged = wounded && !underground && Math.abs(player.pitch()) < 60
                     && checked != null && Math.abs(checked.y() - player.y()) >= 3;
             boolean idle = checked != null && checked.distance(player) < 2.8 && !emerged;
-            if (underground && player.tick() >= caveWatch && player.tick() % 6 == 0) {
+            if (underground && player.tick() >= caveWatch && (player.tick() % 6 == 0 || player.pitch() <= -80)) {
                 for (var face : player.view().blocks()) {
                     if (face.y() < player.y() - 4 || face.y() >= player.y() + 5) {
                         caveWatch = player.tick() + 130;

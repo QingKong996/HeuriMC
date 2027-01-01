@@ -100,10 +100,19 @@ final class Food {
             eating = 0;
         }
         if (player.food() >= 20 || player.inWater() && player.air() < 270
-                || eating == 0 && player.food() > (player.health() < 18 ? 19 : 14)) {
+                || eating == 0 && player.health() >= 18 && player.food() >= 18) {
             return null;
         }
         Stack food = player.find(item -> READY.contains(item) && !item.equals("minecraft:golden_apple"));
+        if (eating == 0 && player.food() > 14 && player.health() >= 18) {
+            // Keep regeneration available before a cave fight when rations are plentiful.
+            if (!player.dimension().equals("minecraft:overworld") || player.y() >= 55
+                    || !player.onGround() || player.inWater() || player.burning() || player.inLava()
+                    || food == null || value(food.item()) < 5 || ready(player) < 32 || Combat.immediateThreat(player)
+                    || player.view().crosshair() != null && player.view().crosshair().block().equals("minecraft:obsidian")) {
+                return null;
+            }
+        }
         if (food == null) {
             food = player.find("minecraft:golden_apple"::equals);
         }

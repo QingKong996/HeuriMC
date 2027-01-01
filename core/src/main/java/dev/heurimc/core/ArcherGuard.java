@@ -12,6 +12,9 @@ final class ArcherGuard {
     private int crowdedUntil;
     private int durability;
     private int blocked = -100;
+    private int arrowBlock = -100;
+    private int previousBlock = -100;
+    private int slopeUntil;
     private SeenEntity skeleton;
     private int skeletonSeen = -100;
     private Pos skeletonBlock;
@@ -95,6 +98,13 @@ final class ArcherGuard {
             if (stack.slot() == 40 && stack.item().equals("minecraft:shield")) {
                 shieldHit = now == observed + 1 && durability > stack.durability();
                 if (shieldHit && recent(player)) {
+                    if (now - skeletonSeen <= 8 && (now < braceUntil || now < closeShotUntil
+                            || player.view().entities().stream().anyMatch(entity ->
+                            entity.type().equals("minecraft:arrow") && entity.distance(player) < 1.5
+                                    && newCloseShot(player, entity)))) {
+                        previousBlock = arrowBlock;
+                        arrowBlock = now;
+                    }
                     boolean repeated = skeletonBlock != null && now - blocked >= 40 && now - blocked <= 75
                             && skeletonBlock.distance(player) < 1.2 && skeletonBlock.y() == Pos.feet(player).y();
                     blocked = now;
@@ -198,6 +208,32 @@ final class ArcherGuard {
 
     Controls incoming(Observation player) {
         return player.tick() < braceUntil ? bearing : null;
+    }
+
+    Controls crossfire(Observation player, SeenEntity melee) {
+        int now = player.tick();
+        if (skeleton == null || now - skeletonSeen > 6 || skeleton.distance(player) > 10
+                || player.inWater() || player.inLava()) {
+            return null;
+        }
+        // Changing melee targets must not lower the shield just before a second shot.
+        boolean paired = now < crowdedUntil;
+        if ((melee != null || paired) && (reload(now - arrowBlock) || paired && reload(now - previousBlock))) {
+            return skeleton.aim(player);
+        }
+        if (melee == null || !player.onGround() || melee.distance(player) < 2.8
+                || melee.equals(player.view().targeted()) || skeleton.equals(player.view().targeted())
+                || skeleton.hitY() >= player.y() - 0.5 || skeleton.distance(player) <= 3) {
+            return null;
+        }
+        if (now >= slopeUntil + 60 && skeletonSeen == now) {
+            slopeUntil = now + 36;
+        }
+        return now < slopeUntil ? skeleton.aim(player) : null;
+    }
+
+    private static boolean reload(int elapsed) {
+        return elapsed >= 48 && elapsed <= 66;
     }
 
     Controls coverBlast(Observation player, Controls blast) {
