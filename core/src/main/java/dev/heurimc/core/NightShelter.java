@@ -7,6 +7,7 @@ final class NightShelter {
     private final Shaft shaft = new Shaft();
     private final Pillar exit = new Pillar();
     private final Map<Pos, Integer> badSpots = new HashMap<>();
+    private final Map<Pos, Integer> seenLava = new HashMap<>();
     private Pos start;
     private int digUntil;
     private int dawn;
@@ -23,17 +24,23 @@ final class NightShelter {
 
     Controls step(Observation player, Workshop shop) {
         int now = player.tick();
-        if (!badSpots.isEmpty() && now % 64 == 0) {
-            badSpots.values().removeIf(until -> until <= now);
+        var feet = Pos.feet(player);
+        if (now % 64 == 0) {
+            if (!badSpots.isEmpty()) {
+                badSpots.values().removeIf(until -> until <= now);
+            }
+            if (!seenLava.isEmpty()) {
+                seenLava.values().removeIf(until -> until <= now);
+            }
         }
+        observeLava(player, feet, now);
         if (player.inWater() || player.inLava() || player.burning() || player.freezing()) {
-            if (start != null && start.y() - Pos.feet(player).y() <= 0) {
+            if (start != null && start.y() - feet.y() <= 0) {
                 badSpots.put(start, now + 1200);
             }
             reset(now, 120);
             return null;
         }
-        var feet = Pos.feet(player);
         if (start != null && now - lastTick > 20 && start.y() - feet.y() <= 0) {
             reset(now, 40);
         }
@@ -47,7 +54,7 @@ final class NightShelter {
             if (badSpots.getOrDefault(feet, 0) > now) {
                 return null;
             }
-            if (liquidAdjacent(player, feet)) {
+            if (liquidAdjacent(player, feet, now)) {
                 badSpots.put(feet, now + 600);
                 retry = now + 45;
                 return null;
@@ -64,7 +71,7 @@ final class NightShelter {
             if (hit != null && feet.matches(hit) && Mining.vegetation(hit.block())) {
                 return player.still().mine();
             }
-            if (liquidAdjacent(player, feet)) {
+            if (liquidAdjacent(player, feet, now)) {
                 badSpots.put(feet, now + 600);
                 retry = now + 45;
                 return null;
@@ -101,11 +108,9 @@ final class NightShelter {
                 digNoSwing = 0;
                 digProgressTick = now;
             }
-            if (depth == 0 && liquidAdjacent(player, feet)) {
-                badSpots.put(start, now + 1200);
-                badSpots.put(feet, now + 1200);
-                reset(now, 60);
-                return null;
+            if (lavaWithin(player, feet, now, 2, 2, Math.max(1, depth))
+                    || depth == 0 && liquidAdjacent(player, feet, now)) {
+                return abortDig(player, feet, depth, now);
             }
             var hit = player.view().crosshair();
             if (hit != null && Mining.vegetation(hit.block()) && hit.y() >= feet.y()
@@ -114,6 +119,9 @@ final class NightShelter {
                 return player.still().mine().sneaking();
             }
             var dig = shaft.descend(player).sneaking();
+            if (dig.attack() && hit != null && liquidNearBlock(player, Pos.of(hit), now)) {
+                return abortDig(player, feet, depth, now);
+            }
             digNoSwing = dig.attack() ? 0 : digNoSwing + 1;
             if (depth == 0 && (digNoSwing >= 55 || now - digProgressTick > 160)) {
                 badSpots.put(start, now + 1800);
@@ -229,10 +237,70 @@ final class NightShelter {
         return false;
     }
 
-    private static boolean liquidAdjacent(Observation player, Pos feet) {
+    private Controls abortDig(Observation player, Pos feet, int depth, int now) {
+        int ban = depth > 0 ? 1800 : 1200;
+        badSpots.put(start, now + ban);
+        badSpots.put(feet, now + ban);
+        if (depth <= 0) {
+            reset(now, 60);
+            return null;
+        }
+        dawn = now;
+        var stack = player.find(NightShelter::building);
+        return stack != null ? exit.rise(player, stack) : exit.climb(player);
+    }
+
+    private void observeLava(Observation player, Pos feet, int now) {
         for (var face : player.view().blocks()) {
-            if (Mining.liquid(face.block()) && face.y() >= feet.y() - 1 && face.y() <= feet.y()
-                    && Math.abs(face.x() - feet.x()) + Math.abs(face.z() - feet.z()) <= 1) {
+            if (face.block().equals("minecraft:lava")
+                    && Math.abs(face.x() - feet.x()) <= 10 && Math.abs(face.z() - feet.z()) <= 10
+                    && Math.abs(face.y() - feet.y()) <= 8) {
+                seenLava.put(Pos.of(face), now + 400);
+            }
+        }
+    }
+
+    private boolean lavaWithin(Observation player, Pos origin, int now, int radius, int below, int above) {
+        for (var face : player.view().blocks()) {
+            if (face.block().equals("minecraft:lava")
+                    && Math.abs(face.x() - origin.x()) <= radius && Math.abs(face.z() - origin.z()) <= radius
+                    && face.y() >= origin.y() - below && face.y() <= origin.y() + above) {
+                return true;
+            }
+        }
+        for (var entry : seenLava.entrySet()) {
+            if (entry.getValue() <= now) {
+                continue;
+            }
+            var pos = entry.getKey();
+            if (Math.abs(pos.x() - origin.x()) <= radius && Math.abs(pos.z() - origin.z()) <= radius
+                    && pos.y() >= origin.y() - below && pos.y() <= origin.y() + above) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean liquidNearBlock(Observation player, Pos target, int now) {
+        if (lavaWithin(player, target, now, 1, 1, 1)) {
+            return true;
+        }
+        for (var face : player.view().blocks()) {
+            if (Mining.liquid(face.block()) && face.y() >= target.y() && face.y() <= target.y() + 1
+                    && Math.abs(face.x() - target.x()) + Math.abs(face.z() - target.z()) <= 1) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean liquidAdjacent(Observation player, Pos feet, int now) {
+        if (lavaWithin(player, feet, now, 3, 5, 2)) {
+            return true;
+        }
+        for (var face : player.view().blocks()) {
+            if (Mining.liquid(face.block()) && face.y() >= feet.y() - 2 && face.y() <= feet.y() + 1
+                    && Math.abs(face.x() - feet.x()) <= 1 && Math.abs(face.z() - feet.z()) <= 1) {
                 return true;
             }
         }

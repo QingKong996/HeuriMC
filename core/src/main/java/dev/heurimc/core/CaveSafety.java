@@ -32,8 +32,10 @@ final class CaveSafety {
     private int lastGround = -100;
     private int lastJump = -100;
     private int dislodged;
+    private boolean dislodgedAir;
     private double groundX;
     private double groundZ;
+    private double groundExactY;
     private int groundY;
     private double prevX;
     private double prevZ;
@@ -43,6 +45,7 @@ final class CaveSafety {
         int tick = player.tick();
         if (player.inWater() || player.inLava()) {
             dislodged = 0;
+            dislodgedAir = false;
             anchorStall = 0;
             anchorBest = Double.POSITIVE_INFINITY;
             evacuateFrom = null;
@@ -87,6 +90,7 @@ final class CaveSafety {
                 lastGround = tick;
                 groundX = player.x();
                 groundZ = player.z();
+                groundExactY = player.y();
                 groundY = feet.y();
                 lastHealth = player.health();
                 return record(evade, tick);
@@ -106,6 +110,7 @@ final class CaveSafety {
                 anchor = null;
                 outside = 0;
                 dislodged = 0;
+                dislodgedAir = false;
                 lastGround = -100;
                 lastJump = -100;
             }
@@ -126,15 +131,19 @@ final class CaveSafety {
         }
         boolean hit = tick - seen <= 25 && player.health() < lastHealth - 0.05f && !player.burning();
         boolean shoved = tick - lastGround == 1 && !player.onGround() && tick - lastJump > 2
-                && player.y() > groundY + 0.05
-                && Math.hypot(player.x() - groundX, player.z() - groundZ) > 0.28;
+                && player.y() > groundExactY + 0.05
+                && Math.hypot(player.x() - groundX, player.z() - groundZ) > 0.10;
         if ((hit || shoved) && tick - lastGround < 5) {
             dislodged = tick + 24;
+            dislodgedAir = !player.onGround();
         }
         lastHealth = player.health();
         if (!player.onGround()) {
             anchorStall = 0;
             anchorBest = Double.POSITIVE_INFINITY;
+            if (tick < dislodged) {
+                dislodgedAir = true;
+            }
             if (tick < dislodged && lastGround >= 0 && action.click() == null) {
                 observe(player, new Pos(feet.x(), groundY, feet.z()), tick);
                 double dist = Math.hypot(groundX - player.x(), groundZ - player.z());
@@ -166,6 +175,11 @@ final class CaveSafety {
             anchorStall = 0;
             anchorBest = Double.POSITIVE_INFINITY;
             dislodged = 0;
+            dislodgedAir = false;
+        }
+        if (dislodged > 0 && (dislodgedAir || tick > dislodged - 20)) {
+            dislodged = 0;
+            dislodgedAir = false;
         }
         seen = tick;
         if (tick % 32 == 0) {
@@ -177,6 +191,7 @@ final class CaveSafety {
         lastGround = tick;
         groundX = player.x();
         groundZ = player.z();
+        groundExactY = player.y();
         groundY = feet.y();
         var below = feet.offset(0, -1, 0);
         if (centered) {
@@ -291,6 +306,22 @@ final class CaveSafety {
                     var tile = Pos.of(face).offset(0, 1, 0);
                     if (best == null || tile.distance(player) < best.distance(player)) {
                         best = tile;
+                    }
+                }
+            }
+            if (best == null) {
+                for (var entry : floor.entrySet()) {
+                    if (entry.getValue() < tick) {
+                        continue;
+                    }
+                    var pos = entry.getKey();
+                    if (pos.y() == groundY - 1
+                            && Math.abs(pos.x() + 0.5 - groundX) < 0.81
+                            && Math.abs(pos.z() + 0.5 - groundZ) < 0.81) {
+                        var tile = pos.offset(0, 1, 0);
+                        if (best == null || tile.distance(player) < best.distance(player)) {
+                            best = tile;
+                        }
                     }
                 }
             }

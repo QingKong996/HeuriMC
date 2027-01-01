@@ -425,6 +425,9 @@ final class Explore {
             if (coarseVisits.containsKey(coarseRegion(face.x(), face.z()))) {
                 score -= 9;
             }
+            if (lavaInDirection(player, yaw)) {
+                score -= 30;
+            }
             if (!foliage && waterInDirection(player, yaw, false)) {
                 score -= 18;
             }
@@ -453,17 +456,38 @@ final class Explore {
         int pz = (int) Math.floor(player.z());
         for (var face : player.view().blocks()) {
             int dx = face.x() - px, dz = face.z() - pz;
-            if (Math.abs(dx) > 6 || Math.abs(dz) > 6
-                    || face.y() < player.y() - 3 || face.y() > player.y() + 1) {
+            if (Math.abs(dx) > 6 || Math.abs(dz) > 6) {
                 continue;
             }
             int index = (dx + 6) * 13 + dz + 6;
+            if (face.block().equals("minecraft:lava")
+                    && face.y() >= player.y() - 4 && face.y() <= player.y() + 2) {
+                terrain[index] |= 4;
+                continue;
+            }
+            if (face.y() < player.y() - 3 || face.y() > player.y() + 1) {
+                continue;
+            }
             if (face.block().equals("minecraft:water")) {
                 terrain[index] |= 1;
             } else if (face.face().equals("up") && Navigator.dryGround(face.block())) {
                 terrain[index] |= 2;
             }
         }
+    }
+
+    private boolean lavaInDirection(Observation player, float yaw) {
+        double angle = Math.toRadians(yaw);
+        double sin = Math.sin(angle), cos = Math.cos(angle);
+        double fx = player.x() - Math.floor(player.x()), fz = player.z() - Math.floor(player.z());
+        for (int step = 1; step <= 6; step++) {
+            int x = (int) Math.floor(fx - sin * step);
+            int z = (int) Math.floor(fz + cos * step);
+            if (Math.abs(x) <= 6 && Math.abs(z) <= 6 && (terrain[(x + 6) * 13 + z + 6] & 4) != 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean waterInDirection(Observation player, float yaw, boolean immediate) {
