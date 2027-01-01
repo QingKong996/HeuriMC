@@ -216,10 +216,12 @@ final class GatherWood {
                 return target.aim(player);
             }
             if (cross.block().endsWith("_leaves") || cross.block().endsWith("_grass")
-                    || cross.block().equals("minecraft:vine") || cross.block().equals("minecraft:fern")) {
+                    || cross.block().equals("minecraft:vine") || cross.block().equals("minecraft:fern")
+                    || cross.block().equals("minecraft:snow")) {
                 return aim.move(distance > 1.7, player.inWater()).mine();
             }
-            if ((cross.block().equals("minecraft:dirt") || cross.block().equals("minecraft:grass_block"))
+            if ((cross.block().equals("minecraft:dirt") || cross.block().equals("minecraft:grass_block")
+                    || cross.block().equals("minecraft:snow_block"))
                     && cross.y() >= player.y() && Pos.of(cross).distance(player) < distance + 0.6) {
                 return aim.mine();
             }

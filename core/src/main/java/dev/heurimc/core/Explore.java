@@ -267,13 +267,15 @@ final class Explore {
             return Controls.look(heading, 25);
         }
         if (player.onGround() && !player.inWater() && !support(player, heading)) {
-            var down = Controls.look(heading, 58);
-            if (!Mining.aligned(player, down)) {
-                return down.sneaking();
+            if (!player.horizontalCollision()) {
+                var down = Controls.look(heading, 58);
+                if (!Mining.aligned(player, down)) {
+                    return down.sneaking();
+                }
             }
             if (trees && hasExpedition && ++edgeTurns < 3) {
                 heading = steerAround(55);
-                nextScan = walkTicks;
+                nextScan = player.horizontalCollision() ? Math.max(nextScan, walkTicks + 16) : walkTicks;
                 return Controls.look(heading, 32).sneaking();
             }
             edgeTurns = 0;
@@ -455,11 +457,13 @@ final class Explore {
         if (opening == null && ++searching >= 140) {
             searching = 90;
             for (var face : player.view().blocks()) {
-                if (face.face().equals("up") && Navigator.dryGround(face.block())
-                        && face.y() <= feet.y() - 2 && face.y() >= feet.y() - 4
+                boolean snow = snowLayer(face);
+                int groundY = snow ? face.y() - 1 : face.y();
+                if ((snow || face.face().equals("up") && Navigator.dryGround(face.block()))
+                        && groundY <= feet.y() - 2 && groundY >= feet.y() - 4
                         && Math.abs(face.x() - feet.x()) + Math.abs(face.z() - feet.z()) == 1
                         && !unsafe(player, Pos.of(face).aim(player).yaw())) {
-                    landing = Pos.of(face);
+                    landing = snow ? Pos.of(face).offset(0, -1, 0) : Pos.of(face);
                     landBy = player.tick() + 15;
                     return landing.aim(player).move(true, false);
                 }
@@ -505,7 +509,8 @@ final class Explore {
                 continue;
             }
             double distance = point.distance(player);
-            if (distance < minDist || face.y() < player.y() - 3 || !foliage && face.y() > player.y() + maxUp) {
+            int groundY = snowLayer(face) ? face.y() - 1 : face.y();
+            if (distance < minDist || groundY < player.y() - 3 || !foliage && groundY > player.y() + maxUp) {
                 continue;
             }
             float yaw = point.aim(player).yaw();
@@ -564,12 +569,13 @@ final class Explore {
                 terrain[index] |= 4;
                 continue;
             }
-            if (face.y() < player.y() - 3 || face.y() > player.y() + 1) {
+            int groundY = snowLayer(face) ? face.y() - 1 : face.y();
+            if (groundY < player.y() - 3 || groundY > player.y() + 1) {
                 continue;
             }
             if (face.block().equals("minecraft:water")) {
                 terrain[index] |= 1;
-            } else if (face.face().equals("up") && Navigator.dryGround(face.block())) {
+            } else if (snowLayer(face) || face.face().equals("up") && Navigator.dryGround(face.block())) {
                 terrain[index] |= 2;
             }
         }
@@ -658,16 +664,54 @@ final class Explore {
             if (wallZ || wallX || wallDiag) {
                 boolean slideX = !wallX && hasSupportAt(player, x, fz, player.y(), true);
                 boolean slideZ = !wallZ && hasSupportAt(player, fx, z, player.y(), true);
-                return slideX || slideZ;
+                boolean stepUp = player.onGround() && !hasSolidAt(player, fx, footY + 2, fz)
+                        && (safeStep(player, x, footY, fz) && (wallZ || slideZ)
+                        || safeStep(player, fx, footY, z) && (wallX || slideX))
+                        && (wallDiag || hasSupportAt(player, x, z, player.y(), true));
+                return slideX || slideZ || stepUp;
             }
         }
         return hasSupportAt(player, x, z, player.y(), !player.onGround());
     }
 
+    private static boolean snowLayer(Observation.BlockFace face) {
+        return face.block().equals("minecraft:snow") && face.face().equals("up");
+    }
+
+    private static boolean safeStep(Observation player, int x, int footY, int z) {
+        boolean base = false;
+        for (var face : player.view().blocks()) {
+            if (face.x() != x || face.z() != z) {
+                continue;
+            }
+            if (face.y() == footY && (dangerBlock(face.block()) || Mining.liquid(face.block()))) {
+                return false;
+            }
+            if (face.y() == footY && !Mining.vegetation(face.block())) {
+                base = true;
+            }
+            if ((face.y() == footY + 1 || face.y() == footY + 2)
+                    && (!Mining.vegetation(face.block()) || dangerBlock(face.block()) || Mining.liquid(face.block()))) {
+                return false;
+            }
+        }
+        return base;
+    }
+
     private static boolean hasSupportAt(Observation player, int x, int z, double playerY, boolean topOnly) {
         int footY = (int) Math.floor(playerY);
         for (var face : player.view().blocks()) {
-            if (face.x() == x && face.z() == z && face.y() >= playerY - 3 && face.y() <= playerY
+            if (face.x() != x || face.z() != z) {
+                continue;
+            }
+            if (snowLayer(face)) {
+                int groundY = face.y() - 1;
+                if (groundY >= playerY - 3 && groundY <= playerY) {
+                    return true;
+                }
+                continue;
+            }
+            if (face.y() >= playerY - 3 && face.y() <= playerY
                     && !Mining.vegetation(face.block())
                     && !face.block().equals("minecraft:lava") && !face.block().equals("minecraft:powder_snow")) {
                 if (face.face().equals("up")) {
@@ -700,9 +744,10 @@ final class Explore {
         int z2 = (int) Math.floor(player.z() + 1.45 * cos);
         for (var face : player.view().blocks()) {
             boolean ahead = face.x() == x1 && face.z() == z1 || face.x() == x2 && face.z() == z2;
+            int landingY = face.block().equals("minecraft:snow") ? face.y() : face.y() + 1;
             if (ahead && (face.block().equals("minecraft:lava")
                     || face.block().equals("minecraft:powder_snow")
-                    || face.face().equals("up") && face.y() + 1 < player.y() - 3
+                    || face.face().equals("up") && landingY < player.y() - 3
                     && !face.block().equals("minecraft:water"))) {
                 return true;
             }

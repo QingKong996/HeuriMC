@@ -450,6 +450,14 @@ final class OreMiner {
         if (unsafeBank(front, player.tick())) {
             return turn(player, feet);
         }
+        var hit = player.view().crosshair();
+        if (hit != null && hit.block().equals("minecraft:snow") && hit.face().equals("up")
+                && hit.y() < feet.y() && hit.y() >= feet.y() - 2 && player.view().targeted() == null
+                && (hit.x() == front.x() && hit.z() == front.z()
+                || hit.x() == 2 * front.x() - feet.x() && hit.z() == 2 * front.z() - feet.z())) {
+            // Clear the thin layer so the next scan can verify the actual landing block.
+            return player.still().mine().sneaking();
+        }
         if (stalled > 140 || Explore.unsafe(player, heading)) {
             if (!hazardAhead(player, front) && player.count(Mining::filler) >= 3
                     && blocked.getOrDefault(front, 0) <= player.tick()
@@ -461,7 +469,6 @@ final class OreMiner {
             return turn(player, feet);
         }
         Pos upper = front.offset(0, 1, 0);
-        var hit = player.view().crosshair();
         if (front.matches(hit) || upper.matches(hit)) {
             emptyAhead = 0;
             if (Mining.liquid(hit.block()) || hit.block().equals("minecraft:bedrock")

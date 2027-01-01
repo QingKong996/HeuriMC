@@ -24,6 +24,7 @@ final class Navigator {
             "cobbled_deepslate", "andesite", "diorite", "granite", "tuff", "calcite",
             "netherrack", "blackstone", "sandstone", "red_sandstone", "basalt", "end_stone",
             "crimson_nylium", "warped_nylium", "nether_quartz_ore", "soul_soil", "soul_sand", "cinnabar", "sulfur");
+    private static final String SNOW_FLOOR = "snow_floor";
     private static final Set<String> GROUND = Set.of("water", "sand", "red_sand", "gravel",
             "ice", "packed_ice", "blue_ice", "obsidian", "bedrock", "soul_sand", "soul_soil",
             "farmland", "dirt_path", "terracotta", "glowstone", "shroomlight", "dripstone_block", "smooth_basalt");
@@ -129,7 +130,16 @@ final class Navigator {
     private void remember(Observation.BlockFace face) {
         String name = face.block().substring(face.block().indexOf(':') + 1);
         Pos pos = Pos.of(face);
-        if (PLANTS.contains(name)) {
+        if (name.equals("snow")) {
+            terrain.remove(pos);
+            if (face.face().equals("up")) {
+                Pos below = pos.offset(0, -1, 0);
+                Seen existing = terrain.get(below);
+                if (existing == null || existing.name.equals(SNOW_FLOOR)) {
+                    terrain.put(below, new Seen(SNOW_FLOOR, now));
+                }
+            }
+        } else if (PLANTS.contains(name)) {
             terrain.remove(pos);
         } else {
             terrain.put(pos, new Seen(name, now));
@@ -280,7 +290,7 @@ final class Navigator {
             if (!visited.add(path.at)) {
                 continue;
             }
-            double climb = roamUntil == 0 ? 0 : (path.at.y() - start.y()) * 0.75;
+            double climb = roamUntil == 0 || start.y() > 96 ? 0 : (path.at.y() - start.y()) * 0.75;
             double score = range(path.at) + path.cost * 0.55 - climb;
             if (path.first != null && score < bestScore) {
                 bestScore = score;
@@ -346,7 +356,7 @@ final class Navigator {
     }
 
     private static boolean floor(String name) {
-        return !DANGER.contains(name) && (SOIL.contains(name) || ROCK.contains(name)
+        return !DANGER.contains(name) && (name.equals(SNOW_FLOOR) || SOIL.contains(name) || ROCK.contains(name)
                 || GROUND.contains(name) || name.endsWith("_block") || name.endsWith("_leaves")
                 || name.endsWith("_log") || name.endsWith("_wood") || name.endsWith("_planks")
                 || name.endsWith("_stem") || name.endsWith("_hyphae")
@@ -403,7 +413,7 @@ final class Navigator {
                 continue;
             }
             String base = block(anchor);
-            if (floor(base) && !base.equals("water")) {
+            if (floor(base) && !base.equals("water") && !base.equals(SNOW_FLOOR)) {
                 return new Work(anchor, fill, now + 14);
             }
         }
@@ -413,6 +423,7 @@ final class Navigator {
     private boolean safeAbove(Pos hit) {
         String above = block(hit.offset(0, 1, 0));
         return !DANGER.contains(above) && !above.equals("water") && !above.equals("gravel")
+                && !above.equals(SNOW_FLOOR)
                 && !above.endsWith("sand") && !above.endsWith("_concrete_powder");
     }
 
