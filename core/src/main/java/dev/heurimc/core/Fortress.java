@@ -82,6 +82,7 @@ final class Fortress {
     private int heightUntil;
     private Pos heightStart;
     private int heightAfter;
+    private int descendAfter;
     private int jumpUntil;
     private int bricksCooldown;
     private Pos lastProgress;
@@ -103,6 +104,17 @@ final class Fortress {
     void observe(Observation player) {
         int now = player.tick();
         pickUses = Mining.pickUses(player);
+        if (player.inLava()) {
+            // FireEscape can take over the entire recovery before step runs again.
+            shaft = null;
+            pillar = null;
+            passage = null;
+            walkUntil = 0;
+            recoverUntil = 0;
+            jumpUntil = 0;
+            descendAfter = now + 320;
+            navigator.reset();
+        }
         if (player.count(ROD) != rods) {
             leads.keySet().removeIf(region -> region.kind() == Kind.DROP);
             ignored.keySet().removeIf(region -> region.kind() == Kind.DROP);
@@ -136,6 +148,11 @@ final class Fortress {
         }
         if (player.onGround() && !player.inLava()) {
             var here = Pos.feet(player);
+            // Hand control back at each confirmed landing, including on long runs of flat ground.
+            if (walkUntil != 0 && here.equals(next) && here.distance(player) < 0.34) {
+                safe = here;
+                walkUntil = 0;
+            }
             if (deck.containsKey(here.offset(0, -1, 0))) {
                 lastDeck = here;
             }
@@ -242,13 +259,25 @@ final class Fortress {
         return width;
     }
 
+    boolean moving(Observation player) {
+        return passage != null || walkUntil != 0 || pillar != null || shaft != null || navigator.gap() != null
+                || player.tick() < recoverUntil || player.inLava() || !player.onGround();
+    }
+
     boolean close(Observation player, boolean hunt) {
         int now = player.tick();
-        return passage != null || walkUntil != 0 || pillar != null || shaft != null
-                || now < recoverUntil || player.inLava()
-                || hunt && (!player.onGround() || leads.values().stream()
-                        .anyMatch(mark -> mark.until() > now
-                                && ignored.getOrDefault(mark.region(), 0) <= now));
+        return moving(player) || hunt && leads.values().stream()
+                .anyMatch(mark -> mark.until() > now && ignored.getOrDefault(mark.region(), 0) <= now);
+    }
+
+    boolean scouting(Observation player) {
+        if (moving(player)) {
+            return false;
+        }
+        int now = player.tick();
+        return leads.values().stream().noneMatch(mark -> mark.until() > now
+                && ignored.getOrDefault(mark.region(), 0) <= now
+                && (mark.kind() != Kind.BRICKS || mark.at().distance(player) < 18));
     }
 
     Controls step(Observation player, boolean hunt) {
@@ -375,7 +404,30 @@ final class Fortress {
                 return feet;
             }
         }
+        if (goal == null && (stuckSwaps > 0 || blocks(player) <= RESERVE + 4)
+                && player.health() >= 14 && !player.burning() && !Combat.immediateThreat(player)) {
+            for (int depth = 2; depth <= 3; depth++) {
+                Pos feet = column.offset(0, -depth, 0);
+                if (!firm(player, feet) || !supported(player, feet) || !clearAbove(feet, depth, now)) {
+                    continue;
+                }
+                for (int i = 0; i < STEPS.length; i++) {
+                    if (supported(player, offset(feet, i, 1))) {
+                        return feet;
+                    }
+                }
+            }
+        }
         return null;
+    }
+
+    boolean steppingDown(Observation player, Pos column) {
+        if (next == null || walkUntil <= player.tick() || goal != null) {
+            return false;
+        }
+        int depth = column.y() - next.y();
+        return depth >= 2 && depth <= 3 && next.equals(column.offset(0, -depth, 0))
+                && firm(player, next) && supported(player, next) && clearAbove(next, depth, player.tick());
     }
 
     private Controls search(Observation player, Pos here) {
@@ -572,11 +624,6 @@ final class Fortress {
     private Controls walk(Observation player) {
         Pos here = Pos.feet(player);
         double distance = next.distance(player);
-        if (player.onGround() && here.equals(next) && distance < 0.34) {
-            safe = here;
-            walkUntil = 0;
-            return null;
-        }
         if (player.tick() >= walkUntil || !supported(player, next)
                 || player.y() < next.y() - 1.1
                 || player.onGround() && player.horizontalCollision() && next.y() <= here.y()) {
@@ -586,7 +633,7 @@ final class Fortress {
             return player.still();
         }
         boolean rise = next.y() > here.y();
-        boolean drop = next.y() < here.y() - 1;
+        boolean drop = next.y() < here.y() - 1 && goal != null;
         var move = Controls.look(next.aim(player).yaw(), 39)
                 .move(true, (rise || drop) && player.onGround());
         if (safe != null && next.y() != safe.y()) {
@@ -688,7 +735,7 @@ final class Fortress {
 
     private Controls bridgeWithSpare(Observation player, Pos floor) {
         var hit = player.view().crosshair();
-        var extra = player.find(Fortress::extraBlock);
+        var extra = spare(player);
         if (extra == null || hit == null || hit.y() != floor.y()
                 || !floor.equals(Pos.adjacent(hit)) || !Navigator.dryGround(hit.block())) {
             return null;
@@ -710,8 +757,14 @@ final class Fortress {
                 || item.equals("minecraft:soul_soil");
     }
 
+    private static Observation.Stack spare(Observation player) {
+        var extra = player.find(Fortress::extraBlock);
+        return extra != null || player.count(Crafting::planks) <= 16 ? extra : player.find(Crafting::planks);
+    }
+
     private static int blocks(Observation player) {
-        return player.count(item -> Mining.filler(item) || extraBlock(item));
+        return player.count(item -> Mining.filler(item) || extraBlock(item))
+                + Math.max(0, player.count(Crafting::planks) - 16);
     }
 
     private boolean canBridge(Observation player, Pos from, Pos floor) {
@@ -759,7 +812,8 @@ final class Fortress {
         boolean blockedHere = delta > 0
                 ? nearHazard(feet.offset(0, 1, 0)) || nearHazard(feet.offset(0, 2, 0))
                 : unsafe(feet);
-        if (player.tick() < heightAfter || blockedHere || delta < 0 && built.containsKey(feet.offset(0, -1, 0))
+        if (player.tick() < heightAfter || blockedHere
+                || delta < 0 && (player.tick() < descendAfter || built.containsKey(feet.offset(0, -1, 0)))
                 || pickUses <= PICK_RESERVE
                 || blocks(player) <= Math.max(reserve, RESERVE)) {
             return null;
@@ -786,7 +840,7 @@ final class Fortress {
             Controls action = null;
             if (pillar != null && !nearHazard(heightStart.offset(0, 2, 0))) {
                 var stack = player.count(Mining::filler) > RESERVE
-                        ? player.find(Mining::filler) : player.find(Fortress::extraBlock);
+                        ? player.find(Mining::filler) : spare(player);
                 if (stack != null) {
                     action = pillar.rise(player, stack);
                 }
@@ -831,7 +885,7 @@ final class Fortress {
         }
         if (action.use()) {
             Pos at = Pos.adjacent(hit);
-            var extra = player.find(Fortress::extraBlock);
+            var extra = spare(player);
             boolean material = player.count(Mining::filler) > RESERVE
                     || extra != null && extra.slot() == player.selectedSlot() && blocks(player) > RESERVE;
             boolean place = material

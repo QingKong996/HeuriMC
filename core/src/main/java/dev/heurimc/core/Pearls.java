@@ -17,6 +17,7 @@ final class Pearls {
     private static final String NUGGET = "minecraft:gold_nugget";
     private static final String ORE = "minecraft:nether_gold_ore";
     private static final String RACK = "minecraft:netherrack";
+    private static final String WART = "minecraft:warped_wart_block";
     private static final String ITEM = "minecraft:item";
     private static final String PIGLIN = "minecraft:piglin";
     private static final String ENDERMAN = "minecraft:enderman";
@@ -30,7 +31,7 @@ final class Pearls {
             if (other == null || !kind.equals(other.kind)) {
                 return false;
             }
-            if (ORE.equals(kind) || RACK.equals(kind)) {
+            if (ORE.equals(kind) || RACK.equals(kind) || WART.equals(kind)) {
                 return at.equals(other.at);
             }
             int radius = PIGLIN.equals(kind) || ENDERMAN.equals(kind) ? 3 : 1;
@@ -93,7 +94,7 @@ final class Pearls {
     private final Map<Pos, Integer> footholds = new HashMap<>();
     private final Map<Pos, Vein> veins = new HashMap<>();
 
-    private int now;
+    private int now = -1;
     private Pos lastDig;
     private int digStart;
     private int lastDigTick;
@@ -157,11 +158,42 @@ final class Pearls {
         this.shop = shop;
     }
 
-    Controls step(Observation player, boolean searching) {
-        now = player.tick();
-        if (player.count(PEARL) + player.count("minecraft:ender_eye") >= Nether.EYES) {
-            return null;
+    boolean committed(Observation player) {
+        int tick = player.tick();
+        return roof != null && tick < roof.until || lure != null || enemy != null
+                || camp != null && tick < campUntil && tick < returnUntil
+                || offer != null || tick < sweepUntil
+                || goal != null && PEARL.equals(goal.kind()) && tick < deadline
+                || search.bridging() || navigator.gap() != null || search.descending();
+    }
+
+    boolean opportunity(Observation player) {
+        if (player.count(PEARL) + player.count("minecraft:ender_eye") >= Nether.EYES
+                || !player.onGround() || player.inLava() || player.burning()) {
+            return false;
         }
+        if (player.view().targeted() != null || !player.view().entities().isEmpty()) {
+            observe(player);
+            var drop = closest(player, ITEM);
+            if (drop != null && PEARL.equals(drop.hit().item())) {
+                return true;
+            }
+            var piglin = closest(player, PIGLIN);
+            if (piglin != null && piglin.seen() == now && piglin.hit().distance(player) <= REACH
+                    && canBarter(player) && closest(player, ENDERMAN) == null) {
+                return true;
+            }
+        }
+        return readyToHunt(player) && search.scout(player);
+    }
+
+    private static boolean readyToHunt(Observation player) {
+        return player.health() >= 15 && player.food() >= 12 && player.equipped("minecraft:shield")
+                && player.find(item -> item.endsWith("_sword")) != null && Food.ready(player) >= 24;
+    }
+
+    Controls step(Observation player, boolean searching) {
+        observe(player);
         var action = act(player, searching);
         var hit = player.view().crosshair();
         if (action != null && action.attack() && hit != null && player.view().targeted() == null
@@ -187,7 +219,22 @@ final class Pearls {
     }
 
     private Controls act(Observation player, boolean searching) {
-        observe(player);
+        if (player.count(PEARL) + player.count("minecraft:ender_eye") >= Nether.EYES) {
+            if (committed(player)) {
+                lure = null;
+                enemy = null;
+                roof = null;
+                camp = null;
+                offer = null;
+                goal = null;
+                sweepUntil = 0;
+                navigator.reset();
+                search.turnAway(player);
+            }
+            var work = craft(player);
+            return work != null ? guard(player, work) : resupply(player);
+        }
+        searching = searching || committed(player) || readyToHunt(player) && search.scout(player);
         var piglin = closest(player, PIGLIN);
         var enderman = closest(player, ENDERMAN);
         var drop = closest(player, ITEM);
@@ -215,8 +262,16 @@ final class Pearls {
         if (pearl && (enemy == null || drop.hit().distance(player) < 4)) {
             enemy = null;
             lure = null;
+            if (camp != null && now < campUntil && camp.distance(player) < 7) {
+                returnUntil = now + 100;
+                campUntil = Math.max(campUntil, returnUntil);
+                checkCover = true;
+            }
             sweepUntil = now + 12;
             return collect(player, drop);
+        }
+        if (!pearl && goal != null && PEARL.equals(goal.kind())) {
+            goal = null;
         }
         if (enemy != null) {
             var action = fight(player, enderman);
@@ -310,7 +365,7 @@ final class Pearls {
             if (now >= campUntil || camp.distance(player) > 9 || Math.abs(camp.y() - player.y()) > 1.2
                     || camp.distance(player) > 0.35 && now >= returnUntil) {
                 if (now >= returnUntil && camp.distance(player) > 0.35) {
-                    shelters.remove(camp);
+                    retry.put(new Mark(SHELTER, camp), now + 600);
                 }
                 camp = null;
             } else if (armed) {
@@ -341,8 +396,7 @@ final class Pearls {
         if (equip != null) {
             return equip;
         }
-        if (piglin != null && now >= tradeAfter && wearingGold(player) && enderman == null
-                && health >= 12 && player.count(INGOT) > 0 && Backpack.occupied(player) < 36) {
+        if (piglin != null && enderman == null && canBarter(player)) {
             return barter(player, piglin);
         }
         if (enderman != null && armed && healthy && now >= huntAfter && player.onGround()
@@ -355,6 +409,7 @@ final class Pearls {
             if (searching && level && range > REACH && range <= 32 && navigator.gap() == null) {
                 var cover = shelters.keySet().stream()
                         .filter(site -> site.distance(player) < 7 && Math.abs(site.y() - player.y()) < 0.6)
+                        .filter(site -> !ignored(new Mark(SHELTER, site)) && !unsafe(player, site))
                         .min(Comparator.comparingDouble(site -> site.distance(player))).orElse(null);
                 if (cover != null) {
                     return shelter(player, cover);
@@ -385,13 +440,23 @@ final class Pearls {
             return guard(player, work);
         }
         if (!searching) {
-            return null;
+            return resupply(player);
         }
         var mining = mine(player);
         if (mining != null) {
             return mining;
         }
         return explore(player);
+    }
+
+    private Controls resupply(Observation player) {
+        boolean low = player.count(Mining::filler) < 15 || Mining.pickUses(player) < 35
+                || player.find(item -> item.endsWith("_sword")) == null;
+        if (!low && (wearingGold(player) || now < mineAfter || player.count(INGOT) >= 4)) {
+            ore = null;
+            return null;
+        }
+        return mine(player);
     }
 
     private Controls explore(Observation player) {
@@ -431,6 +496,11 @@ final class Pearls {
     }
 
     private void observe(Observation player) {
+        if (now == player.tick()) {
+            return;
+        }
+        now = player.tick();
+        search.inventory(player);
         shelters.values().removeIf(until -> until <= now);
         retry.values().removeIf(until -> until <= now);
         hazards.values().removeIf(until -> until <= now);
@@ -510,7 +580,8 @@ final class Pearls {
                     || NUGGET.equals(item) || needString || needArrows
                     || Crafting.cobble(item) && player.count(Crafting::cobble) < 6
                     || Crafting.accepts('L', item) && player.count(Crafting::planks) < 8
-                    || Mining.filler(item) && player.count(Mining::filler) < 15)) {
+                    || Mining.filler(item) && player.count(Mining::filler) < 15
+                    || WART.equals(item) && roofBlocks(player) < 12 && entity.distance(player) < 4)) {
                 return;
             }
         } else if (!PIGLIN.equals(type) && !ENDERMAN.equals(type)) {
@@ -610,12 +681,15 @@ final class Pearls {
 
     private static boolean canopy(String item) {
         return item.equals("minecraft:warped_nylium") || item.equals("minecraft:crimson_nylium")
-                || item.equals("minecraft:warped_wart_block") || item.equals("minecraft:nether_wart_block");
+                || WART.equals(item) || item.equals("minecraft:nether_wart_block");
+    }
+
+    private static boolean roofMaterial(String item) {
+        return canopy(item) || Mining.filler(item) && !Mining.falling(item) && !Crafting.planks(item);
     }
 
     private static int roofBlocks(Observation player) {
-        return player.count(Mining::filler) - Math.min(5, player.count(Crafting::cobble))
-                + player.count(Pearls::canopy)
+        return player.count(Pearls::roofMaterial) - Math.min(5, player.count(Crafting::cobble))
                 + Math.max(0, player.count(Crafting::planks) - 12);
     }
 
@@ -630,10 +704,10 @@ final class Pearls {
         }
         if (stack == null) {
             boolean reserve = player.count(Crafting::cobble) <= 5;
-            stack = player.find(item -> Mining.filler(item) && (!reserve || !Crafting.cobble(item)));
+            stack = player.find(item -> roofMaterial(item) && (!reserve || !Crafting.cobble(item)));
         }
         if (now >= plan.until || plan.stalled++ >= 22 || plan.origin.distance(player) > 0.8
-                || stack == null || health < 14 || player.burning()) {
+                || health < 14 || player.burning()) {
             roof = null;
             buildAfter = now + 180;
             return player.still();
@@ -706,7 +780,7 @@ final class Pearls {
                 && (fill.matches(cross) || plan.stalled > 2 && Pos.of(cross).distance(player) < 3.5)) {
             return player.still().mine();
         }
-        if (unsafe(player, fill)) {
+        if (stack == null || unsafe(player, fill)) {
             roof = null;
             buildAfter = now + 180;
             return player.still();
@@ -984,6 +1058,11 @@ final class Pearls {
         return Controls.look(player.yaw() + 45, pitch).sneaking();
     }
 
+    private boolean canBarter(Observation player) {
+        return now >= tradeAfter && player.health() >= 12 && player.count(INGOT) > 0
+                && wearingGold(player) && Backpack.occupied(player) < 36;
+    }
+
     private Controls barter(Observation player, Contact contact) {
         var piglin = contact.hit();
         double distance = piglin.distance(player);
@@ -1098,6 +1177,12 @@ final class Pearls {
         if (result == null) {
             result = NetherKit.recipe(player, table);
         }
+        boolean shelter = search.inForest(player) && closest(player, ENDERMAN) != null
+                && player.count(PEARL) + player.count("minecraft:ender_eye") < Nether.EYES && roofBlocks(player) < 12;
+        if (result == null && onLand(player) && (shelter || player.count(Mining::filler) <= 6) && planks < 24
+                && planks + player.count(item -> Crafting.accepts('L', item)) * 4 >= 24) {
+            return Recipe.PLANKS;
+        }
         if (result == null) {
             if ((!table || !sword || Mining.pickUses(player) < 35)
                     && planks < 4 && player.find(item -> Crafting.accepts('L', item)) != null) {
@@ -1143,10 +1228,27 @@ final class Pearls {
 
     private boolean wanted(Observation player, BlockFace face) {
         String block = face.block();
-        boolean pick = Mining.pick(player) != null;
-        boolean sword = player.find(item -> item.endsWith("_sword")) != null;
+        if ((block.endsWith("_nylium") || block.equals("minecraft:basalt") || Crafting.cobble(block)
+                || block.endsWith("polished_blackstone_bricks"))
+                && now >= refillAfter && face.y() >= Pos.feet(player).y() && face.y() <= player.y() + 2
+                && Pos.of(face).distance(player) < 2.4
+                && player.count(Mining::filler) <= 7 && Mining.pickUses(player) > 20) {
+            return true;
+        }
+        if (WART.equals(block)) {
+            // Cut reachable canopy from solid ground, never the walking surface.
+            return now >= refillAfter && search.inForest(player) && face.y() >= Pos.feet(player).y()
+                    && face.y() <= player.y() + 2 && Pos.of(face).distance(player) < 2.6
+                    && onLand(player) && roofBlocks(player) < 12
+                    && player.count(PEARL) + player.count("minecraft:ender_eye") < Nether.EYES;
+        }
+        if (RACK.equals(block)) {
+            return now >= refillAfter && face.y() >= Pos.feet(player).y()
+                    && Pos.of(face).distance(player) < 4 && player.count(Mining::filler) < 15
+                    && Mining.pickUses(player) > 12;
+        }
         if (ORE.equals(block)) {
-            return pick && now >= mineAfter && player.count(INGOT) < 48
+            return now >= mineAfter && Mining.pickUses(player) > 12 && player.count(INGOT) < 48
                     && (!search.inForest(player) || !wearingGold(player))
                     && (Pos.of(face).distance(player) < 6 || Math.abs(face.y() - player.y()) <= 2
                     && Pos.of(face).distance(player) < 11)
@@ -1155,15 +1257,13 @@ final class Pearls {
                     || player.find(item -> Crafting.accepts('L', item)) != null);
         }
         if (Crafting.accepts('L', block)) {
-            return (!shop.hasTable(player) || Mining.pickUses(player) < 35 || !sword)
+            return (!shop.hasTable(player) || Mining.pickUses(player) < 35
+                    || player.find(item -> item.endsWith("_sword")) == null)
                     && player.count(Crafting::planks) < 8
                     && player.find(item -> Crafting.accepts('L', item)) == null;
         }
-        if (Crafting.cobble(block)) {
-            return pick && player.count(Crafting::cobble) < 5 && (!sword || Mining.pickUses(player) < 35);
-        }
-        return pick && block.equals(RACK) && now >= refillAfter && player.count(Mining::filler) < 15
-                && face.y() >= Pos.feet(player).y() && Pos.of(face).distance(player) < 4;
+        return Crafting.cobble(block) && Mining.pick(player) != null && player.count(Crafting::cobble) < 5
+                && (Mining.pickUses(player) < 35 || player.find(item -> item.endsWith("_sword")) == null);
     }
 
     private Controls mine(Observation player) {
@@ -1223,7 +1323,7 @@ final class Pearls {
                 // An unreachable vein can present a new face on every turn.
                 mineAfter = now + 1200;
                 veins.clear();
-            } else if (RACK.equals(ore.block())) {
+            } else if (RACK.equals(ore.block()) || WART.equals(ore.block())) {
                 refillAfter = now + 400;
             }
             ore = null;

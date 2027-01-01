@@ -53,7 +53,11 @@ final class Nether {
         }
         for (var entity : player.view().entities()) {
             String item = entity.item();
-            if ((ROD.equals(item) || PEARL.equals(item)) && player.inventory().stream()
+            boolean restock = item != null && entity.distance(player) < 4
+                    && (GatherWood.log(item) && player.count(Crafting::planks) < 8
+                    || Crafting.cobble(item) && player.count(Crafting::cobble) < 5
+                    || Mining.filler(item) && player.count(Mining::filler) < 15);
+            if ((ROD.equals(item) || PEARL.equals(item) || restock) && player.inventory().stream()
                     .noneMatch(s -> s.slot() < 36 && s.item().equals(item) && s.count() < s.limit())) {
                 return true;
             }
@@ -146,7 +150,8 @@ final class Nether {
         int x = (int) Math.floor(player.x() - step * Math.sin(angle));
         int z = (int) Math.floor(player.z() + step * Math.cos(angle));
         var next = new Pos(x, here.y(), z);
-        if (fortress.firm(player, next) || step != 0 && fortress.firm(player, next.offset(0, -1, 0))) {
+        if (fortress.firm(player, next) || step != 0 && fortress.firm(player, next.offset(0, -1, 0))
+                || action.forward() && fortress.steppingDown(player, next)) {
             return action;
         }
         return action.sneaking();
@@ -295,7 +300,8 @@ final class Nether {
             return home.step(player, fortress);
         }
         boolean hunt = !enoughRods;
-        if (fortress.close(player, hunt)) {
+        if (!pearls.committed(player) && fortress.close(player, hunt)
+                && !(hunt && fortress.scouting(player) && pearls.opportunity(player))) {
             return fortress.step(player, hunt);
         }
         var gather = pearls.step(player, enoughRods);

@@ -39,7 +39,8 @@ final class Mining {
         return switch (item) {
             case "minecraft:dirt", "minecraft:andesite", "minecraft:granite", "minecraft:diorite",
                     "minecraft:netherrack", "minecraft:tuff", "minecraft:basalt", "minecraft:calcite",
-                    "minecraft:end_stone" -> true;
+                    "minecraft:polished_blackstone", "minecraft:polished_blackstone_bricks",
+                    "minecraft:cracked_polished_blackstone_bricks", "minecraft:end_stone" -> true;
             default -> Crafting.cobble(item);
         };
     }

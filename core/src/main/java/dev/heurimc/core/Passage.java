@@ -125,8 +125,14 @@ final class Passage {
 
     private Controls extend(Observation player, Pos floor) {
         boolean nether = player.dimension().equals("minecraft:the_nether");
-        var material = nether && player.count(Crafting::cobble) > 30 ? player.find(Crafting::cobble)
-                : player.find(item -> Mining.filler(item) && !Crafting.cobble(item));
+        var material = nether ? player.find(item -> Mining.filler(item) && !Crafting.cobble(item)
+                && !item.equals("minecraft:netherrack") && !item.equals("minecraft:dirt")) : null;
+        if (material == null && nether && player.count(Crafting::cobble) > 10) {
+            material = player.find(Crafting::cobble);
+        }
+        if (material == null) {
+            material = player.find(item -> Mining.filler(item) && !Crafting.cobble(item));
+        }
         if (material == null && nether) {
             material = player.find(Crafting::cobble);
         }
