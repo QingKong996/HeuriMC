@@ -35,13 +35,17 @@ final class Mining {
                 || block.startsWith("minecraft:weeping_vines") || block.startsWith("minecraft:twisting_vines");
     }
 
+    static boolean wartBlock(String item) {
+        return item.equals("minecraft:warped_wart_block") || item.equals("minecraft:nether_wart_block");
+    }
+
     static boolean filler(String item) {
         return switch (item) {
             case "minecraft:dirt", "minecraft:andesite", "minecraft:granite", "minecraft:diorite",
                     "minecraft:netherrack", "minecraft:tuff", "minecraft:basalt", "minecraft:calcite",
                     "minecraft:polished_blackstone", "minecraft:polished_blackstone_bricks",
                     "minecraft:cracked_polished_blackstone_bricks", "minecraft:end_stone" -> true;
-            default -> Crafting.cobble(item);
+            default -> Crafting.cobble(item) || wartBlock(item);
         };
     }
 

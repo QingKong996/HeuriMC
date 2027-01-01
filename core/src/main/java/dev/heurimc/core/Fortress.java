@@ -68,6 +68,7 @@ final class Fortress {
     private int maxAxis = Integer.MIN_VALUE;
     private int axisProgressTick;
     private int walkUntil;
+    private int lastGround;
     private int pickUses;
     private int handMiningTick;
     private int plantHits;
@@ -147,6 +148,7 @@ final class Fortress {
             remember(entity, now);
         }
         if (player.onGround() && !player.inLava()) {
+            lastGround = now;
             var here = Pos.feet(player);
             // Hand control back at each confirmed landing, including on long runs of flat ground.
             if (walkUntil != 0 && here.equals(next) && here.distance(player) < 0.34) {
@@ -329,6 +331,16 @@ final class Fortress {
             // A stance change can briefly clear onGround without changing the position.
             if (passage != null && safe != null && Math.abs(player.y() - safe.y()) < 0.06
                     && safe.distance(player) < 1.6) {
+                // Sneaking holds a climber on the vine even when their feet touch the floor.
+                if (now - lastGround > 4) {
+                    var hit = player.view().crosshair();
+                    if (safe.matches(hit) && hit.block().startsWith("minecraft:twisting_vines")
+                            && safe.distance(player) < 0.4 && player.view().targeted() == null) {
+                        return player.still().mine();
+                    }
+                    passage = null;
+                    return player.still();
+                }
                 return player.still().sneaking();
             }
             passage = null;
@@ -807,8 +819,7 @@ final class Fortress {
     }
 
     private static boolean extraBlock(String item) {
-        return item.equals("minecraft:warped_wart_block") || item.equals("minecraft:nether_wart_block")
-                || item.equals("minecraft:soul_soil");
+        return Mining.wartBlock(item) || item.equals("minecraft:soul_soil");
     }
 
     private static Observation.Stack spare(Observation player) {

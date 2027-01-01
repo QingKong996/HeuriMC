@@ -31,7 +31,7 @@ final class Pearls {
             if (other == null || !kind.equals(other.kind)) {
                 return false;
             }
-            if (ORE.equals(kind) || RACK.equals(kind) || WART.equals(kind)) {
+            if (ORE.equals(kind) || RACK.equals(kind) || Mining.wartBlock(kind)) {
                 return at.equals(other.at);
             }
             int radius = PIGLIN.equals(kind) || ENDERMAN.equals(kind) ? 3 : 1;
@@ -579,7 +579,8 @@ final class Pearls {
             if (item == null || !(PEARL.equals(item) || INGOT.equals(item)
                     || NUGGET.equals(item) || needString || needArrows
                     || Crafting.cobble(item) && player.count(Crafting::cobble) < 6
-                    || Crafting.accepts('L', item) && player.count(Crafting::planks) < 8
+                    || Crafting.accepts('L', item) && (player.count(Crafting::planks) < 8
+                    || player.count(Mining::filler) <= 7 && entity.distance(player) < 3)
                     || Mining.filler(item) && player.count(Mining::filler) < 15
                     || WART.equals(item) && roofBlocks(player) < 12 && entity.distance(player) < 4)) {
                 return;
@@ -1235,12 +1236,12 @@ final class Pearls {
                 && player.count(Mining::filler) <= 7 && Mining.pickUses(player) > 20) {
             return true;
         }
-        if (WART.equals(block)) {
+        if (Mining.wartBlock(block)) {
             // Cut reachable canopy from solid ground, never the walking surface.
-            return now >= refillAfter && search.inForest(player) && face.y() >= Pos.feet(player).y()
-                    && face.y() <= player.y() + 2 && Pos.of(face).distance(player) < 2.6
-                    && onLand(player) && roofBlocks(player) < 12
-                    && player.count(PEARL) + player.count("minecraft:ender_eye") < Nether.EYES;
+            return now >= refillAfter && face.y() >= Pos.feet(player).y()
+                    && face.y() <= player.y() + 3 && Pos.of(face).distance(player) < 2.6
+                    && (shortOnBlocks(player) || search.inForest(player) && onLand(player)
+                    && roofBlocks(player) < 12 && player.count(PEARL) + player.count("minecraft:ender_eye") < Nether.EYES);
         }
         if (RACK.equals(block)) {
             return now >= refillAfter && face.y() >= Pos.feet(player).y()
@@ -1257,6 +1258,11 @@ final class Pearls {
                     || player.find(item -> Crafting.accepts('L', item)) != null);
         }
         if (Crafting.accepts('L', block)) {
+            if (shortOnBlocks(player) && now >= refillAfter && face.y() >= Pos.feet(player).y()
+                    && face.y() <= player.y() + 3 && Pos.of(face).distance(player) < 2.4
+                    && player.count(Crafting::planks) + 4 * GatherWood.logs(player) < 24) {
+                return true;
+            }
             return (!shop.hasTable(player) || Mining.pickUses(player) < 35
                     || player.find(item -> item.endsWith("_sword")) == null)
                     && player.count(Crafting::planks) < 8
@@ -1264,6 +1270,11 @@ final class Pearls {
         }
         return Crafting.cobble(block) && Mining.pick(player) != null && player.count(Crafting::cobble) < 5
                 && (Mining.pickUses(player) < 35 || player.find(item -> item.endsWith("_sword")) == null);
+    }
+
+    private boolean shortOnBlocks(Observation player) {
+        return player.count(Mining::filler) <= 7 && player.onGround() && navigator.gap() == null
+                && !search.bridging() && Pos.feet(player).distance(player) < 0.4;
     }
 
     private Controls mine(Observation player) {
@@ -1323,7 +1334,7 @@ final class Pearls {
                 // An unreachable vein can present a new face on every turn.
                 mineAfter = now + 1200;
                 veins.clear();
-            } else if (RACK.equals(ore.block()) || WART.equals(ore.block())) {
+            } else if (RACK.equals(ore.block()) || Mining.wartBlock(ore.block()) || GatherWood.log(ore.block())) {
                 refillAfter = now + 400;
             }
             ore = null;

@@ -18,7 +18,7 @@ final class Backpack {
             "minecraft:sand", "minecraft:red_sand", "minecraft:deepslate", "minecraft:stone",
             "minecraft:smooth_basalt", "minecraft:soul_sand", "minecraft:soul_soil", "minecraft:quartz",
             "minecraft:nether_brick", "minecraft:magma_cream", "minecraft:leather", "minecraft:crying_obsidian",
-            "minecraft:fire_charge", "minecraft:nether_wart_block", "minecraft:weeping_vines",
+            "minecraft:fire_charge", "minecraft:weeping_vines",
             "minecraft:twisting_vines", "minecraft:crimson_roots", "minecraft:warped_roots",
             "minecraft:crimson_fungus", "minecraft:warped_fungus", "minecraft:nether_sprouts",
             "minecraft:rotten_flesh", "minecraft:spider_eye", "minecraft:bone", "minecraft:bone_meal",
@@ -196,7 +196,8 @@ final class Backpack {
         lastDrop = player.tick();
         discardedAt = Pos.feet(player);
         sameSpotDrops = sameSpot ? sameSpotDrops + 1 : 1;
-        recentDrops.put(item, player.tick() + 180);
+        // Two loose stacks can refill the same slot on alternating 100-tick discard attempts.
+        recentDrops.put(item, player.tick() + 320);
     }
 
     private boolean atDropSpot(Observation player) {
@@ -307,7 +308,7 @@ final class Backpack {
             return 0;
         }
 
-        if (FILLER_SPOIL.contains(item)) {
+        if (FILLER_SPOIL.contains(item) || Mining.wartBlock(item)) {
             return 2;
         }
 
