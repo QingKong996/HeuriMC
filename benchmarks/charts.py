@@ -187,10 +187,9 @@ def performance(report, path):
     ax.yaxis.set_major_formatter("{x:g}×")
     fig.text(0.055, 0.085, "●   Tick loop", color=TEAL, fontsize=10)
     fig.text(0.197, 0.085, "■   With startup and save", color=BLUE, fontsize=10)
-    workers = sorted({source["workers"] for source in baseline.get("sources", [baseline])})
-    worker_label = "worker" if workers == [1] else "workers"
-    counts = " / ".join(map(str, workers))
-    fig.text(0.055, 0.041, f"{len(trials)} worlds    ·    {counts} {worker_label}    ·    1× = 20 TPS",
+    workers = baseline["workers"]
+    worker_label = "worker" if workers == 1 else "workers"
+    fig.text(0.055, 0.041, f"{len(trials)} worlds    ·    Up to {workers} {worker_label}    ·    1× = 20 TPS",
              color=MUTED, fontsize=9)
     if pairs:
         fig.text(0.55, 0.58, "Paired snapshot replays", color=INK, weight="bold", fontsize=13)
@@ -391,6 +390,54 @@ def comparison(history, path):
     save(fig, path)
 
 
+def nether_entry(history, path):
+    from record import interval
+
+    releases = [report for report in history if "nether" in report["totals"].get("milestones", {})]
+    if len(releases) < 2:
+        return
+    limit = min(report["baseline"]["settings"]["ticks"] for report in releases)
+    colors = (TEAL, BLUE, ORANGE, "#745193", RED, "#686d28")
+    height = max(7.1, 3.7 + 0.75 * len(releases))
+    fig = Figure(figsize=(12.8, height), facecolor=PAPER)
+    heading(fig, history[-1], "Time to first Nether entry")
+    fig.text(0.055, 0.763, f"First {limit:,} ticks of every world", color=INK, weight="bold", fontsize=13)
+    fig.text(0.945, 0.763, "Same time limit across releases", ha="right", color=MUTED, fontsize=11)
+    ax = axes(fig, [0.094, 0.18, 0.495, 0.485])
+    ax.set_xlim(0, limit / 1200)
+    ax.set_xticks(np.linspace(0, limit / 1200, 6))
+    ax.xaxis.set_major_formatter("{x:g} min")
+    ax.yaxis.set_major_locator(MaxNLocator(6))
+    ax.yaxis.set_major_formatter(PercentFormatter(xmax=1, decimals=0))
+    for x, label, align in ((0.64, "Release", "left"), (0.817, "Worlds", "right"), (0.945, "Rate", "right")):
+        fig.text(x, 0.656, label, color=MUTED, fontsize=10, ha=align)
+    peak = 0
+    for index, report in enumerate(reversed(releases)):
+        trials = report["baseline"]["episodes"]
+        times = sorted(tick for trial in trials if (tick := trial.get("firstTick", {}).get("nether")) is not None
+                       and tick <= limit)
+        count = len(times)
+        total = len(trials)
+        rate = count / total
+        peak = max(peak, rate)
+        color = colors[index] if index < len(colors) else MUTED
+        ax.step([0, *(tick / 1200 for tick in times), limit / 1200],
+                [0, *(n / total for n in range(1, count + 1)), rate], where="post",
+                zorder=len(releases) + 2 - index, color=color, lw=2.9 if index == 0 else 1.9)
+        row = 0.656 - (index + 0.8) * min(0.143, 0.46 / len(releases))
+        fig.text(0.64, row, f'●  v{report["version"]}', color=color, fontsize=12, weight="bold")
+        fig.text(0.817, row, f"{count}/{total}", color=INK, ha="right", fontsize=11, family=MONO)
+        fig.text(0.945, row, f"{rate:.1%}", color=color, ha="right", fontsize=14, weight="bold")
+        lower, upper = interval(count, total)
+        fig.text(0.945, row - 0.29 / height, f"95% CI    {lower:.1%} – {upper:.1%}",
+                 color=MUTED, fontsize=9.5, ha="right")
+    ax.set_ylim(0, min(1.03, max(0.05, math.ceil(peak * 23) / 20)))
+    fig.text(0.055, 0.064, "Cumulative share of all scheduled worlds    ·    Simulated time at 20 TPS",
+             color=MUTED, fontsize=9.5)
+    fig.text(0.945, 0.064, "Wilson confidence intervals", ha="right", color=MUTED, fontsize=9.5)
+    save(fig, path)
+
+
 def timelines(report, path):
     batch, totals = report["baseline"], report["totals"]
     stages = totals.get("milestones", {})
@@ -479,6 +526,7 @@ def render(directory):
     progress(reports, directory / "progress.png")
     milestones(reports, directory / "milestones.png")
     comparison(reports, directory / "comparison.png")
+    nether_entry(reports, directory / "nether.png")
     timelines(latest, directory / "timelines.png")
     performance(latest, directory / "performance.png")
     paths(latest, releases / latest["version"] / "tracks.csv", directory / "paths.png")
