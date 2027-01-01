@@ -6,6 +6,7 @@ import java.util.Map;
 final class FireEscape {
     private final LavaEscape lava = new LavaEscape();
     private final Map<Pos, Integer> recentFire = new HashMap<>();
+    private final Map<Pos, Integer> failedFlames = new HashMap<>();
     private Pos safe;
     private Pos previous;
     private String dimension;
@@ -23,11 +24,13 @@ final class FireEscape {
             flame = null;
             blazeUntil = 0;
             recentFire.clear();
+            failedFlames.clear();
             lava.reset();
         }
         if (player.dimension().equals("minecraft:the_nether")) {
             int now = player.tick();
             recentFire.values().removeIf(until -> until <= now);
+            failedFlames.values().removeIf(until -> until <= now);
             for (var face : player.view().blocks()) {
                 if (fire(face.block()) && Math.abs(face.y() - player.y()) <= 1.4
                         && Pos.of(face).distance(player) < 3.5) {
@@ -42,7 +45,12 @@ final class FireEscape {
                 for (var entity : player.view().entities()) {
                     if (entity.type().equals("minecraft:small_fireball") && entity.distance(player) < 23
                             || entity.type().equals("minecraft:blaze") && entity.distance(player) < 22) {
-                        blazeUntil = player.tick() + 14;
+                        blazeUntil = Math.max(blazeUntil, now + 14);
+                        break;
+                    }
+                    if (entity.type().equals("minecraft:fireball") && entity.distance(player) < 64
+                            || entity.type().equals("minecraft:ghast") && entity.distance(player) < 42) {
+                        blazeUntil = Math.max(blazeUntil, now + 60);
                         break;
                     }
                 }
@@ -221,19 +229,29 @@ final class FireEscape {
         return bestAim;
     }
 
+    private static Controls fireAim(Observation player, Pos pos) {
+        return Pos.aim(player, pos.x() + 0.5, pos.y() + 0.06, pos.z() + 0.5);
+    }
+
     private Controls extinguish(Observation player) {
+        int now = player.tick();
         var hit = player.view().crosshair();
-        boolean defending = player.tick() < blazeUntil;
+        boolean defending = now < blazeUntil;
         if (hit != null && fire(hit.block()) && Pos.of(hit).distance(player) < 2.5
                 && (!defending || touching(player, Pos.of(hit)))) {
-            recentFire.remove(Pos.of(hit));
+            Pos hitPos = Pos.of(hit);
+            recentFire.remove(hitPos);
+            failedFlames.remove(hitPos);
             flame = null;
             fireGoal = null;
             return player.still().mine().sneaking();
         }
-        if (flame != null && player.tick() < punchUntil && (!defending || touching(player, flame))
-                && !Mining.aligned(player, flame.aim(player))) {
-            return flame.aim(player).sneaking();
+        if (flame != null && now < punchUntil && (!defending || touching(player, flame))
+                && !Mining.aligned(player, fireAim(player, flame))) {
+            return fireAim(player, flame).sneaking();
+        }
+        if (flame != null) {
+            failedFlames.put(flame, now + 45);
         }
         Pos previousFlame = flame;
         flame = null;
@@ -242,11 +260,12 @@ final class FireEscape {
             var flames = recentFire.keySet().iterator();
             while (flames.hasNext()) {
                 var known = flames.next();
-                if (touching(player, known) && !known.equals(previousFlame)) {
+                if (touching(player, known) && !known.equals(previousFlame)
+                        && failedFlames.getOrDefault(known, 0) <= now) {
                     flames.remove();
                     flame = known;
-                    punchUntil = player.tick() + 3;
-                    return known.aim(player).sneaking();
+                    punchUntil = now + 3;
+                    return fireAim(player, known).sneaking();
                 }
             }
         }
@@ -255,7 +274,9 @@ final class FireEscape {
             if (fire(face.block()) && Math.abs(face.y() - player.y()) < 1.3) {
                 Pos pos = Pos.of(face);
                 double distance = pos.distance(player);
-                if (distance < nearest && !pos.equals(previousFlame) && (!defending || touching(player, pos))) {
+                if (distance < nearest && !pos.equals(previousFlame)
+                        && failedFlames.getOrDefault(pos, 0) <= now
+                        && (!defending || touching(player, pos))) {
                     flame = pos;
                     nearest = distance;
                 }
@@ -264,8 +285,8 @@ final class FireEscape {
         if (flame == null) {
             return null;
         }
-        punchUntil = player.tick() + 3;
-        return flame.aim(player).sneaking();
+        punchUntil = now + 3;
+        return fireAim(player, flame).sneaking();
     }
 
     // Afterburn persists away from the flame. Turning to punch it interrupts shield use and cover placement.

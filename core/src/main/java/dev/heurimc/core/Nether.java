@@ -339,7 +339,8 @@ final class Nether {
             if (outward > 0.07 && player.y() >= footing.y() - 0.1 && player.tick() - lastGround <= 10) {
                 return anchor.pitch(56).run();
             }
-            if (guarding(player, action)
+            if (guarding(player, action) && player.y() >= footing.y() + 0.05
+                    && footing.distance(player) < 0.72 && outward <= 0.02
                     && Math.abs(Math.IEEEremainder(action.yaw() - anchor.yaw(), 360)) < 55) {
                 return action.move(true, false);
             }
