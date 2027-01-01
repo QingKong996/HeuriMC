@@ -31,6 +31,10 @@ final class ArcherGuard {
     private int pillagerSeen = -200;
     private int crossbowHit = -200;
     private Pos hitAt;
+    private SeenEntity tridentThreat;
+    private int tridentSeen = -200;
+    private int tridentHit = -200;
+    private Pos tridentHitAt;
     private Controls bearing;
     private Pos position;
     private int stationarySince;
@@ -43,6 +47,10 @@ final class ArcherGuard {
                     "minecraft:parched", "minecraft:pillager" -> true;
             default -> false;
         };
+    }
+
+    static boolean projectile(String type) {
+        return type.equals("minecraft:arrow") || type.equals("minecraft:trident");
     }
 
     boolean observe(Observation player, int struckAt, boolean guarded) {
@@ -66,7 +74,7 @@ final class ArcherGuard {
                     pillagerSeen = now;
                 }
             }
-            if (now != observed + 1 || !entity.type().equals("minecraft:arrow")) {
+            if (now != observed + 1 || !projectile(entity.type())) {
                 continue;
             }
             double range = entity.distance(player);
@@ -77,7 +85,12 @@ final class ArcherGuard {
             if (from != null) {
                 nearest = range;
                 bearing = from.aim(player);
-                braceUntil = now + 4 + (int) Math.ceil(range / 1.5);
+                braceUntil = now + (entity.type().equals("minecraft:trident") ? 5 : 4)
+                        + (int) Math.ceil(range / 1.5);
+                if (entity.type().equals("minecraft:trident")) {
+                    tridentThreat = from;
+                    tridentSeen = now;
+                }
             } else if (range < 3.5 && now >= closeShotUntil + 8 && player.dimension().equals("minecraft:overworld")
                     && player.equipped("minecraft:shield") && newCloseShot(player, entity)) {
                 // At melee distance a second sighting can come too late to cancel a counterattack.
@@ -128,6 +141,21 @@ final class ArcherGuard {
             crossbowHit = now;
             hitAt = Pos.feet(player);
         }
+        if ((shieldHit || now == struckAt) && player.dimension().equals("minecraft:overworld")
+                && (now - tridentSeen <= 20 || player.view().entities().stream().anyMatch(entity ->
+                entity.type().equals("minecraft:trident") && entity.distance(player) < 6))) {
+            tridentHit = now;
+            tridentHitAt = Pos.feet(player);
+            if (tridentThreat == null) {
+                for (var entity : player.view().entities()) {
+                    if (entity.type().equals("minecraft:trident") && entity.distance(player) < 16) {
+                        tridentThreat = entity;
+                        tridentSeen = now;
+                        break;
+                    }
+                }
+            }
+        }
         previous = player.view().entities();
         observed = now;
         return shieldHit;
@@ -136,7 +164,7 @@ final class ArcherGuard {
     private SeenEntity approaching(Observation player, SeenEntity arrow, double range) {
         SeenEntity source = null;
         for (var old : previous) {
-            if (!old.type().equals("minecraft:arrow")) {
+            if (!old.type().equals(arrow.type())) {
                 continue;
             }
             double travel = Math.hypot(Math.hypot(old.hitX() - arrow.hitX(), old.hitZ() - arrow.hitZ()),
@@ -155,7 +183,7 @@ final class ArcherGuard {
 
     private static boolean stillVisible(Observation player, SeenEntity old) {
         for (var arrow : player.view().entities()) {
-            if (arrow.type().equals("minecraft:arrow") && Math.abs(old.hitY() - arrow.hitY()) < 0.25
+            if (arrow.type().equals(old.type()) && Math.abs(old.hitY() - arrow.hitY()) < 0.25
                     && Math.hypot(old.hitX() - arrow.hitX(), old.hitZ() - arrow.hitZ()) < 0.25) {
                 return true;
             }
@@ -165,13 +193,14 @@ final class ArcherGuard {
 
     private boolean newCloseShot(Observation player, SeenEntity arrow) {
         for (var old : previous) {
-            if (old.type().equals("minecraft:arrow") && Math.abs(old.hitY() - arrow.hitY()) < 0.6
+            if (old.type().equals(arrow.type()) && Math.abs(old.hitY() - arrow.hitY()) < 0.6
                     && Math.hypot(old.hitX() - arrow.hitX(), old.hitZ() - arrow.hitZ()) < 0.6) {
                 return false;
             }
         }
         for (var shooter : player.view().entities()) {
-            if (archer(shooter.type()) && shooter.distance(player) < 4.5
+            if ((archer(shooter.type()) || arrow.type().equals("minecraft:trident")
+                    && shooter.type().equals("minecraft:drowned")) && shooter.distance(player) < 4.5
                     && Math.hypot(shooter.hitX() - arrow.hitX(), shooter.hitZ() - arrow.hitZ()) < 1.6
                     && Math.abs(shooter.hitY() - arrow.hitY()) < 1.5) {
                 return true;
@@ -376,6 +405,12 @@ final class ArcherGuard {
 
     // Vines can hide the shooter throughout a reload. A fresh impact can renew the guard, a lodged arrow cannot.
     Controls followUp(Observation player) {
+        int tridentElapsed = player.tick() - tridentHit;
+        if (tridentThreat != null && tridentElapsed >= 24 && tridentElapsed <= 60
+                && player.tick() - tridentSeen <= 140 && tridentHitAt != null
+                && tridentHitAt.distance(player) <= 6 && Math.abs(tridentHitAt.y() - player.y()) <= 3) {
+            return tridentThreat.aim(player);
+        }
         int elapsed = player.tick() - crossbowHit;
         if (pillager == null || elapsed < (player.health() <= 8 ? 32 : 40) || elapsed > 74
                 || player.tick() - pillagerSeen > 180 || pillager.distance(player) > 12
