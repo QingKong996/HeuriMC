@@ -6,8 +6,10 @@ import java.util.Map;
 final class Explore {
     private final Map<Pos, Integer> visits = new HashMap<>();
     private final Map<Pos, Integer> coarseVisits = new HashMap<>();
+    private final Map<Pos, Integer> macroVisits = new HashMap<>();
     private final byte[] terrain = new byte[13 * 13];
     private final Navigator detour = new Navigator();
+    private final CaveExit caveExit = new CaveExit();
     private final boolean trees;
     private int detourUntil;
     private float heading;
@@ -20,6 +22,7 @@ final class Explore {
     private int walkTicks;
     private double lastX;
     private double lastZ;
+    private double prevY = Double.NaN;
     private Pos area;
     private int searching;
     private Pos opening;
@@ -43,13 +46,27 @@ final class Explore {
     private int crossProgressTick;
     private int crossCooldown;
     private int crossIndex;
+    private boolean hasExpedition;
+    private float expeditionYaw;
+    private Pos expeditionOrigin;
+    private double bestOutward;
+    private double lastRiverReset;
+    private int lastOutwardTick;
+    private int riverBlocks;
+    private int steerSign = 1;
+    private int edgeTurns;
+    private Pos lastMacro;
 
     Explore(boolean trees) {
         this.trees = trees;
     }
 
+    boolean escapingCave() {
+        return trees && caveExit.active();
+    }
+
     boolean crossingWater(Observation player) {
-        if (!trees || player.tick() >= crossUntil || player.air() < 275 || player.y() < 58) {
+        if (!trees || caveExit.active() || player.tick() >= crossUntil || player.air() < 275 || player.y() < 58) {
             return false;
         }
         if (crossProgressTick > 0 && player.tick() - crossProgressTick > 85) {
@@ -60,16 +77,38 @@ final class Explore {
 
     Controls step(Observation player) {
         int now = player.tick();
+        boolean falling = !Double.isNaN(prevY) && player.y() < prevY - 0.02;
+        prevY = player.y();
         boolean resumedFromWater = lastStepTick >= 0 && now - lastStepTick > 10
                 && wasInWater && !player.inWater() && player.onGround();
         lastStepTick = now;
         wasInWater = player.inWater();
 
         if (trees) {
+            Pos curMacro = macroRegion(player.x(), player.z());
+            if (lastMacro != null && !lastMacro.equals(curMacro)) {
+                macroVisits.put(lastMacro, now + 24000);
+            }
+            lastMacro = curMacro;
             if (roamAnchor == null || roamAnchor.distance(player) > 28) {
                 roamAnchor = Pos.feet(player);
                 roamAnchorTick = now;
                 waterTurns = 0;
+            }
+            if (hasExpedition && !player.inWater()) {
+                double outward = outwardProgress(player);
+                if (outward > bestOutward + 6.0) {
+                    bestOutward = outward;
+                    lastOutwardTick = now;
+                    edgeTurns = 0;
+                }
+                if (outward > lastRiverReset + 18.0) {
+                    riverBlocks = 0;
+                    lastRiverReset = outward;
+                }
+                if (now >= crossUntil && !caveExit.active() && now - lastOutwardTick > 650) {
+                    rotateExpedition(player, now);
+                }
             }
             if (now < crossUntil) {
                 if (player.inWater()) {
@@ -92,13 +131,15 @@ final class Explore {
                         roamAnchor = Pos.feet(player);
                         roamAnchorTick = now;
                         waterTurns = 0;
+                        riverBlocks = 0;
                         heading = crossYaw;
+                        resetExpedition(player, crossYaw, now);
                         nextScan = walkTicks;
                     } else {
                         crossCooldown = now + 260;
                         avoidWaterYaw = crossYaw;
                         avoidWaterUntil = now + 220;
-                        heading = (crossYaw + 115) % 360;
+                        heading = trees && hasExpedition ? steerAround(65) : (crossYaw + 115) % 360;
                         nextScan = walkTicks;
                     }
                 } else {
@@ -112,12 +153,17 @@ final class Explore {
                     crossCooldown = now + 180;
                 }
             }
+            var cave = caveExit.step(player, candidateFoliage);
+            if (cave != null) {
+                return cave;
+            }
         }
 
         if (resumedFromWater && !crossingWater(player)) {
             avoidWaterYaw = heading;
             avoidWaterUntil = now + 260;
             waterTurns++;
+            riverBlocks++;
             heading = (heading + 115) % 360;
             scan = 0;
             nextScan = walkTicks;
@@ -137,8 +183,9 @@ final class Explore {
             lastZ = player.z();
         }
         if (walkTicks >= nextScan && scan == 0 && !player.inWater()) {
-            if (walkTicks > 0 && Math.hypot(lastX - player.x(), lastZ - player.z()) < 2.5) {
-                heading = (heading + 112) % 360;
+            double moved = walkTicks > 0 ? Math.hypot(lastX - player.x(), lastZ - player.z()) : 10;
+            if (walkTicks > 0 && moved < 2.5) {
+                heading = trees && hasExpedition ? steerAround(55) : (heading + 112) % 360;
             }
             if (now < avoidWaterUntil && Math.cos(Math.toRadians(heading - avoidWaterYaw)) > 0.35) {
                 heading = (avoidWaterYaw + 115) % 360;
@@ -147,6 +194,7 @@ final class Explore {
             lastZ = player.z();
             visits.values().removeIf(until -> until <= now);
             coarseVisits.values().removeIf(until -> until <= now);
+            macroVisits.values().removeIf(until -> until <= now);
             visits.put(region(player.x(), player.z()), now + 1200);
             coarseVisits.put(coarseRegion(player.x(), player.z()), now + 6000);
             candidate = heading;
@@ -159,9 +207,12 @@ final class Explore {
             consider(player);
             double step = Math.clamp(player.view().horizontalFov() * 0.8, 12, 72);
             scan = Math.max(0, scan - step);
-            nextScan = walkTicks + 42;
+            nextScan = walkTicks + (trees && hasExpedition && stuck == 0 ? 64 : 42);
             if (scan == 0) {
                 heading = candidate;
+                if (trees && (!hasExpedition || candidateFoliage)) {
+                    resetExpedition(player, heading, now);
+                }
                 if (trees && candidateFoliage && now >= crossCooldown && player.y() >= 58
                         && player.air() >= 275 && waterInDirection(player, heading, false)) {
                     startCrossing(player, heading, 360);
@@ -170,9 +221,13 @@ final class Explore {
             return Controls.look((float) (heading + scan), 8).move(false, player.inWater());
         }
         walkTicks++;
+        if (!player.onGround() && !player.inWater()
+                && (unsafe(player, heading) || falling && !support(player, heading))) {
+            return Controls.look(heading, 50).move(false, false).sneaking();
+        }
         stuck = player.horizontalCollision() ? stuck + 1 : 0;
         if (stuck > 14 || unsafe(player, heading)) {
-            heading = (heading + 109) % 360;
+            heading = trees && hasExpedition ? steerAround(55) : (heading + 109) % 360;
             stuck = 0;
             return Controls.look(heading, 25).move(false, player.inWater());
         }
@@ -180,26 +235,94 @@ final class Explore {
             avoidWaterYaw = heading;
             avoidWaterUntil = now + 180;
             waterTurns++;
-            if (trees && now >= crossCooldown && player.y() >= 58 && player.air() >= 275
-                    && roamAnchor != null && now - roamAnchorTick > 420 && waterTurns >= 3) {
-                float dir = (avoidWaterYaw + (crossIndex++ % 2 == 0 ? 0 : 90)) % 360;
-                startCrossing(player, dir, 1100);
-                return Controls.look(crossYaw, 28).move(true, jump(player));
+            riverBlocks++;
+            if (trees && now >= crossCooldown && player.y() >= 58 && player.air() >= 275) {
+                if (roamAnchor != null && now - roamAnchorTick > 360 && waterTurns >= 3) {
+                    float dir = (avoidWaterYaw + (crossIndex++ % 2 == 0 ? 0 : 90)) % 360;
+                    startCrossing(player, dir, 1100);
+                    return Controls.look(crossYaw, 28).move(true, jump(player));
+                }
+                if (hasExpedition && riverBlocks >= 3 && now - lastOutwardTick > 240
+                        && waterInDirection(player, expeditionYaw, false)) {
+                    startCrossing(player, expeditionYaw, 900);
+                    return Controls.look(crossYaw, 28).move(true, jump(player));
+                }
             }
-            heading = (heading + 115) % 360;
+            heading = trees && hasExpedition ? steerAround(65) : (heading + 115) % 360;
             nextScan = walkTicks;
             return Controls.look(heading, 25);
         }
-        if (player.onGround() && !player.inWater() && !player.horizontalCollision() && !support(player, heading)) {
+        if (player.onGround() && !player.inWater() && !support(player, heading)) {
             var down = Controls.look(heading, 58);
             if (!Mining.aligned(player, down)) {
                 return down.sneaking();
             }
-            detourUntil = now + 40;
+            if (trees && hasExpedition && ++edgeTurns < 3) {
+                heading = steerAround(55);
+                nextScan = walkTicks;
+                return Controls.look(heading, 32).sneaking();
+            }
+            edgeTurns = 0;
+            detourUntil = now + 28;
             nextScan = walkTicks;
             return detour.wander(player);
         }
         return Controls.look(heading, 38).move(true, jump(player));
+    }
+
+    private void resetExpedition(Observation player, float yaw, int now) {
+        hasExpedition = true;
+        expeditionYaw = yaw;
+        expeditionOrigin = Pos.feet(player);
+        bestOutward = 0;
+        lastRiverReset = 0;
+        lastOutwardTick = now;
+    }
+
+    private double outwardProgress(Observation player) {
+        double rad = Math.toRadians(expeditionYaw);
+        return (player.x() - expeditionOrigin.x()) * -Math.sin(rad)
+                + (player.z() - expeditionOrigin.z()) * Math.cos(rad);
+    }
+
+    private void rotateExpedition(Observation player, int now) {
+        float left = (expeditionYaw + 90) % 360;
+        float right = (expeditionYaw + 270) % 360;
+        boolean leftVisited = visitedAhead(player, left);
+        boolean rightVisited = visitedAhead(player, right);
+        float chosen;
+        if (leftVisited != rightVisited) {
+            chosen = leftVisited ? right : left;
+        } else {
+            steerSign = -steerSign;
+            chosen = (expeditionYaw + (steerSign > 0 ? 90 : 270)) % 360;
+        }
+        resetExpedition(player, chosen, now);
+        riverBlocks = 0;
+        heading = chosen;
+        nextScan = walkTicks;
+    }
+
+    private boolean visitedAhead(Observation player, float yaw) {
+        double rad = Math.toRadians(yaw);
+        double tx = player.x() - Math.sin(rad) * 36;
+        double tz = player.z() + Math.cos(rad) * 36;
+        return macroVisits.containsKey(macroRegion(tx, tz));
+    }
+
+    private float steerAround(float delta) {
+        double aligned = Math.cos(Math.toRadians(heading - expeditionYaw));
+        if (aligned > 0.7) {
+            return (expeditionYaw + steerSign * delta + 360) % 360;
+        }
+        double side = Math.sin(Math.toRadians(heading - expeditionYaw));
+        if (side * steerSign > 0) {
+            steerSign = -steerSign;
+            return (expeditionYaw + steerSign * delta + 360) % 360;
+        }
+        steerSign = -steerSign;
+        nextScan = walkTicks;
+        return (expeditionYaw + steerSign * (delta + 35) + 360) % 360;
     }
 
     private void startCrossing(Observation player, float yaw, int duration) {
@@ -273,20 +396,31 @@ final class Explore {
     }
 
     private void consider(Observation player) {
+        Pos currentMacro = macroRegion(player.x(), player.z());
+        double minDist = trees ? 2.5 : 4.0;
+        double maxUp = trees ? 8.0 : 5.0;
         for (var face : player.view().blocks()) {
             var point = Pos.of(face);
             boolean foliage = face.block().endsWith("_leaves");
-            if (!foliage && (!face.face().equals("up") || Mining.liquid(face.block()))) {
+            if (!foliage && (!face.face().equals("up") || Mining.liquid(face.block()) || dangerBlock(face.block()))) {
                 continue;
             }
             double distance = point.distance(player);
-            if (distance < 4 || face.y() < player.y() - 3 || !foliage && face.y() > player.y() + 5) {
+            if (distance < minDist || face.y() < player.y() - 3 || !foliage && face.y() > player.y() + maxUp) {
                 continue;
             }
             float yaw = point.aim(player).yaw();
-            double score = 6 * Math.cos(Math.toRadians(heading - yaw)) + Math.min(12, distance) / 5;
+            double score = (trees && hasExpedition ? 3.5 : 6.0) * Math.cos(Math.toRadians(heading - yaw))
+                    + Math.min(14, distance) / 5.0;
+            if (trees && hasExpedition) {
+                score += 8.5 * Math.cos(Math.toRadians(expeditionYaw - yaw));
+                Pos targetMacro = macroRegion(face.x(), face.z());
+                if (!targetMacro.equals(currentMacro) && macroVisits.containsKey(targetMacro)) {
+                    score -= 14;
+                }
+            }
             if (visits.containsKey(region(face.x(), face.z()))) {
-                score -= 12;
+                score -= 10;
             }
             if (coarseVisits.containsKey(coarseRegion(face.x(), face.z()))) {
                 score -= 9;
@@ -299,7 +433,9 @@ final class Explore {
                 score -= 22;
             }
             if (foliage) {
-                score += trees ? 20 : -12;
+                score += trees ? 24 : -12;
+            } else if (trees && greenGround(face.block())) {
+                score += 3;
             } else if (!trees && face.block().equals("minecraft:grass_block")) {
                 score += 6;
             }
@@ -366,17 +502,66 @@ final class Explore {
         return new Pos((int) Math.floor(x / 16), 0, (int) Math.floor(z / 16));
     }
 
+    private static Pos macroRegion(double x, double z) {
+        return new Pos((int) Math.floor(x / 32), 0, (int) Math.floor(z / 32));
+    }
+
+    private static boolean greenGround(String block) {
+        return block.equals("minecraft:grass_block") || block.equals("minecraft:podzol")
+                || block.equals("minecraft:moss_block");
+    }
+
+    private static boolean dangerBlock(String block) {
+        return block.equals("minecraft:cactus") || block.equals("minecraft:powder_snow")
+                || block.equals("minecraft:magma_block") || block.equals("minecraft:sweet_berry_bush")
+                || block.equals("minecraft:fire") || block.equals("minecraft:campfire");
+    }
+
     static boolean jump(Observation player) {
         return player.inWater() || player.onGround() && player.horizontalCollision();
     }
 
     static boolean support(Observation player, float yaw) {
         double angle = Math.toRadians(yaw);
+        int fx = (int) Math.floor(player.x());
+        int fz = (int) Math.floor(player.z());
         int x = (int) Math.floor(player.x() - Math.sin(angle));
         int z = (int) Math.floor(player.z() + Math.cos(angle));
+        int footY = (int) Math.floor(player.y());
+        if (player.horizontalCollision() && x != fx && z != fz) {
+            boolean wallZ = hasSolidAt(player, fx, footY, z) || hasSolidAt(player, fx, footY + 1, z);
+            boolean wallX = hasSolidAt(player, x, footY, fz) || hasSolidAt(player, x, footY + 1, fz);
+            boolean wallDiag = hasSolidAt(player, x, footY, z) || hasSolidAt(player, x, footY + 1, z);
+            if (wallZ || wallX || wallDiag) {
+                boolean slideX = !wallX && hasSupportAt(player, x, fz, player.y(), true);
+                boolean slideZ = !wallZ && hasSupportAt(player, fx, z, player.y(), true);
+                return slideX || slideZ;
+            }
+        }
+        return hasSupportAt(player, x, z, player.y(), !player.onGround());
+    }
+
+    private static boolean hasSupportAt(Observation player, int x, int z, double playerY, boolean topOnly) {
+        int footY = (int) Math.floor(playerY);
         for (var face : player.view().blocks()) {
-            if (face.x() == x && face.z() == z && face.y() >= player.y() - 3 && face.y() <= player.y()
+            if (face.x() == x && face.z() == z && face.y() >= playerY - 3 && face.y() <= playerY
+                    && !Mining.vegetation(face.block())
                     && !face.block().equals("minecraft:lava") && !face.block().equals("minecraft:powder_snow")) {
+                if (face.face().equals("up")) {
+                    return true;
+                }
+                if (!topOnly && face.y() == footY && !hasSolidAt(player, x, footY + 1, z)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasSolidAt(Observation player, int x, int y, int z) {
+        for (var face : player.view().blocks()) {
+            if (face.x() == x && face.y() == y && face.z() == z
+                    && !Mining.liquid(face.block()) && !Mining.vegetation(face.block())) {
                 return true;
             }
         }
@@ -385,10 +570,14 @@ final class Explore {
 
     static boolean unsafe(Observation player, float yaw) {
         double angle = Math.toRadians(yaw);
-        int x = (int) Math.floor(player.x() - 1.25 * Math.sin(angle));
-        int z = (int) Math.floor(player.z() + 1.25 * Math.cos(angle));
+        double sin = Math.sin(angle), cos = Math.cos(angle);
+        int x1 = (int) Math.floor(player.x() - 1.0 * sin);
+        int z1 = (int) Math.floor(player.z() + 1.0 * cos);
+        int x2 = (int) Math.floor(player.x() - 1.45 * sin);
+        int z2 = (int) Math.floor(player.z() + 1.45 * cos);
         for (var face : player.view().blocks()) {
-            if (face.x() == x && face.z() == z && (face.block().equals("minecraft:lava")
+            boolean ahead = face.x() == x1 && face.z() == z1 || face.x() == x2 && face.z() == z2;
+            if (ahead && (face.block().equals("minecraft:lava")
                     || face.block().equals("minecraft:powder_snow")
                     || face.face().equals("up") && face.y() + 1 < player.y() - 3
                     && !face.block().equals("minecraft:water"))) {

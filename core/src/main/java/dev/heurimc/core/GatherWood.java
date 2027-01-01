@@ -29,6 +29,8 @@ final class GatherWood {
     private int lastTargetProgress;
     private Pos lastTree;
     private int treeLookUntil;
+    private int navUntil;
+    private double prevY = Double.NaN;
 
     static boolean log(String item) {
         return item.endsWith("_log");
@@ -39,7 +41,7 @@ final class GatherWood {
     }
 
     boolean swimmingToTree(Observation player) {
-        if (player.tick() - lastActiveTick > 6 || player.air() < 275 || player.y() < 58) {
+        if (player.tick() - lastActiveTick > 6 || player.air() < 275 || player.y() < 58 || explore.escapingCave()) {
             return false;
         }
         if (target != null && target.distance(player) < 28 && player.tick() < deadline
@@ -51,6 +53,8 @@ final class GatherWood {
 
     Controls step(Observation player) {
         lastActiveTick = player.tick();
+        boolean falling = !Double.isNaN(prevY) && player.y() < prevY - 0.02;
+        prevY = player.y();
         if (player.inWater() && player.air() < 200) {
             if (target != null) {
                 forget(player, true);
@@ -83,7 +87,7 @@ final class GatherWood {
             lastTree = target;
             forget(player, false);
         } else if (target != null && (player.tick() >= deadline
-                || mining == 0 && player.tick() - lastTargetProgress > 120)) {
+                || mining == 0 && (player.tick() - lastTargetProgress > 120 || target.y() - player.y() > 5.5))) {
             forget(player, true);
         }
         for (var entity : player.view().entities()) {
@@ -175,8 +179,13 @@ final class GatherWood {
             forget(player, true);
             return explore.step(player);
         }
-        if (distance > 3.2 && player.onGround() && !player.inWater() && !Explore.support(player, aim.yaw())) {
-            return navigator.toward(player, target.x() + 0.5, target.z() + 0.5, 2.5);
+        if (distance > 3.2 && !player.inWater()) {
+            if (player.onGround() && !Explore.support(player, aim.yaw())) {
+                navUntil = Math.max(navUntil, player.tick() + 24);
+            }
+            if (player.tick() < navUntil) {
+                return navigator.toward(player, target.x() + 0.5, target.z() + 0.5, 2.5);
+            }
         }
         if (cross != null && Math.abs(aim.pitch() - player.pitch()) < 5
                 && Math.cos(Math.toRadians(aim.yaw() - player.yaw())) > 0.99) {
@@ -199,6 +208,9 @@ final class GatherWood {
         var clearLeaf = clearBlockingLeaves(player, aim.yaw());
         if (clearLeaf != null) {
             return clearLeaf;
+        }
+        if (distance > 2.6 && !player.inWater() && !player.onGround() && falling && !Explore.support(player, aim.yaw())) {
+            return aim.move(false, false).sneaking();
         }
         return aim.move(distance > 0.9, Explore.jump(player));
     }
@@ -332,6 +344,7 @@ final class GatherWood {
         pickupUntil = 0;
         stuck = 0;
         leafStuck = 0;
+        navUntil = 0;
         bestTargetDist = Double.POSITIVE_INFINITY;
     }
 }
