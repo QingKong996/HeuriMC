@@ -1242,7 +1242,7 @@ final class WaterPocket {
         };
     }
 
-    private boolean knownSolid(Pos pos) {
+    boolean knownSolid(Pos pos) {
         var seen = memory.get(pos);
         return seen != null && !Mining.liquid(seen.block());
     }

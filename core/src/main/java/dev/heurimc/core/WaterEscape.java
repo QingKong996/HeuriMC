@@ -4,6 +4,10 @@ import java.util.HashMap;
 import java.util.Map;
 
 final class WaterEscape {
+    private enum PinMode { NONE, DIVE, SWIM_GAP, CLEAR_CEIL }
+
+    private static final int[][] CARDINALS = {{0, 1}, {-1, 0}, {0, -1}, {1, 0}};
+
     private final WaterPocket pocket = new WaterPocket();
     private int wet;
     private int dry;
@@ -18,6 +22,18 @@ final class WaterEscape {
     private Pos digging;
     private int clearAbove;
     private int checkAbove;
+    private PinMode pinMode = PinMode.NONE;
+    private Pos pinStart;
+    private double pinStartY;
+    private float pinYaw;
+    private int pinUntil;
+    private int pinCooldown;
+    private int pinAttempt;
+    private int pinSubTicks;
+    private int pinGroundTicks;
+    private int pinWallTicks;
+    private int waterPinTicks;
+    private int waterDirMask;
     private Pos shore;
     private int shoreUntil;
     private Pos entryBank;
@@ -58,13 +74,21 @@ final class WaterEscape {
                 pocket.rememberAir(player);
             }
             lastSurfaceAir = player.air();
-            if (needsAir(player) || !crossing && player.air() < 290) {
+            if (needsAir(player) || !crossing && pinMode == PinMode.NONE && player.air() < 290) {
+                pinMode = PinMode.NONE;
                 return pocket.breathe(player);
             }
             if (pocket.exiting(player)) {
+                pinMode = PinMode.NONE;
                 var escape = pocket.exit(player);
                 if (escape != null) {
                     return escape;
+                }
+            }
+            if (pinMode != PinMode.NONE) {
+                var rescue = stepPinRecovery(player, crossing);
+                if (rescue != null) {
+                    return rescue;
                 }
             }
             if (player.air() < 296) {
@@ -72,6 +96,7 @@ final class WaterEscape {
             }
         } else {
             lastSurfaceAir = 300;
+            pinMode = PinMode.NONE;
             if (!player.onGround()) {
                 if (pocket.exiting(player)) {
                     var escape = pocket.exit(player);
@@ -111,6 +136,16 @@ final class WaterEscape {
             clearAbove = 0;
             until = 0;
             turnCount = 0;
+            pinMode = PinMode.NONE;
+            pinStart = null;
+            pinUntil = 0;
+            pinCooldown = 0;
+            pinAttempt = 0;
+            pinSubTicks = 0;
+            pinGroundTicks = 0;
+            pinWallTicks = 0;
+            waterPinTicks = 0;
+            waterDirMask = 0;
             return !crossing && player.onGround() && player.tick() < inlandUntil
                     ? inland(player) : null;
         }
@@ -126,6 +161,9 @@ final class WaterEscape {
         if (lastSwim == null || lastSwim.distance(player) > 1.15) {
             lastSwim = Pos.feet(player);
             lastProgress = player.tick();
+            waterPinTicks = 0;
+            waterDirMask = 0;
+            pinAttempt = 0;
         }
         if (player.horizontalCollision()) {
             hitWall = player.tick();
@@ -182,7 +220,15 @@ final class WaterEscape {
             var ahead = Controls.look(heading, 5);
             if (Mining.aligned(player, ahead) && player.view().crosshair() != null) {
                 var hit = player.view().crosshair();
-                if (!Mining.liquid(hit.block()) && Pos.of(hit).distance(player) < 2.2
+                if (hit.block().equals("minecraft:water")) {
+                    int idx = cardinalIndex(heading);
+                    if (idx >= 0) {
+                        waterDirMask |= 1 << idx;
+                    }
+                    if (player.tick() - lastProgress > 36 && player.horizontalCollision()) {
+                        waterPinTicks++;
+                    }
+                } else if (!Mining.liquid(hit.block()) && Pos.of(hit).distance(player) < 2.2
                         && (Mining.pick(player) != null || !WaterPocket.hardBlock(hit.block()))) {
                     int surface = Math.max((int) Math.floor(player.y()) + 1, hit.y() - 1);
                     for (var face : player.view().blocks()) {
@@ -193,7 +239,19 @@ final class WaterEscape {
                         }
                     }
                     ledge = new Pos(hit.x(), surface, hit.z());
+                    waterPinTicks = 0;
                 } else if (!Mining.liquid(hit.block()) && Pos.of(hit).distance(player) < 2.2) {
+                    heading = nextHeading();
+                    until = player.tick() + 45;
+                }
+            }
+            if (ledge == null && player.inWater()
+                    && (waterPinTicks >= 16 || player.tick() - lastProgress >= 65)) {
+                if (player.tick() >= pinCooldown && player.air() >= 285) {
+                    return startPinRecovery(player, crossing);
+                }
+                if (waterPinTicks >= 16) {
+                    waterPinTicks = 0;
                     heading = nextHeading();
                     until = player.tick() + 45;
                 }
@@ -262,6 +320,228 @@ final class WaterEscape {
             return digging.aim(player).move(false, afloat);
         }
         return ledge.aim(player).move(true, true);
+    }
+
+    private Controls startPinRecovery(Observation player, boolean crossing) {
+        pinMode = PinMode.DIVE;
+        pinStart = Pos.feet(player);
+        pinStartY = player.y();
+        pinYaw = pickPinHeading(player, pinAttempt);
+        pinUntil = player.tick() + 40;
+        pinSubTicks = 0;
+        pinGroundTicks = 0;
+        pinWallTicks = 0;
+        waterPinTicks = 0;
+        return stepPinRecovery(player, crossing);
+    }
+
+    private Controls stepPinRecovery(Observation player, boolean crossing) {
+        int now = player.tick();
+        boolean escaped = pinStart == null || pinStart.distance(player) > 1.35
+                || pinMode != PinMode.SWIM_GAP && player.y() > pinStartY + 0.85;
+        if (escaped) {
+            pinMode = PinMode.NONE;
+            blocked = 0;
+            until = 0;
+            waterPinTicks = 0;
+            pinAttempt = 0;
+            ledge = null;
+            digging = null;
+            return null;
+        }
+        if (pinMode != PinMode.CLEAR_CEIL && player.air() < 278) {
+            pinMode = PinMode.NONE;
+            pinCooldown = now + 30;
+            pinAttempt++;
+            return Controls.look(player.yaw(), -90).move(false, true);
+        }
+        if (now >= pinUntil) {
+            pinMode = PinMode.NONE;
+            pinCooldown = now + 45;
+            pinAttempt++;
+            heading = nextHeading();
+            until = 0;
+            return null;
+        }
+
+        if (pinMode == PinMode.CLEAR_CEIL) {
+            if (!player.onGround() || player.air() < 296) {
+                pinMode = PinMode.NONE;
+                pinCooldown = now + 30;
+                return null;
+            }
+            var up = Controls.look(player.yaw(), -90);
+            if (!Mining.aligned(player, up)) {
+                return up.move(false, false);
+            }
+            var ceiling = player.view().crosshair();
+            if (ceiling == null || ceiling.y() - player.eyeY() >= 1.3 || Mining.liquid(ceiling.block())) {
+                pinMode = PinMode.NONE;
+                blocked = 0;
+                until = 0;
+                return null;
+            }
+            if (Mining.falling(ceiling.block()) || pocket.nearLava(player, Pos.of(ceiling))
+                    || Mining.pick(player) == null && !clearableUnarmed(ceiling.block())
+                    || ceiling.block().equals("minecraft:bedrock") || ceiling.block().endsWith("obsidian")) {
+                pinMode = PinMode.NONE;
+                pinCooldown = now + 120;
+                pinAttempt++;
+                return null;
+            }
+            return Mining.breakBlock(player).move(false, false);
+        }
+
+        if (pinMode == PinMode.SWIM_GAP) {
+            pinSubTicks++;
+            boolean swimmingPose = player.eyeY() - player.y() < 0.8;
+            if (!swimmingPose && (player.horizontalCollision() || offCenter(player, pinStart)) && pinSubTicks <= 5) {
+                return centerMove(player, pinStart, 10);
+            }
+            if (!swimmingPose) {
+                return player.food() > 6
+                        ? Controls.look(pinYaw, -20).run()
+                        : Controls.look(pinYaw, -20).move(true, false);
+            }
+            if (player.y() < Math.floor(pinStartY) + 0.90) {
+                return Controls.look(pinYaw, -65).run().move(true, true);
+            }
+            return Controls.look(pinYaw, -5).run();
+        }
+
+        // PinMode.DIVE: release jump to sink below submerged rim, inspect lower space, or engage swim pose.
+        pinSubTicks++;
+        if (player.onGround()) {
+            pinGroundTicks++;
+        } else {
+            pinGroundTicks = 0;
+        }
+        if (pinSubTicks <= 6 && player.y() >= pinStartY - 0.35 && pinGroundTicks < 3) {
+            if (player.horizontalCollision() && offCenter(player, pinStart)) {
+                return centerMove(player, pinStart, 40);
+            }
+            return Controls.look(pinYaw, 40).move(false, false);
+        }
+        if (player.onGround() && player.y() >= pinStartY - 0.35) {
+            if (player.air() < 300 && player.food() > 6) {
+                pinMode = PinMode.SWIM_GAP;
+                pinYaw = pickPinHeading(player, pinAttempt);
+                pinSubTicks = 0;
+                pinUntil = now + 28;
+                return stepPinRecovery(player, crossing);
+            }
+            if (!crossing && player.air() == 300 && pinGroundTicks >= 6) {
+                pinMode = PinMode.CLEAR_CEIL;
+                pinUntil = now + 200;
+                return Controls.look(player.yaw(), -90).move(false, false);
+            }
+            if (player.horizontalCollision() && offCenter(player, pinStart)) {
+                return centerMove(player, pinStart, 35);
+            }
+            return Controls.look(pinYaw, 35).move(false, false);
+        }
+        if (player.horizontalCollision()) {
+            if (++pinWallTicks >= 6) {
+                pinYaw = nextOpenSubmergedYaw(player, pinYaw);
+                pinWallTicks = 0;
+            }
+        } else {
+            pinWallTicks = 0;
+        }
+        if (pinSubTicks == 7) {
+            pinYaw = pickSubmergedHeading(player, pinYaw);
+        }
+        float pitch = player.y() > pinStartY - 0.95 ? 24 : 5;
+        if (player.food() > 6 && !player.horizontalCollision() && player.air() < 300) {
+            return Controls.look(pinYaw, pitch).run();
+        }
+        return Controls.look(pinYaw, pitch).move(true, false);
+    }
+
+    private float pickPinHeading(Observation player, int attempt) {
+        if (waterDirMask != 0) {
+            int count = Integer.bitCount(waterDirMask);
+            int pick = attempt % count;
+            int seen = 0;
+            for (int i = 0; i < 4; i++) {
+                if ((waterDirMask & (1 << i)) != 0) {
+                    if (seen++ == pick) {
+                        return i * 90;
+                    }
+                }
+            }
+        }
+        return (((int) Math.rint(heading / 90) + attempt) & 3) * 90;
+    }
+
+    private float pickSubmergedHeading(Observation player, float fallback) {
+        Pos feet = Pos.feet(player);
+        int start = Math.max(0, cardinalIndex(fallback));
+        for (int i = 0; i < 4; i++) {
+            int idx = (start + i) & 3;
+            int[] dir = CARDINALS[idx];
+            if (!pocket.knownSolid(feet.offset(dir[0], 0, dir[1]))
+                    && !pocket.knownSolid(feet.offset(dir[0], 1, dir[1]))) {
+                return idx * 90;
+            }
+        }
+        for (int i = 0; i < 4; i++) {
+            int idx = (start + i) & 3;
+            int[] dir = CARDINALS[idx];
+            if (!pocket.knownSolid(feet.offset(dir[0], 0, dir[1]))) {
+                return idx * 90;
+            }
+        }
+        return fallback;
+    }
+
+    private float nextOpenSubmergedYaw(Observation player, float current) {
+        Pos feet = Pos.feet(player);
+        int start = Math.max(0, cardinalIndex(current));
+        for (int i = 1; i <= 4; i++) {
+            int idx = (start + i) & 3;
+            int[] dir = CARDINALS[idx];
+            if (!pocket.knownSolid(feet.offset(dir[0], 0, dir[1]))
+                    && !pocket.knownSolid(feet.offset(dir[0], 1, dir[1]))) {
+                return idx * 90;
+            }
+        }
+        for (int i = 1; i <= 4; i++) {
+            int idx = (start + i) & 3;
+            int[] dir = CARDINALS[idx];
+            if (!pocket.knownSolid(feet.offset(dir[0], 0, dir[1]))) {
+                return idx * 90;
+            }
+        }
+        return (current + 90) % 360;
+    }
+
+    private static boolean offCenter(Observation player, Pos cell) {
+        return Math.abs(player.x() - (cell.x() + 0.5)) > 0.14
+                || Math.abs(player.z() - (cell.z() + 0.5)) > 0.14;
+    }
+
+    private static Controls centerMove(Observation player, Pos cell, float pitch) {
+        float yaw = Pos.aim(player, cell.x() + 0.5, player.y(), cell.z() + 0.5).yaw();
+        return Controls.look(yaw, pitch).move(true, false);
+    }
+
+    private static int cardinalIndex(float yaw) {
+        int norm = ((Math.round(yaw / 90.0f) % 4) + 4) % 4;
+        return norm;
+    }
+
+    private static boolean clearableUnarmed(String block) {
+        if (!WaterPocket.hardBlock(block)) {
+            return true;
+        }
+        return switch (block) {
+            case "minecraft:stone", "minecraft:cobblestone", "minecraft:diorite",
+                 "minecraft:andesite", "minecraft:granite", "minecraft:tuff",
+                 "minecraft:calcite", "minecraft:sandstone", "minecraft:red_sandstone",
+                 "minecraft:terracotta" -> true;
+            default -> block.endsWith("_terracotta") || block.endsWith("_planks") || block.endsWith("_log");
+        };
     }
 
     private float nextHeading() {
