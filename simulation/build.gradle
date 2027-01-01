@@ -40,6 +40,7 @@ dependencies {
     minecraft 'com.mojang:minecraft:26.4.1'
     implementation 'net.fabricmc:fabric-loader:0.20.1'
     implementation 'maven.modrinth:carpet:26.4.1'
+    runtimeOnly 'maven.modrinth:lithium:mc26.4-0.27.1-fabric'
     implementation project(':core')
     visionTestImplementation fabricApi.module('fabric-lifecycle-events-v1', '0.170.1+26.4.1')
 }
@@ -124,7 +125,7 @@ abstract class RunEpisode implements WorkAction<EpisodeParameters> {
                 workingDir folder
                 mainClass = 'dev.heurimc.launch.Launcher'
                 classpath = parameters.runtime
-                maxHeapSize = '1536m'
+                maxHeapSize = '1100m'
                 jvmArgs '-XX:ActiveProcessorCount=4'
                 systemProperty 'fabric.development', 'true'
                 systemProperty 'java.awt.headless', 'true'
