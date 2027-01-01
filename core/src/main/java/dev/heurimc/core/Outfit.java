@@ -29,6 +29,7 @@ final class Outfit {
     private int provisionsUntil;
     private int departBy;
     private int woodUntil;
+    private int timberUntil;
 
     Outfit(Workshop shop, Food food) {
         this.shop = shop;
@@ -533,6 +534,22 @@ final class Outfit {
         var pack = shop.pack(player);
         if (pack != null) {
             return pack;
+        }
+        // A riverbank or forest floor can be below sea level.
+        for (var face : player.view().blocks()) {
+            if (GatherWood.log(face.block()) && Math.abs(face.y() - player.y()) < 6
+                    && Pos.of(face).distance(player) < 24) {
+                timberUntil = player.tick() + 380;
+                break;
+            }
+            if (player.y() >= 53 && player.y() < 62 && face.block().equals("minecraft:grass_block")
+                    && face.face().equals("up") && Math.abs(face.y() + 1 - player.y()) <= 3
+                    && Pos.of(face).distance(player) < 7) {
+                timberUntil = player.tick() + 180;
+            }
+        }
+        if (player.tick() < timberUntil) {
+            return wood.step(player);
         }
         var ascend = restock.surface(player);
         return ascend != null ? ascend : wood.step(player);
