@@ -24,6 +24,7 @@ final class Food {
     private final Combat combat;
     private record Sighting(SeenEntity animal, int tick) {}
     private final Map<Pos, Sighting> herds = new HashMap<>();
+    private final Map<Pos, Integer> unreachable = new HashMap<>();
     private final Navigator pursuitRoute = new Navigator();
     private Pos herd;
     private int approachUntil;
@@ -37,6 +38,8 @@ final class Food {
     private SeenEntity chase;
     private int chaseUntil;
     private int routeUntil;
+    private int stalledSince;
+    private double stalledRange;
 
     Food(Combat combat) {
         this.combat = combat;
@@ -142,14 +145,18 @@ final class Food {
     void remember(Observation player) {
         if (player.tick() % 100 == 0) {
             herds.values().removeIf(s -> player.tick() - s.tick() > 12000);
+            unreachable.values().removeIf(until -> player.tick() >= until);
         }
         for (var seen : player.view().entities()) {
             if (GAME.contains(seen.type())) {
-                var area = new Pos((int) Math.floor(seen.hitX() / 6), (int) Math.floor(seen.hitY() / 6),
-                        (int) Math.floor(seen.hitZ() / 6));
-                herds.put(area, new Sighting(seen, player.tick()));
+                herds.put(area(seen), new Sighting(seen, player.tick()));
             }
         }
+    }
+
+    private static Pos area(SeenEntity animal) {
+        return new Pos((int) Math.floor(animal.hitX() / 6), (int) Math.floor(animal.hitY() / 6),
+                (int) Math.floor(animal.hitZ() / 6));
     }
 
     Controls hunt(Observation player, double range, boolean chickensOnly) {
@@ -161,6 +168,7 @@ final class Food {
         if (chase != null && (player.tick() >= chaseUntil || chickensOnly && !chase.type().equals("minecraft:chicken"))) {
             chase = null;
             routeUntil = 0;
+            stalledSince = 0;
         }
         SeenEntity prey = null;
         double best = Double.POSITIVE_INFINITY;
@@ -176,7 +184,7 @@ final class Food {
                 if (distance >= 2.8 || !entity.equals(player.view().targeted())) {
                     continue;
                 }
-            } else if (!GAME.contains(type)) {
+            } else if (!GAME.contains(type) || unreachable.getOrDefault(area(entity), 0) > player.tick()) {
                 continue;
             }
             if (distance >= 2.45 && Explore.unsafe(player, entity.aim(player).yaw())) {
@@ -190,6 +198,9 @@ final class Food {
             if (chase != null && type.equals(chase.type())
                     && Math.hypot(chase.hitX() - entity.hitX(), chase.hitZ() - entity.hitZ()) < 3.5) {
                 score *= 0.5;
+            } else if (distance >= 3 && chase != null && player.tick() < routeUntil) {
+                // Switching herds on every turn restarts the navigator's survey.
+                continue;
             }
             if (score < best) {
                 best = score;
@@ -204,25 +215,25 @@ final class Food {
             if (chase == null || !prey.type().equals(chase.type())
                     || Math.hypot(prey.hitX() - chase.hitX(), prey.hitZ() - chase.hitZ()) > 1.9) {
                 chase = prey;
+                stalledSince = 0;
             }
             chaseUntil = player.tick() + 40;
-            if (prey.distance(player) < 3) {
+            double distance = prey.distance(player);
+            boolean inReach = distance < 2.45 || prey.equals(player.view().targeted());
+            if (!inReach && (distance > 4.5 || !dryStep(player, prey.aim(player).yaw())
+                    || player.horizontalCollision() && pursuit > 8)) {
+                routeUntil = player.tick() + 110;
+                return follow(player);
+            }
+            routeUntil = 0;
+            if (inReach || distance < 3) {
                 collectUntil = player.tick() + 24;
-                routeUntil = 0;
                 chase = prey;
-            } else {
-                if (player.horizontalCollision() && pursuit > 8 || Math.abs(prey.hitY() - player.eyeY()) > 2.5
-                        && prey.distance(player) > 4.5) {
-                    routeUntil = player.tick() + 110;
-                }
-                if (player.tick() < routeUntil && chase.distance(player) > 2.2) {
-                    return pursuitRoute.toward(player, chase.hitX(), chase.hitZ(), 1.2);
-                }
             }
             return combat.strike(player, prey);
         }
         if (player.tick() < collectUntil) {
-            if (chase != null && chase.distance(player) > 1.4 && !Explore.unsafe(player, chase.aim(player).yaw())) {
+            if (chase != null && chase.distance(player) > 1.4 && dryStep(player, chase.aim(player).yaw())) {
                 return chase.aim(player).pitch(36).move(true, Explore.jump(player)).sneaking();
             }
             return Controls.look(player.yaw() + 25, 35);
@@ -231,10 +242,41 @@ final class Food {
             if (++pursuit > 290) {
                 return abandon(player);
             }
-            return pursuitRoute.toward(player, chase.hitX(), chase.hitZ(), 1.2);
+            return follow(player);
         }
         pursuit = 0;
         return range >= 16 ? approachHerd(player, chickensOnly) : null;
+    }
+
+    private Controls follow(Observation player) {
+        double gap = Math.abs(chase.hitY() - player.eyeY());
+        double distance = chase.distance(player);
+        if (gap < 2.45 || Math.hypot(chase.hitX() - player.x(), chase.hitZ() - player.z()) > 3.5) {
+            stalledSince = 0;
+        } else if (stalledSince == 0 || distance < stalledRange - 0.5) {
+            stalledSince = player.tick();
+            stalledRange = distance;
+        } else if (player.tick() - stalledSince >= 32) {
+            unreachable.put(area(chase), player.tick() + 1200);
+            return abandon(player);
+        }
+        return pursuitRoute.toward(player, chase.hitX(), chase.hitZ(), 1.2, true);
+    }
+
+    private static boolean dryStep(Observation player, float yaw) {
+        if (!player.onGround() || Explore.unsafe(player, yaw) || !Explore.support(player, yaw)) {
+            return false;
+        }
+        double angle = Math.toRadians(yaw);
+        int x = (int) Math.floor(player.x() - Math.sin(angle));
+        int z = (int) Math.floor(player.z() + Math.cos(angle));
+        for (var face : player.view().blocks()) {
+            if (face.x() == x && face.z() == z && face.y() >= player.y() - 3
+                    && face.y() <= player.y() + 1 && Mining.liquid(face.block())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private Controls approachHerd(Observation player, boolean chickensOnly) {
@@ -243,7 +285,8 @@ final class Food {
             double best = chickensOnly ? 45 : 135;
             for (var entry : herds.entrySet()) {
                 var animal = entry.getValue().animal();
-                if (chickensOnly && !animal.type().equals("minecraft:chicken")) {
+                if (chickensOnly && !animal.type().equals("minecraft:chicken")
+                        || unreachable.getOrDefault(entry.getKey(), 0) > now) {
                     continue;
                 }
                 double distance = animal.distance(player);
@@ -273,7 +316,7 @@ final class Food {
             inspectUntil = now + 7;
             return animal.aim(player);
         }
-        return pursuitRoute.toward(player, animal.hitX(), animal.hitZ(), 2.8);
+        return pursuitRoute.toward(player, animal.hitX(), animal.hitZ(), 2.8, true);
     }
 
     private Controls abandon(Observation player) {

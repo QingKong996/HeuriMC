@@ -51,6 +51,7 @@ final class Navigator {
     private int roamUntil;
     private int pause;
     private int retry;
+    private boolean dryOnly;
     private double goalX;
     private double goalZ;
     private double best = Double.POSITIVE_INFINITY;
@@ -74,7 +75,12 @@ final class Navigator {
     }
 
     Controls toward(Observation player, double x, double z, double stopDistance) {
+        return toward(player, x, z, stopDistance, false);
+    }
+
+    Controls toward(Observation player, double x, double z, double stopDistance, boolean dryOnly) {
         observe(player);
+        this.dryOnly = dryOnly;
         if (roamUntil != 0 || Math.hypot(x - goalX, z - goalZ) > 0.8) {
             changeGoal();
         }
@@ -86,6 +92,7 @@ final class Navigator {
 
     Controls wander(Observation player) {
         observe(player);
+        dryOnly = false;
         if (now >= roamUntil || now - progress > 85 || range(player.x(), player.z()) < 1.5) {
             double turn = now - progress > 85 ? 115 : 27;
             if (roamUntil == 0) {
@@ -335,7 +342,7 @@ final class Navigator {
             if (name.isEmpty()) {
                 continue;
             }
-            if (!floor(name)) {
+            if (!floor(name) || dryOnly && name.equals("water")) {
                 return null;
             }
             if (drop == 0 && (!open(from.offset(0, 2, 0)) || !open(column.offset(0, 2, 0)))) {
