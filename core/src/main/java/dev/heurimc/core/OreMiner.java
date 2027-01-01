@@ -96,11 +96,17 @@ final class OreMiner {
                     bankSeenUntil = now + 100;
                 }
             }
-            if (face.block().equals("minecraft:sculk_shrieker") && Math.abs(face.y() - player.y()) <= 5) {
+            boolean sculkThreat = face.block().equals("minecraft:sculk_shrieker")
+                    || face.block().equals("minecraft:sculk_sensor")
+                    || face.block().equals("minecraft:calibrated_sculk_sensor")
+                    || face.block().equals("minecraft:sculk_catalyst")
+                    || player.y() < 0 && face.block().equals("minecraft:sculk") && Pos.of(face).distance(player) <= 6;
+            if (sculkThreat && Math.abs(face.y() - player.y()) <= 5) {
                 Pos at = Pos.of(face);
                 if (at.distance(player) <= 10 && (shrieker == null || at.distance(player) < shrieker.distance(player))) {
                     shrieker = at;
                 }
+                banks.put(at, now + 3600);
             }
             if (face.block().equals("minecraft:lava") && Math.abs(face.y() - player.y()) < 5
                     && Pos.of(face).distance(player) < 6) {
@@ -124,7 +130,7 @@ final class OreMiner {
                 previous = null;
             }
             danger = threat;
-            quietUntil = now + (warden != null || sonicBoom ? 320 : 160);
+            quietUntil = now + (warden != null || sonicBoom ? 320 : 360);
         }
         var close = seal.closeBreach(player);
         if (close != null) {

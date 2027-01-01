@@ -617,6 +617,10 @@ final class CaveSafety {
         if (isCliffColumn(player, x1, feet.y(), z1, tick)) {
             return groundSneak(action);
         }
+        if (tick <= crouchedUntil && (!hasSafeFloor(feet.x(), feet.y(), feet.z(), tick)
+                || !hasSafeFloor(x1, feet.y(), z1, tick))) {
+            return groundSneak(action);
+        }
         boolean gap = overGap || minedGap(x1, feet.y(), z1, tick);
         if (gap && !action.jump()) {
             return groundSneak(action);

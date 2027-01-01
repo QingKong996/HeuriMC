@@ -141,11 +141,21 @@ final class ArcherGuard {
             crossbowHit = now;
             hitAt = Pos.feet(player);
         }
-        if ((shieldHit || now == struckAt) && player.dimension().equals("minecraft:overworld")
+        if ((shieldHit || now - struckAt <= 16 && now - tridentHit > 16)
+                && player.dimension().equals("minecraft:overworld")
                 && (now - tridentSeen <= 20 || player.view().entities().stream().anyMatch(entity ->
-                entity.type().equals("minecraft:trident") && entity.distance(player) < 6))) {
-            tridentHit = now;
+                entity.type().equals("minecraft:trident") && entity.distance(player) < 16
+                || (player.inWater() || player.y() <= 64.5) && entity.type().equals("minecraft:drowned")
+                && entity.distance(player) < 18))) {
+            tridentHit = shieldHit ? now : struckAt;
             tridentHitAt = Pos.feet(player);
+            for (var entity : player.view().entities()) {
+                if (entity.type().equals("minecraft:drowned") && entity.distance(player) < 18) {
+                    tridentThreat = entity;
+                    tridentSeen = now;
+                    break;
+                }
+            }
             if (tridentThreat == null) {
                 for (var entity : player.view().entities()) {
                     if (entity.type().equals("minecraft:trident") && entity.distance(player) < 16) {
@@ -153,6 +163,16 @@ final class ArcherGuard {
                         tridentSeen = now;
                         break;
                     }
+                }
+            }
+        }
+        if (player.dimension().equals("minecraft:overworld")
+                && (now - tridentHit <= 160 || now - tridentSeen <= 160)) {
+            for (var entity : player.view().entities()) {
+                if (entity.type().equals("minecraft:drowned") && entity.distance(player) < 18) {
+                    tridentThreat = entity;
+                    tridentSeen = now;
+                    break;
                 }
             }
         }
@@ -211,6 +231,26 @@ final class ArcherGuard {
 
     boolean recent(Observation player) {
         return player.tick() - lastSeen <= 16;
+    }
+
+    boolean crowded(Observation player) {
+        return player.tick() < crowdedUntil;
+    }
+
+    boolean tridentRecent(Observation player) {
+        int now = player.tick();
+        return now - tridentHit <= 160 || now - tridentSeen <= 120;
+    }
+
+    Controls evadeTrident(Observation player) {
+        int now = player.tick();
+        if (!(player.inWater() || !player.onGround() && player.y() <= 64.5)
+                || player.equipped("minecraft:shield") || player.air() < 180
+                || now - tridentHit > 110 || tridentThreat == null) {
+            return null;
+        }
+        float yaw = tridentThreat.aim(player).yaw() + 135;
+        return Controls.look(yaw, 15).move(true, player.air() < 240).run();
     }
 
     boolean stalled(Observation player, SeenEntity target, int lastHit) {
@@ -299,6 +339,16 @@ final class ArcherGuard {
                 && !skeleton.equals(player.view().targeted());
     }
 
+    boolean safeReloadMeal(Observation player) {
+        int now = player.tick();
+        boolean finishing = mealAt >= blocked && now == lastBite + 1 && now - mealAt <= 32;
+        return skeleton != null && now - blocked >= 2 && now - blocked < 42 && now >= crowdedUntil
+                && now >= closeShotUntil && now - pillagerSeen > 16 && (finishing || now - skeletonSeen <= 12)
+                && player.onGround() && !player.inWater() && !player.inLava() && !player.burning()
+                && player.health() <= 8 && player.food() < 18 && Food.ready(player) > 0
+                && skeleton.distance(player) > 3.5 && !skeleton.equals(player.view().targeted());
+    }
+
     Controls reloadMeal(Observation player) {
         int now = player.tick();
         if (player.health() > 8 || player.food() >= 18 || now - blocked > 42
@@ -307,7 +357,7 @@ final class ArcherGuard {
         }
         // A slot switch and a full meal must fit before the shield needs to come back up.
         if (mealAt < blocked) {
-            if (now - blocked > 9 || skeletonSeen != now) {
+            if (now - blocked > 9 || now - skeletonSeen > 8) {
                 return null;
             }
             var food = player.find(item -> Food.edible(item) && !Food.raw(item) && !item.equals("minecraft:golden_apple"));
@@ -406,10 +456,17 @@ final class ArcherGuard {
     // Vines can hide the shooter throughout a reload. A fresh impact can renew the guard, a lodged arrow cannot.
     Controls followUp(Observation player) {
         int tridentElapsed = player.tick() - tridentHit;
-        if (tridentThreat != null && tridentElapsed >= 24 && tridentElapsed <= 60
-                && player.tick() - tridentSeen <= 140 && tridentHitAt != null
-                && tridentHitAt.distance(player) <= 6 && Math.abs(tridentHitAt.y() - player.y()) <= 3) {
-            return tridentThreat.aim(player);
+        if (tridentThreat != null && player.tick() - tridentSeen <= 160 && tridentHitAt != null) {
+            boolean waterGuard = (player.inWater() || !player.onGround() && player.y() <= 64.5)
+                    && player.equipped("minecraft:shield") && player.air() >= 180
+                    && tridentElapsed >= 18 && tridentElapsed <= 155
+                    && tridentHitAt.distance(player) <= 24 && Math.abs(tridentHitAt.y() - player.y()) <= 4
+                    && (tridentElapsed <= 60 || tridentElapsed % 42 >= 20 || tridentElapsed % 42 <= 8);
+            boolean landGuard = tridentElapsed >= 24 && tridentElapsed <= 60
+                    && tridentHitAt.distance(player) <= 6 && Math.abs(tridentHitAt.y() - player.y()) <= 3;
+            if (waterGuard || landGuard) {
+                return tridentThreat.aim(player);
+            }
         }
         int elapsed = player.tick() - crossbowHit;
         if (pillager == null || elapsed < (player.health() <= 8 ? 32 : 40) || elapsed > 74
