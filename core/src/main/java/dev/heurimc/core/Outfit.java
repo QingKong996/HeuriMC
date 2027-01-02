@@ -481,7 +481,7 @@ final class Outfit {
     Controls provisions(Observation player) {
         int now = player.tick();
         if (provisionsUntil == 0) {
-            provisionsUntil = now + 11000;
+            provisionsUntil = now + 4500;
         }
         if (player.health() < 15 && player.onGround() && !player.burning() && !player.inWater()) {
             if (recoveryUntil == 0) {
@@ -505,10 +505,13 @@ final class Outfit {
         boolean tableOut = shop.hasTable(player) && player.count("minecraft:crafting_table") == 0;
         boolean furnaceOut = shop.hasFurnace(player) && player.count("minecraft:furnace") == 0;
         int packed = Backpack.occupied(player) + (tableOut ? 1 : 0) + (furnaceOut ? 1 : 0);
-        int hardFoodLimit = provisionsUntil + 5500;
-        int goal = now < provisionsUntil ? 160 : now < hardFoodLimit ? 112
-                : now < hardFoodLimit + 3600 ? 72
-                : now < hardFoodLimit + 8500 ? 48 : 0;
+        int hardFoodLimit = provisionsUntil + 3000;
+        int goal = now < provisionsUntil ? 120 : now < hardFoodLimit ? 80
+                : now < hardFoodLimit + 2500 ? 48 : 0;
+        int dayTick = now % 24000;
+        if (dayTick >= 12500 && dayTick < 23000) {
+            goal = Math.min(goal, 48);
+        }
         if (packed < 35 && !has(player, "_boots") && shop.hasTable(player)
                 && player.onGround() && !player.inWater() && !player.burning()
                 && player.food() >= 12 && player.health() >= 14) {
@@ -550,8 +553,8 @@ final class Outfit {
             return action != null ? action : player.still();
         }
         if (departBy == 0) {
-            departBy = now + 6000;
-            woodUntil = now + 2400;
+            departBy = now + 3200;
+            woodUntil = now + 1400;
         }
         if (player.burning() || player.inLava()) {
             return shop.pack(player);

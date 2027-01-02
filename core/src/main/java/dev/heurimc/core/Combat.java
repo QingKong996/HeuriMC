@@ -170,10 +170,19 @@ final class Combat {
                 && player.tick() - lastRangedSeen <= 14 && lastRanged.distance(player) < 5.5;
     }
 
+    private static boolean wearingGold(Observation player) {
+        return player.inventory().stream().anyMatch(stack ->
+                stack.slot() >= 36 && stack.slot() < 40 && stack.item().startsWith("minecraft:golden_"));
+    }
+
     private boolean immediateDanger(Observation player) {
-        if (expectVolley(player) || player.tick() < guardUntil || player.tick() < watchUntil
+        if (expectVolley(player) || player.tick() < escapeUntil
+                || player.tick() < guardUntil || player.tick() < watchUntil
                 || player.tick() < deflectUntil || player.tick() < guardMeleeUntil
-                || player.tick() < meleeUntil || player.health() < health && (!player.burning()
+                || player.tick() < meleeUntil
+                || player.dimension().equals("minecraft:the_nether")
+                && player.tick() - struckAt < 45 && player.health() <= 10 && !cover.sheltered(player)
+                || player.health() < health && (!player.burning()
                 || player.dimension().equals("minecraft:the_nether") && !player.inLava()
                 && health - player.health() > 1.2f
                 && player.view().entities().stream().anyMatch(e -> e.type().equals("minecraft:blaze")))) {
@@ -184,7 +193,9 @@ final class Combat {
                     && HOSTILES.contains(entity.type()) && entity.distance(player) < 4.5
                     || player.tick() < alert && (entity.type().equals("minecraft:enderman")
                     && entity.distance(player) < 5.8
+                    || entity.type().equals("minecraft:zombified_piglin") && entity.distance(player) < 5.5
                     || entity.type().equals("minecraft:wolf") && entity.distance(player) < 4.5)
+                    || entity.type().equals("minecraft:piglin") && entity.distance(player) < 6.0 && !wearingGold(player)
                     || entity.distance(player) < 3 && (HOSTILES.contains(entity.type())
                     || entity.type().equals("minecraft:enderman") || entity.type().equals("minecraft:piglin"))) {
                 return true;
@@ -312,7 +323,8 @@ final class Combat {
                     if (escapeOrigin == null || escapeOrigin.distance(player) > 0.8) {
                         escapeOrigin = Pos.feet(player);
                         escapeProgressTick = player.tick();
-                    } else if (player.tick() - escapeProgressTick >= 5 && player.onGround()) {
+                    } else if (player.tick() - escapeProgressTick >= (player.horizontalCollision() ? 5 : 9)
+                            && player.onGround()) {
                         var hitFace = player.view().crosshair();
                         if (escapeStallTurns >= 2 && hitFace != null && hitFace.block().endsWith("_leaves")
                                 && Pos.of(hitFace).distance(player) < 2.5 && player.view().targeted() == null) {
@@ -388,6 +400,7 @@ final class Combat {
         SeenEntity bear = null;
         SeenEntity nearbyWitch = null;
         SeenEntity splashPotion = null;
+        SeenEntity nearbyArcher = null;
         SeenEntity piglin = nether ? cover.guardPiglin(player) : null;
         SeenEntity melee = null;
         SeenEntity approaching = null;
@@ -419,8 +432,8 @@ final class Combat {
             if (nether && entity.type().equals("minecraft:skeleton") && entity.distance(player) <= 13) {
                 skeletons++;
             }
-            if (nether && entity.type().equals("minecraft:zombified_piglin") && player.tick() - struckAt < 30
-                    && entity.distance(player) < 3.5
+            if (nether && entity.type().equals("minecraft:zombified_piglin") && player.tick() < alert
+                    && entity.distance(player) < 4.5
                     && (piglin == null || entity.distance(player) < piglin.distance(player))) {
                 piglin = entity;
             }
@@ -448,6 +461,10 @@ final class Combat {
             if (!nether && entity.type().equals("minecraft:splash_potion") && entity.distance(player) < 6.0
                     && (splashPotion == null || entity.distance(player) < splashPotion.distance(player))) {
                 splashPotion = entity;
+            }
+            if (!nether && ArcherGuard.archer(entity.type()) && entity.distance(player) < 9.0
+                    && (nearbyArcher == null || entity.distance(player) < nearbyArcher.distance(player))) {
+                nearbyArcher = entity;
             }
             if (entity.type().equals("minecraft:polar_bear") && entity.distance(player) < 10
                     && (bear == null || entity.distance(player) < bear.distance(player))) {
@@ -893,6 +910,9 @@ final class Combat {
             }
             if (splashPotion != null && player.health() <= 12) {
                 return flee(player, splashPotion, 60);
+            }
+            if (!shield && player.health() <= 6 && nearbyArcher != null) {
+                return flee(player, nearbyArcher, 90);
             }
         }
         if (threat == null) {

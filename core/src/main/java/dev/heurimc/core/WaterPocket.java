@@ -41,6 +41,8 @@ final class WaterPocket {
     private Pos anchorPos;
     private String anchorFace;
     private int footholdUntil;
+    private Pos scanFootholdCeil;
+    private int footholdScan;
     private Pos pocket;
     private int exitDir;
     private int exitStage;
@@ -94,6 +96,8 @@ final class WaterPocket {
         anchorPos = null;
         anchorFace = null;
         footholdUntil = 0;
+        scanFootholdCeil = null;
+        footholdScan = 0;
         pocket = null;
         exitDir = 0;
         exitStage = 0;
@@ -134,6 +138,8 @@ final class WaterPocket {
         anchorPos = null;
         anchorFace = null;
         footholdUntil = 0;
+        scanFootholdCeil = null;
+        footholdScan = 0;
         sidestepUntil = 0;
         sidestepSteps = 0;
         sidestepOrigin = null;
@@ -924,6 +930,8 @@ final class WaterPocket {
             foothold = null;
             anchorPos = null;
             anchorFace = null;
+            scanFootholdCeil = null;
+            footholdScan = 0;
             highTarget = null;
             highHops = 0;
             highWindowUntil = 0;
@@ -952,6 +960,25 @@ final class WaterPocket {
             var action = placeFoothold(player);
             if (action != null) {
                 return action;
+            }
+        }
+        if (scanFootholdCeil != null) {
+            if (player.onGround() || knownSolid(scanFootholdCeil.offset(0, -3, 0))
+                    || player.find(Mining::filler) == null) {
+                scanFootholdCeil = null;
+                footholdScan = 0;
+            } else if (tryPlanFoothold(player, scanFootholdCeil)) {
+                scanFootholdCeil = null;
+                footholdScan = 0;
+                var action = placeFoothold(player);
+                if (action != null) {
+                    return action;
+                }
+            } else if (footholdScan < 4) {
+                footholdScan++;
+                return Controls.look(player.yaw() + 90, 58).move(false, true);
+            } else {
+                scanFootholdCeil = null;
             }
         }
 
@@ -1035,10 +1062,16 @@ final class WaterPocket {
 
             if (centered && !player.onGround() && hardBlock(hit.block())
                     && !knownSolid(ceilPos.offset(0, -3, 0))
-                    && player.find(Mining::filler) != null && tryPlanFoothold(player, ceilPos)) {
-                var action = placeFoothold(player);
-                if (action != null) {
-                    return action;
+                    && player.find(Mining::filler) != null) {
+                if (tryPlanFoothold(player, ceilPos)) {
+                    var action = placeFoothold(player);
+                    if (action != null) {
+                        return action;
+                    }
+                } else if (footholdScan == 0) {
+                    scanFootholdCeil = ceilPos;
+                    footholdScan = 1;
+                    return Controls.look(player.yaw(), 58).move(false, true);
                 }
             }
 
@@ -1070,6 +1103,8 @@ final class WaterPocket {
             miningCeiling = null;
             miningTicks = 0;
             stallTicks = 0;
+            footholdScan = 0;
+            scanFootholdCeil = null;
             floatLowY = player.y();
             return centerAndRise(player, pocket);
         }
