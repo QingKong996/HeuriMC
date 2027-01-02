@@ -14,6 +14,9 @@ final class FireEscape {
     private int used = -10;
     private Pos lastPour;
     private int pourFails;
+    private Pos pourAimAdj;
+    private int pourAimTicks;
+    private int pourSweep;
     private Pos fireGoal;
     private Pos flame;
     private int punchUntil;
@@ -34,6 +37,9 @@ final class FireEscape {
             failedPour.clear();
             lastPour = null;
             pourFails = 0;
+            pourAimAdj = null;
+            pourAimTicks = 0;
+            pourSweep = 0;
             burnPos = null;
             burnSince = 0;
             footChecked = 0;
@@ -80,6 +86,9 @@ final class FireEscape {
             fireGoalUntil = 0;
             lastPour = null;
             pourFails = 0;
+            pourAimAdj = null;
+            pourAimTicks = 0;
+            pourSweep = 0;
             if (player.onGround() && !player.inWater() && (safe == null || safe.distance(player) > 2.1)) {
                 previous = safe;
                 safe = Pos.feet(player);
@@ -130,8 +139,19 @@ final class FireEscape {
             }
             if (player.inLava() && pourFails < 2) {
                 var wallAim = waterPourTarget(player);
+                if (wallAim != null && pourAimAdj != null && Mining.aligned(player, wallAim)
+                        && (hit == null || Mining.liquid(hit.block()))) {
+                    if (++pourAimTicks >= (hit != null && Mining.liquid(hit.block()) ? 1 : 2)) {
+                        failedPour.put(pourAimAdj, now + 100);
+                        pourAimTicks = 0;
+                        wallAim = waterPourTarget(player);
+                    }
+                } else {
+                    pourAimTicks = 0;
+                }
                 if (wallAim != null) {
                     pourTarget = true;
+                    pourSweep = 0;
                     if (bucket.slot() != player.selectedSlot()) {
                         return Crafting.equip(player, bucket.slot()).move(false, true);
                     }
@@ -140,6 +160,14 @@ final class FireEscape {
                     }
                     return wallAim.move(false, true);
                 }
+                if (++pourSweep <= 4) {
+                    pourTarget = true;
+                    if (bucket.slot() != player.selectedSlot()) {
+                        return Crafting.equip(player, bucket.slot()).move(false, true);
+                    }
+                    return Controls.look(player.yaw() + 90, -18).move(false, true);
+                }
+                pourFails = 2;
             }
         }
         if (lava.active(player)) {
@@ -243,6 +271,7 @@ final class FireEscape {
     private Controls waterPourTarget(Observation player) {
         double bestScore = Double.POSITIVE_INFINITY;
         Controls bestAim = null;
+        Pos bestAdj = null;
         int footY = (int) Math.floor(player.y());
         int now = player.tick();
         for (var face : player.view().blocks()) {
@@ -264,13 +293,16 @@ final class FireEscape {
                 if (reach > 4.35) {
                     continue;
                 }
-                double score = d + (adj.y() > footY ? 0.0 : w.y() > footY ? 0.5 : 1.6);
+                double submergedPenalty = w.y() <= footY && face.face().equals("up") ? 3.5 : 0.0;
+                double score = d + submergedPenalty + (w.y() >= footY + 1 ? 0.0 : adj.y() > footY ? 0.5 : 1.6);
                 if (score < bestScore) {
                     bestScore = score;
+                    bestAdj = adj;
                     bestAim = Pos.aim(player, (w.x() + adj.x() + 1) * 0.5, aimY, (w.z() + adj.z() + 1) * 0.5);
                 }
             }
         }
+        pourAimAdj = bestAdj;
         return bestAim;
     }
 

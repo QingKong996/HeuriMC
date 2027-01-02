@@ -15,6 +15,8 @@ final class OreMiner {
     private final Explore surfaceEscape = new Explore(false);
     private int surfaceEscapeUntil;
     private Pos surfaceEscapeFrom;
+    private Pos relocateAnchor;
+    private int relocateLoopCount;
     private final int depth;
     private final String ore;
     private final String drop;
@@ -342,11 +344,18 @@ final class OreMiner {
             emptyAhead = 0;
             turnsAtFeet = 0;
             if (relocate.relocated(feet)) {
+                if (relocateAnchor == null || feet.y() != relocateAnchor.y() || relocateAnchor.distance(player) > 6) {
+                    relocateAnchor = feet;
+                    relocateLoopCount = 1;
+                } else {
+                    relocateLoopCount++;
+                }
                 if (relocate.crossedWater() || relocate.usedBridge()) {
                     heading = relocate.movedHeading(feet, heading);
                     shaft.follow(heading);
                 }
-                nextDescent = relocate.usedBridge() && !relocate.crossedWater()
+                nextDescent = relocateLoopCount >= 4 ? Math.max(nextDescent, player.tick() + 320)
+                        : relocate.usedBridge() && !relocate.crossedWater()
                         ? Math.max(nextDescent, player.tick() + 50) : 0;
             } else {
                 nextDescent = Math.max(nextDescent, player.tick() + 160);
@@ -526,7 +535,7 @@ final class OreMiner {
             return scan >= 4 ? Controls.look(player.yaw(), scan == 4 ? -65 : 68) : Controls.look(90 * scan, 15);
         }
         if (feet.y() > depth && player.tick() >= nextDescent && player.tick() >= wetUntil) {
-            boolean allowWaterSwim = player.count(Mining::filler) < 3;
+            boolean allowWaterSwim = player.count(Mining::filler) < 3 || relocateLoopCount >= 3;
             if (relocate.isBadSpot(feet, player.tick())) {
                 if (relocate.begin(player, feet, allowWaterSwim)) {
                     var move = relocate.step(player, banks);
@@ -980,6 +989,34 @@ final class OreMiner {
                 stalled = 0;
                 nextDescent = player.tick() + 180;
                 return surfaceEscape.step(player);
+            }
+            if (turnsAtFeet >= 8 && feet.y() < 58 && player.onGround() && !player.inWater() && !player.inLava()
+                    && player.count(Mining::filler) >= 3) {
+                int now = player.tick();
+                int bestYaw = -1;
+                int bestCost = Integer.MAX_VALUE;
+                for (int off = 0; off < 360; off += 90) {
+                    int yaw = (heading + off) % 360;
+                    Pos cand = ahead(feet, yaw);
+                    if (unsafeBank(cand, now) || hazardAhead(player, cand)) {
+                        continue;
+                    }
+                    int cost = blocked.getOrDefault(cand, 0);
+                    if (cost < bestCost) {
+                        bestCost = cost;
+                        bestYaw = yaw;
+                    }
+                }
+                if (bestYaw >= 0) {
+                    heading = bestYaw;
+                    Pos cand = ahead(feet, bestYaw);
+                    blocked.remove(cand);
+                    bridge = new Passage();
+                    bridge.start(player, cand.x() + 0.5, cand.z() + 0.5);
+                    turnsAtFeet = 0;
+                    stalled = 0;
+                    return player.still().sneaking();
+                }
             }
         }
         return Controls.look(heading, 0);

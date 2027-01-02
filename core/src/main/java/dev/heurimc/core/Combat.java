@@ -376,6 +376,23 @@ final class Combat {
                     rearTurnUntil = player.tick() + 4;
                     escapeStallTurns = 0;
                     colliding = 0;
+                } else if (unshielded && !fleeingArcher && !fleeingWitch && player.onGround()
+                        && player.find(item -> item.endsWith("_sword")) != null
+                        && escapeOrigin != null && escapeOrigin.distance(player) < 0.7
+                        && (escapeStallTurns >= 1 || player.tick() - escapeProgressTick >= 7)) {
+                    SeenEntity trappedCreeper = null;
+                    for (var e : player.view().entities()) {
+                        if (e.type().equals("minecraft:creeper") && e.distance(player) < 2.6
+                                && (trappedCreeper == null || e.distance(player) < trappedCreeper.distance(player))) {
+                            trappedCreeper = e;
+                        }
+                    }
+                    if (trappedCreeper != null) {
+                        escapeUntil = 0;
+                        escapeStallTurns = 0;
+                        colliding = 0;
+                        return strike(player, trappedCreeper);
+                    }
                 } else {
                 if (unshielded) {
                     if (escapeOrigin == null || escapeOrigin.distance(player) > 0.8) {
@@ -2230,9 +2247,12 @@ final class Combat {
                 && !centered.type().equals("minecraft:creeper")
                 && !centered.type().equals("minecraft:enderman")
                 && !centered.type().equals("minecraft:warden"));
+        boolean criticalRegenArcher = archer && player.dimension().equals("minecraft:overworld")
+                && player.health() <= 3.5 && (player.food() >= 18 || archers.crowded(player));
         if (hittable) {
             aim = player.still();
-            if (player.attackReady() && player.tick() - lastHit >= 10 && !(archer && archers.hold(player, lastHit))) {
+            if (player.attackReady() && player.tick() - lastHit >= 10
+                    && !(archer && archers.hold(player, lastHit)) && !criticalRegenArcher) {
                 if (!player.dimension().equals("minecraft:the_nether") && !player.inWater()
                         && player.onGround() && player.equipped("minecraft:shield") && player.health() <= 6
                         && !ranged(target.type()) && distance < 1.6 && !player.horizontalCollision()
