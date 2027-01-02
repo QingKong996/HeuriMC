@@ -1083,11 +1083,17 @@ final class WaterPocket {
                     scanFootholdCeil = ceilPos;
                     footholdScan = 1;
                     return Controls.look(player.yaw(), 58).move(false, true);
-                } else if (deepHard(hit.block()) && !hasFloorInReach(ceilPos) && player.air() >= 60) {
+                } else if ((deepHard(hit.block()) && player.air() >= 60
+                        || hardBlock(hit.block()) && player.air() >= 80) && !hasFloorInReach(ceilPos)) {
                     footholdScan = 0;
                     skipped.put(ceilPos, player.tick() + 160);
                     return startSidestep(player);
                 }
+            } else if (centered && !player.onGround() && hardBlock(hit.block())
+                    && !knownSolid(ceilPos.offset(0, -3, 0)) && !hasFloorInReach(ceilPos)
+                    && player.find(Mining::filler) == null && player.air() >= 80) {
+                skipped.put(ceilPos, player.tick() + 160);
+                return startSidestep(player);
             }
 
             miningCeiling = ceilPos;
@@ -1125,6 +1131,14 @@ final class WaterPocket {
         }
         if (Mining.falling(hit.block()) && player.air() > 130 || hit.block().equals("minecraft:bedrock")
                 || nearLava(player, miningCeiling)) {
+            skipped.put(miningCeiling, player.tick() + 160);
+            miningCeiling = null;
+            miningTicks = 0;
+            return startSidestep(player);
+        }
+        if (!player.onGround() && miningTicks >= 24 && hardBlock(hit.block())
+                && !hasFloorInReach(miningCeiling) && !Double.isNaN(floatLowY)
+                && miningCeiling.y() - (floatLowY + 1.62) > 3.6 && player.air() >= 20) {
             skipped.put(miningCeiling, player.tick() + 160);
             miningCeiling = null;
             miningTicks = 0;

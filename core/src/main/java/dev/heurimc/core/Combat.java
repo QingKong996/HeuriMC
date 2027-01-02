@@ -1138,6 +1138,17 @@ final class Combat {
                 }
                 return look;
             }
+            if (cave && shield && player.onGround() && !player.inWater() && !player.burning()
+                    && !player.inLava() && player.health() <= 4.0 && player.food() >= 18
+                    && player.tick() - struckAt < 90) {
+                var look = Controls.look(player.yaw() + 65, 10);
+                var equip = prepareShield(player, look);
+                if (equip != null) {
+                    return equip;
+                }
+                guarding = player.tick();
+                return look.interact().sneaking();
+            }
             return deferScan ? null : checkRear(player);
         }
         if (ranged(threat.type())) {

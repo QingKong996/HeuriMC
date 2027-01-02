@@ -17,6 +17,8 @@ final class FireEscape {
     private Pos pourAimAdj;
     private int pourAimTicks;
     private int pourSweep;
+    private int pourInLavaTicks;
+    private int pourSwitches;
     private Pos fireGoal;
     private Pos flame;
     private int punchUntil;
@@ -40,6 +42,8 @@ final class FireEscape {
             pourAimAdj = null;
             pourAimTicks = 0;
             pourSweep = 0;
+            pourInLavaTicks = 0;
+            pourSwitches = 0;
             burnPos = null;
             burnSince = 0;
             footChecked = 0;
@@ -89,6 +93,8 @@ final class FireEscape {
             pourAimAdj = null;
             pourAimTicks = 0;
             pourSweep = 0;
+            pourInLavaTicks = 0;
+            pourSwitches = 0;
             if (player.onGround() && !player.inWater() && (safe == null || safe.distance(player) > 2.1)) {
                 previous = safe;
                 safe = Pos.feet(player);
@@ -126,6 +132,8 @@ final class FireEscape {
                 }
                 used = now;
                 lastPour = Pos.adjacent(hit);
+                pourInLavaTicks = 0;
+                pourSwitches = 0;
                 return player.still().interact().move(false, player.inLava());
             }
             if (player.onGround() && !player.inLava()) {
@@ -138,7 +146,13 @@ final class FireEscape {
                 return Controls.look(player.yaw(), 90);
             }
             if (player.inLava() && pourFails < 2) {
-                var wallAim = waterPourTarget(player);
+                Pos prevAdj = pourAimAdj;
+                var wallAim = ++pourInLavaTicks > 10 || pourSwitches >= 3 ? null : waterPourTarget(player);
+                if (wallAim != null && prevAdj != null && pourAimAdj != null && !prevAdj.equals(pourAimAdj)) {
+                    if (++pourSwitches >= 3) {
+                        wallAim = null;
+                    }
+                }
                 if (wallAim != null && pourAimAdj != null && Mining.aligned(player, wallAim)
                         && (hit == null || Mining.liquid(hit.block()))) {
                     if (++pourAimTicks >= (hit != null && Mining.liquid(hit.block()) ? 1 : 2)) {

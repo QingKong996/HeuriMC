@@ -107,7 +107,8 @@ final class NightShelter {
         if (start == null) {
             int time = now % 24000;
             if (now < retry || time < 11700 || time > 21700 || !player.onGround() || player.y() < 58
-                    || player.find(item -> item.endsWith("_sword")) != null && Food.ready(player) >= 18) {
+                    || player.equipped("minecraft:shield")
+                    && player.find(item -> item.endsWith("_sword")) != null && Food.ready(player) >= 18) {
                 return null;
             }
             if (badSpots.getOrDefault(feet, 0) > now) {
