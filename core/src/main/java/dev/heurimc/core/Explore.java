@@ -436,7 +436,7 @@ final class Explore {
             return pitLift.rise(player, stack);
         }
         if (player.inWater() || player.inLava() || player.burning() || !player.onGround()
-                || !player.dimension().equals("minecraft:overworld") || player.y() < 55) {
+                || !player.dimension().equals("minecraft:overworld") || player.y() < 35) {
             pitSurveying = false;
             pitStuck = 0;
             return null;

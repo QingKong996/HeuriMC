@@ -401,14 +401,15 @@ final class Pillar {
         }
         var down = Controls.look(player.yaw(), 90);
         if (!Mining.aligned(player, down)) {
-            return down;
+            return player.onGround() ? down.sneaking() : down;
         }
         var hit = player.view().crosshair();
         if (base.matches(hit) && (Mining.vegetation(hit.block()) || Mining.falling(hit.block()))) {
-            return Mining.breakBlock(player);
+            return Mining.breakBlock(player).sneaking();
         }
         if (stack.slot() != player.selectedSlot()) {
-            return Crafting.equip(player, stack.slot());
+            return player.onGround() ? Crafting.equip(player, stack.slot()).sneaking()
+                    : Crafting.equip(player, stack.slot());
         }
         if (base.offset(0, -1, 0).matches(hit) && hit.face().equals("up") && !Mining.liquid(hit.block())) {
             if (player.y() >= base.y() + 1.01) {
@@ -444,7 +445,12 @@ final class Pillar {
             }
         }
         if (player.onGround()) {
+            var recovery = footing(player, Pos.feet(player));
+            if (recovery != null) {
+                return recovery;
+            }
             base = null;
+            return down.sneaking();
         }
         return down;
     }
@@ -452,7 +458,7 @@ final class Pillar {
     private Controls mineAbove(Observation player) {
         var up = Controls.look(player.yaw(), -90);
         if (!Mining.aligned(player, up)) {
-            return up;
+            return up.sneaking();
         }
         if (player.dimension().equals("minecraft:overworld") && roof.capShaft(player, base)) {
             int now = player.tick();
@@ -484,10 +490,16 @@ final class Pillar {
                 && hit.y() > base.y() && hit.y() <= base.y() + 3;
         if (overhead && Mining.falling(hit.block())) {
             settleUntil = player.tick() + 16;
-            return Mining.breakBlock(player);
+            return Mining.breakBlock(player).sneaking();
+        }
+        if (lastOverhead != null && hit != null && hit.x() == base.x() && hit.z() == base.z()
+                && hit.y() > base.y() + 3 && hit.y() <= base.y() + 6 && Mining.falling(hit.block())) {
+            settleUntil = player.tick() + 16;
+            lastOverhead = null;
+            return up.sneaking();
         }
         if (player.tick() < settleUntil) {
-            return up;
+            return up.sneaking();
         }
         if (overhead && !Mining.liquid(hit.block())) {
             Pos ceiling = Pos.of(hit);
@@ -496,7 +508,7 @@ final class Pillar {
                 started = player.tick();
             }
             lastOverhead = ceiling;
-            return Mining.breakBlock(player);
+            return Mining.breakBlock(player).sneaking();
         }
         if (!overhead && base.y() < 55 && player.tick() >= cavernAfter
                 && player.dimension().equals("minecraft:overworld") && Mining.pickUses(player) >= 32

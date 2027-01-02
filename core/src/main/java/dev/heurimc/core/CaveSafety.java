@@ -618,7 +618,7 @@ final class CaveSafety {
         if (!moving || action.sneak() && !action.jump()) {
             boolean overhanging = !hasSafeFloor(feet.x(), feet.y(), feet.z(), tick)
                     && (overGap || tick <= crouchedUntil);
-            return overhanging && !action.use() && !action.attack() && !action.jump() ? action.sneaking() : action;
+            return overhanging && !action.use() && !action.jump() ? action.sneaking() : action;
         }
         double dir = action.backward() ? -1.0 : 1.0;
         double yaw = Math.toRadians(action.yaw());

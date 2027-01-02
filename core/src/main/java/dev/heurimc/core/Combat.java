@@ -40,6 +40,11 @@ final class Combat {
     private float escapeYaw;
     private float away;
     private boolean fleeingArcher;
+    private boolean fleeingWitch;
+    private int witchRushUntil;
+    private int cornerFightUntil;
+    private int rearTurnUntil;
+    private float rearTurnYaw;
     private boolean fleeingBrute;
     private int bruteFleeAfter;
     private boolean canopyEscape;
@@ -349,6 +354,28 @@ final class Combat {
                                 ArcherGuard.archer(e.type()) && e.distance(player) < 2.2)) {
                     escapeUntil = 0;
                     fleeingArcher = false;
+                } else if (fleeingWitch && player.onGround()
+                        && player.find(item -> item.endsWith("_sword")) != null
+                        && (colliding >= 4 || escapeTurns >= 2
+                        || escapeOrigin != null && escapeOrigin.distance(player) < 1.2
+                        && player.tick() - escapeProgressTick >= 14)) {
+                    escapeUntil = 0;
+                    fleeingWitch = false;
+                    witchRushUntil = player.tick() + 120;
+                    rearTurnYaw = away + 180;
+                    rearTurnUntil = player.tick() + 5;
+                    colliding = 0;
+                } else if (unshielded && !fleeingArcher && player.onGround()
+                        && player.find(item -> item.endsWith("_sword")) != null
+                        && escapeStallTurns >= 2 && player.tick() - struckAt <= 35
+                        && player.view().entities().stream().noneMatch(e ->
+                                e.type().equals("minecraft:creeper") && e.distance(player) < 6)) {
+                    escapeUntil = 0;
+                    cornerFightUntil = player.tick() + 55;
+                    rearTurnYaw = away + 180;
+                    rearTurnUntil = player.tick() + 4;
+                    escapeStallTurns = 0;
+                    colliding = 0;
                 } else {
                 if (unshielded) {
                     if (escapeOrigin == null || escapeOrigin.distance(player) > 0.8) {
@@ -946,7 +973,8 @@ final class Combat {
         if (nearest <= 3 || threat == null || !ranged(threat.type())) {
             drawingAt = null;
         }
-        if (!nether && !player.inWater() && creeper == null && !nearbyCreeper) {
+        if (!nether && !player.inWater() && creeper == null && !nearbyCreeper
+                && player.tick() >= witchRushUntil) {
             if (nearbyWitch != null && (player.health() <= 10
                     || nearbyWitch.distance(player) >= 3.5 && player.health() <= 14)) {
                 return flee(player, nearbyWitch, 90);
@@ -958,6 +986,25 @@ final class Combat {
                     && (nearbyArcher.distance(player) >= 2.4 || player.find(item -> item.endsWith("_sword")) == null)) {
                 return flee(player, nearbyArcher, 90);
             }
+        }
+        if (!nether && !shieldHit && player.tick() - struckAt <= 2 && !player.burning() && !player.inLava()
+                && creeper == null && !nearbyCreeper && threat != null && nearest > 3.2
+                && !ranged(threat.type()) && player.onGround() && !player.inWater()) {
+            rearTurnYaw = player.yaw() + 180;
+            rearTurnUntil = player.tick() + 5;
+        }
+        if (!nether && player.tick() < rearTurnUntil && creeper == null && !nearbyCreeper
+                && (threat == null || nearest > 3.2) && player.onGround() && !player.inWater()) {
+            var look = Controls.look(rearTurnYaw, 10);
+            if (shield) {
+                var equip = prepareShield(player, look);
+                if (equip != null) {
+                    return equip;
+                }
+                guarding = player.tick();
+                return look.interact().sneaking();
+            }
+            return look.sneaking();
         }
         if (threat == null) {
             if (!shield && !cave && !nether && !deferScan && player.onGround() && !player.inWater()
@@ -1182,7 +1229,7 @@ final class Combat {
                 && ArcherGuard.archer(threat.type())
                 && (player.health() < 8 && nearest > 3.5 || player.health() <= 12 && nearest > 5.5
                 || threat.hitY() < player.y() - 0.8 && threat.aim(player).pitch() > 50 && nearest > 2.2);
-        boolean fleeWitch = threat.type().equals("minecraft:witch")
+        boolean fleeWitch = threat.type().equals("minecraft:witch") && player.tick() >= witchRushUntil
                 && (nearest >= 3.5 || !player.equipped("minecraft:shield") || !armed || player.health() < 6);
         int closeMelees = 0;
         if (!player.equipped("minecraft:shield") && !player.inWater()) {
@@ -1194,9 +1241,11 @@ final class Combat {
             }
         }
         boolean fleeSwarm = !player.equipped("minecraft:shield") && !player.inWater()
+                && player.tick() >= cornerFightUntil
                 && (closeMelees >= 3 || closeMelees >= 2 && player.health() <= 10);
         if (waterFlee || caveArcherFlee || fleeSwarm || !player.inWater() && (fleeWitch
-                || !player.equipped("minecraft:shield") && (!armed || player.health() < 8 && player.y() > 58))) {
+                || !player.equipped("minecraft:shield")
+                && (!armed || player.tick() >= cornerFightUntil && player.health() < 8 && player.y() > 58))) {
             return flee(player, threat, 90);
         }
         fighting++;
@@ -1437,6 +1486,7 @@ final class Combat {
 
     private Controls flee(Observation player, SeenEntity threat, int ticks) {
         fleeingBrute = false;
+        fleeingWitch = threat.type().equals("minecraft:witch");
         fleeingArcher = player.health() <= 8 && ArcherGuard.archer(threat.type())
                 && player.dimension().equals("minecraft:overworld");
         escapeUntil = player.tick() + (fleeingArcher ? 90 : ticks);
@@ -2183,6 +2233,21 @@ final class Combat {
         if (hittable) {
             aim = player.still();
             if (player.attackReady() && player.tick() - lastHit >= 10 && !(archer && archers.hold(player, lastHit))) {
+                if (!player.dimension().equals("minecraft:the_nether") && !player.inWater()
+                        && player.onGround() && player.equipped("minecraft:shield") && player.health() <= 6
+                        && !ranged(target.type()) && distance < 1.6 && !player.horizontalCollision()
+                        && !Explore.unsafe(player, aim.yaw() + 180)) {
+                    int nearMob = 0;
+                    for (var e : player.view().entities()) {
+                        if (HOSTILES.contains(e.type()) && !ranged(e.type()) && e.distance(player) < 2.6) {
+                            nearMob++;
+                        }
+                    }
+                    if (nearMob >= 2) {
+                        guarding = player.tick();
+                        return aim.retreat().interact().sneaking();
+                    }
+                }
                 if (player.tick() == guarding + 1) {
                     return aim;
                 }
@@ -2214,7 +2279,10 @@ final class Combat {
                 || target.type().equals("minecraft:blaze") && distance <= 3.25 && player.tick() < meleeUntil
                 || distance < 3.25 && !player.attackReady() && HOSTILES.contains(target.type()))) {
             guarding = player.tick();
-            return aim.interact();
+            boolean back = !player.dimension().equals("minecraft:the_nether") && !player.inWater()
+                    && player.onGround() && !ranged(target.type()) && distance < 2.2
+                    && !Explore.unsafe(player, aim.yaw() + 180);
+            return back ? aim.retreat().interact().sneaking() : aim.interact();
         }
         if (player.dimension().equals("minecraft:the_nether")) {
             if (target.type().equals("minecraft:enderman")) {

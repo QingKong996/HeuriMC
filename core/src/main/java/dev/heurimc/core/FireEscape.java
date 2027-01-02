@@ -149,6 +149,24 @@ final class FireEscape {
             }
         }
         if (!player.inLava()) {
+            if (player.onGround() && !player.inWater() && player.burning() && bucket == null
+                    && player.dimension().equals("minecraft:overworld")) {
+                Pos pool = null;
+                double best = 5.5;
+                for (var face : player.view().blocks()) {
+                    if (face.block().equals("minecraft:water") && Math.abs(face.y() - player.y()) <= 2.2) {
+                        Pos p = Pos.of(face);
+                        double d = p.distance(player);
+                        if (d < best && !Explore.unsafe(player, p.aim(player).yaw())) {
+                            best = d;
+                            pool = p;
+                        }
+                    }
+                }
+                if (pool != null) {
+                    return pool.aim(player).move(true, Explore.jump(player));
+                }
+            }
             if (player.onGround() && !player.dimension().equals("minecraft:overworld")) {
                 int now = player.tick();
                 Pos feet = Pos.feet(player);

@@ -1083,7 +1083,7 @@ final class WaterPocket {
                     scanFootholdCeil = ceilPos;
                     footholdScan = 1;
                     return Controls.look(player.yaw(), 58).move(false, true);
-                } else if (deepHard(hit.block()) && !hasFloorInReach(ceilPos) && player.air() >= 80) {
+                } else if (deepHard(hit.block()) && !hasFloorInReach(ceilPos) && player.air() >= 60) {
                     footholdScan = 0;
                     skipped.put(ceilPos, player.tick() + 160);
                     return startSidestep(player);
@@ -1361,7 +1361,7 @@ final class WaterPocket {
             case "minecraft:deepslate", "minecraft:cobbled_deepslate", "minecraft:obsidian",
                  "minecraft:crying_obsidian", "minecraft:basalt", "minecraft:blackstone",
                  "minecraft:ancient_debris", "minecraft:reinforced_deepslate" -> true;
-            default -> block.startsWith("minecraft:deepslate_");
+            default -> block.startsWith("minecraft:deepslate_") || block.endsWith("_ore");
         };
     }
 
@@ -1387,8 +1387,9 @@ final class WaterPocket {
     }
 
     private static Controls mineBlock(Observation player, BlockFace hit, boolean jump) {
+        boolean pickNeeded = pickBlock(hit.block());
         if (player.air() < 200) {
-            if (!hardBlock(hit.block())) {
+            if (!pickNeeded) {
                 var shovel = player.find(item -> item.endsWith("_shovel"));
                 if (shovel != null) {
                     if (shovel.slot() != player.selectedSlot()) {
@@ -1413,13 +1414,18 @@ final class WaterPocket {
             }
         }
         var pick = Mining.pick(player);
-        if (pick != null && hardBlock(hit.block())) {
+        if (pick != null && pickNeeded) {
             if (pick.slot() != player.selectedSlot()) {
                 return Crafting.equip(player, pick.slot()).move(false, jump);
             }
             return player.still().move(false, jump).mine();
         }
         return Mining.breakBlock(player).move(false, jump);
+    }
+
+    private static boolean pickBlock(String block) {
+        return hardBlock(block) || block.equals("minecraft:ice")
+                || block.equals("minecraft:frosted_ice") || block.equals("minecraft:packed_ice");
     }
 
     private static int pickRank(String item) {

@@ -12,6 +12,9 @@ final class OreMiner {
     private final Map<Pos, Integer> banks = new HashMap<>();
     private final LavaSeal seal = new LavaSeal();
     private final ShaftRelocate relocate = new ShaftRelocate();
+    private final Explore surfaceEscape = new Explore(false);
+    private int surfaceEscapeUntil;
+    private Pos surfaceEscapeFrom;
     private final int depth;
     private final String ore;
     private final String drop;
@@ -288,6 +291,18 @@ final class OreMiner {
             return Controls.look(heading, -8).move(true, true);
         }
         var feet = Pos.feet(player);
+        if (!visibleOnly && player.tick() < surfaceEscapeUntil && feet.y() >= 55) {
+            if (surfaceEscapeFrom != null && surfaceEscapeFrom.distance(player) >= 6.0) {
+                surfaceEscapeUntil = 0;
+                surfaceEscapeFrom = null;
+                turnsAtFeet = 0;
+                stalled = 0;
+                relocate.reset();
+                shaft.reset();
+            } else {
+                return surfaceEscape.step(player);
+            }
+        }
         if (!visibleOnly && feet.y() > 57 && player.tick() < openWaterUntil && player.tick() >= bankSeenUntil
                 && !player.inLava() && !player.burning() && player.air() >= 296 && !Combat.immediateThreat(player)
                 && banks.isEmpty()) {
@@ -936,6 +951,14 @@ final class OreMiner {
                     return move;
                 }
             }
+            if (turnsAtFeet >= 8 && feet.y() >= 58 && player.onGround() && !player.inWater() && !player.inLava()) {
+                surfaceEscapeFrom = feet;
+                surfaceEscapeUntil = player.tick() + 180;
+                turnsAtFeet = 0;
+                stalled = 0;
+                nextDescent = player.tick() + 180;
+                return surfaceEscape.step(player);
+            }
             if (turnsAtFeet >= 8 && player.onGround() && !player.inWater() && !player.inLava()
                     && player.find(Mining::filler) != null
                     && banks.getOrDefault(feet.offset(0, 2, 0), 0) <= player.tick()
@@ -949,6 +972,14 @@ final class OreMiner {
                 escapeCol = feet;
                 turnsAtFeet = 0;
                 return escapePillar.rise(player, player.find(Mining::filler));
+            }
+            if (turnsAtFeet >= 12 && feet.y() >= 55 && player.onGround() && !player.inWater() && !player.inLava()) {
+                surfaceEscapeFrom = feet;
+                surfaceEscapeUntil = player.tick() + 180;
+                turnsAtFeet = 0;
+                stalled = 0;
+                nextDescent = player.tick() + 180;
+                return surfaceEscape.step(player);
             }
         }
         return Controls.look(heading, 0);
