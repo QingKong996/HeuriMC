@@ -1760,7 +1760,8 @@ final class Combat {
         var look = Controls.look(facing + turn, sweepPitch).sneaking();
         if (underground && player.equipped("minecraft:shield")) {
             boolean holdingFood = player.inventory().stream().anyMatch(stack ->
-                    stack.slot() == player.selectedSlot() && Food.edible(stack.item()));
+                    stack.slot() == player.selectedSlot()
+                    && (Food.edible(stack.item()) || stack.item().equals("minecraft:rotten_flesh")));
             if (holdingFood) {
                 return look;
             }

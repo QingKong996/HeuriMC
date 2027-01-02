@@ -1041,7 +1041,8 @@ final class WaterPocket {
                 highHops = 0;
             }
             Pos ceilPos = Pos.of(hit);
-            boolean unmineable = Mining.falling(hit.block()) || hit.block().equals("minecraft:bedrock")
+            boolean unmineable = Mining.falling(hit.block()) && player.air() > 130
+                    || hit.block().equals("minecraft:bedrock")
                     || nearLava(player, ceilPos) || Mining.pick(player) == null && hardBlock(hit.block());
             int minHopAir = unmineable ? 40 : player.onGround() || hasFloorInReach(ceilPos) ? 95 : 150;
             Pos higher = highHops < 3 && player.air() >= minHopAir
@@ -1122,7 +1123,7 @@ final class WaterPocket {
             floatLowY = player.y();
             return centerAndRise(player, pocket);
         }
-        if (Mining.falling(hit.block()) || hit.block().equals("minecraft:bedrock")
+        if (Mining.falling(hit.block()) && player.air() > 130 || hit.block().equals("minecraft:bedrock")
                 || nearLava(player, miningCeiling)) {
             skipped.put(miningCeiling, player.tick() + 160);
             miningCeiling = null;
@@ -1438,7 +1439,8 @@ final class WaterPocket {
                  "minecraft:soul_soil", "minecraft:netherrack", "minecraft:moss_block",
                  "minecraft:hay_block", "minecraft:melon", "minecraft:pumpkin",
                  "minecraft:mycelium", "minecraft:ice", "minecraft:frosted_ice",
-                 "minecraft:packed_ice", "minecraft:glass" -> false;
+                 "minecraft:packed_ice", "minecraft:glass",
+                 "minecraft:sand", "minecraft:red_sand", "minecraft:gravel" -> false;
             default -> !block.endsWith("_leaves") && !block.endsWith("_wool");
         };
     }

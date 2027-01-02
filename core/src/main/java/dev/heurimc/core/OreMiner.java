@@ -47,6 +47,7 @@ final class OreMiner {
     private Pos danger;
     private Pos escapeStep;
     private int quietUntil;
+    private int quietCooldown;
     private float lastHealth = 20;
     private int stepUntil;
     private int chamberUntil;
@@ -121,7 +122,7 @@ final class OreMiner {
             }
         }
         Pos threat = warden != null ? warden : sonicBoom ? Pos.feet(player) : shrieker;
-        if (threat != null && (warden != null || sonicBoom || now >= quietUntil)) {
+        if (threat != null && (warden != null || sonicBoom || now >= quietUntil && now >= quietCooldown)) {
             if (now >= quietUntil || !threat.equals(danger)) {
                 escapeStep = null;
             }
@@ -223,6 +224,7 @@ final class OreMiner {
                 blocked.put(ahead(feet, toward), now + 3600);
                 heading = cardinalToward(danger, feet, (toward + 180) % 360);
                 quietUntil = now;
+                quietCooldown = now + 400;
                 return Controls.look(heading, 0).sneaking();
             }
             stepUntil = now + 36;
