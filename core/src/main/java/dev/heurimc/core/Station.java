@@ -310,7 +310,13 @@ final class Station {
                 return Pos.aim(player, cover.x() + 0.5, cover.y() + 0.06, cover.z() + 0.5);
             }
             if (nextLook >= 8 && !player.inWater()) {
-                return rise(player, item);
+                if (++liftTicks <= 32) {
+                    return rise(player, item);
+                }
+                liftTicks = 0;
+                invalidSupports = 0;
+                nextLook = 0;
+                return Controls.look((player.yaw() + 90) % 360, 28).move(true, Explore.jump(player));
             }
             return scan(player);
         }

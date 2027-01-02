@@ -159,6 +159,12 @@ final class Combat {
         return false;
     }
 
+    boolean overworldArcherDanger(Observation player) {
+        return player.dimension().equals("minecraft:overworld") && player.equipped("minecraft:shield")
+                && (archers.recent(player) || archers.incoming(player) != null
+                || archers.skeletonShot(player) != null || immediateThreat(player));
+    }
+
     boolean interruptMenu(Observation player) {
         return player.burning() || player.inLava() || player.health() < health || immediateThreat(player)
                 || archers.incoming(player) != null || archers.followUp(player) != null
@@ -777,7 +783,7 @@ final class Combat {
                 return response;
             }
         }
-        if (nether && (shieldHit || struckAt == player.tick()) && piglin != null && piglin.distance(player) < 4.0) {
+        if (nether && (shieldHit || struckAt == player.tick()) && piglin != null && piglin.distance(player) < 9.0) {
             int weight = struckAt == player.tick() ? 2 : 1;
             if (player.tick() - lastPiglinBlock > 100) {
                 piglinBlocks = weight;
@@ -795,9 +801,12 @@ final class Combat {
                 drawingAt = null;
                 return lowerBow(player);
             }
-            boolean piglinDrain = shield && piglin.distance(player) < 3.5 && !player.inLava()
-                    && (piglinBlocks >= 4 && player.tick() - lastPiglinBlock < 40
-                    || shieldDur > 0 && shieldDur <= 80 && player.count("minecraft:shield") == 0);
+            boolean piglinDrain = shield && !player.inLava()
+                    && (piglin.distance(player) < 3.5 && (piglinBlocks >= 4 && player.tick() - lastPiglinBlock < 40
+                    || shieldDur > 0 && shieldDur <= 80 && player.count("minecraft:shield") == 0)
+                    || !wearingGold(player) && piglin.distance(player) < 9.0
+                    && (piglinBlocks >= 4 && player.tick() - lastPiglinBlock < 80
+                    || shieldDur > 0 && shieldDur <= 80 && player.count("minecraft:shield") == 0));
             if (!shield || piglinDrain) {
                 if (!player.inLava() && player.tick() >= bruteFleeAfter
                         && (piglinDrain || player.tick() < alert || piglin.distance(player) < 4.5)) {
@@ -957,7 +966,8 @@ final class Combat {
                 var equip = arm(player);
                 return equip != null ? equip : cover.shield(player, lastRanged.aim(player));
             }
-            if (lastRanged != null && player.tick() - lastRangedSeen <= (nether || archer ? 8 : 45)
+            int rangedWindow = nether ? 8 : archer ? (archers.crowded(player) && player.health() <= 6 ? 18 : 8) : 45;
+            if (lastRanged != null && player.tick() - lastRangedSeen <= rangedWindow
                     && (archer ? !deferScan : player.tick() - lastHit > 12 && lastRanged.distance(player) > 2.8)
                     && player.onGround() && !player.inWater()
                     && player.equipped("minecraft:shield")
@@ -1096,7 +1106,8 @@ final class Combat {
                     return aim.retreat().interact().sneaking();
                 }
                 boolean closer = nearest > 3.2 && !mixed && !archers.recent(player) && !belowLedge
-                        && !Explore.unsafe(player, aim.yaw());
+                        && !Explore.unsafe(player, aim.yaw())
+                        && !(nearest > 4.4 && waterStepAhead(player, aim.yaw()));
                 return aim.move(closer, false).interact().sneaking();
             }
             return flee(player, threat, 48);
@@ -1429,14 +1440,32 @@ final class Combat {
         boolean foliage = false;
         boolean drop = false;
         for (var face : player.view().blocks()) {
-            if (Pos.of(face).distance(player) > 5) {
+            double dist = Pos.of(face).distance(player);
+            if (dist > 18) {
                 continue;
             }
-            foliage |= Math.abs(face.y() - player.y()) <= 2
-                    && (face.block().equals("minecraft:vine") || face.block().endsWith("_leaves"));
-            drop |= face.y() <= player.y() - 5 && face.face().equals("up") && Navigator.dryGround(face.block());
+            if (dist <= 5) {
+                foliage |= Math.abs(face.y() - player.y()) <= 2
+                        && (face.block().equals("minecraft:vine") || face.block().endsWith("_leaves"));
+            }
+            drop |= face.y() <= player.y() - 5 && face.face().equals("up") && Navigator.dryGround(face.block())
+                    && Math.hypot(face.x() + 0.5 - player.x(), face.z() + 0.5 - player.z()) <= 6.5;
             if (foliage && drop) {
                 canopyEscape = true;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean waterStepAhead(Observation player, float yaw) {
+        double angle = Math.toRadians(yaw);
+        int x = (int) Math.floor(player.x() - Math.sin(angle) * 0.9);
+        int z = (int) Math.floor(player.z() + Math.cos(angle) * 0.9);
+        int y = (int) Math.floor(player.y());
+        for (var face : player.view().blocks()) {
+            if (face.x() == x && face.z() == z && face.y() >= y - 1 && face.y() <= y + 1
+                    && face.block().equals("minecraft:water")) {
                 return true;
             }
         }

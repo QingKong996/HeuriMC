@@ -1060,7 +1060,10 @@ final class WaterPocket {
                 return ceilPos.aim(player).pitch(-90).move(true, true);
             }
 
-            if (centered && !player.onGround() && hardBlock(hit.block())
+            boolean needFoothold = hardBlock(hit.block())
+                    || player.air() < 160 && !hit.block().equals("minecraft:ice")
+                    && !hit.block().equals("minecraft:frosted_ice");
+            if (centered && !player.onGround() && needFoothold
                     && !knownSolid(ceilPos.offset(0, -3, 0))
                     && player.find(Mining::filler) != null) {
                 if (tryPlanFoothold(player, ceilPos)) {
@@ -1390,7 +1393,8 @@ final class WaterPocket {
                  "minecraft:clay", "minecraft:snow_block", "minecraft:soul_sand",
                  "minecraft:soul_soil", "minecraft:netherrack", "minecraft:moss_block",
                  "minecraft:hay_block", "minecraft:melon", "minecraft:pumpkin",
-                 "minecraft:mycelium" -> false;
+                 "minecraft:mycelium", "minecraft:ice", "minecraft:frosted_ice",
+                 "minecraft:packed_ice", "minecraft:glass" -> false;
             default -> !block.endsWith("_leaves") && !block.endsWith("_wool");
         };
     }

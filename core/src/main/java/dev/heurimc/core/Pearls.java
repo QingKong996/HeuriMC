@@ -515,9 +515,27 @@ final class Pearls {
 
     // Walking a bridge leaves the nearby wall behind before the next idle survey.
     void noticeSupplies(Observation player) {
-        if (player.onGround() && !player.inLava() && player.count(Mining::filler) < 32) {
+        if (player.onGround() && !player.inLava()
+                && (player.count(Mining::filler) < 32 || !wearingGold(player) && !Combat.immediateThreat(player))) {
             observe(player);
         }
+    }
+
+    boolean wantsGoldBoots(Observation player) {
+        if (wearingGold(player) || !player.onGround() || player.inLava() || player.burning()
+                || player.health() < 14 || player.food() < 12 || Combat.immediateThreat(player)
+                || now < mineAfter || now < piglinUntil && lastPiglin != null && lastPiglin.distance(player) <= 22) {
+            return false;
+        }
+        if (ore != null && ORE.equals(ore.block())) {
+            return true;
+        }
+        return veins.values().stream().anyMatch(vein -> {
+            var face = vein.face();
+            var pos = Pos.of(face);
+            return wanted(player, face, false) && Math.abs(face.y() + 0.5 - player.eyeY()) < 3.9
+                    && !underfoot(player, pos) && !unsafe(player, pos) && !ignored(miningMark(face));
+        });
     }
 
     private void observe(Observation player) {

@@ -214,7 +214,9 @@ public final class SurvivalPolicy implements Policy {
                 return cook;
             }
         }
-        var eat = inNether && combat.imminentHit(player) ? null : food.eat(player);
+        var eat = (inNether && combat.imminentHit(player)
+                || overworld && !food.eating(player) && combat.overworldArcherDanger(player))
+                ? null : food.eat(player);
         if (eat != null) {
             return eat;
         }

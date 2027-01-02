@@ -219,7 +219,11 @@ final class OreMiner {
                 }
             }
             if (escapeStep == null) {
-                return player.still().sneaking();
+                int toward = cardinalToward(feet, danger, heading);
+                blocked.put(ahead(feet, toward), now + 3600);
+                heading = cardinalToward(danger, feet, (toward + 180) % 360);
+                quietUntil = now;
+                return Controls.look(heading, 0).sneaking();
             }
             stepUntil = now + 36;
         }
@@ -234,8 +238,7 @@ final class OreMiner {
                 break;
             }
             if (face.y() == feet.y() - 1 && face.face().equals("up")
-                    && (Navigator.dryGround(face.block()) || face.block().equals("minecraft:sculk"))
-                    && !Mining.falling(face.block())) {
+                    && (Navigator.dryGround(face.block()) || face.block().equals("minecraft:sculk"))) {
                 floor = true;
             }
         }

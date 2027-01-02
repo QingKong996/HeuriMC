@@ -57,6 +57,20 @@ final class WaterLanding {
         }
         var bucket = player.find("minecraft:water_bucket"::equals);
         if (bucket == null) {
+            if (player.dimension().equals("minecraft:overworld")) {
+                Pos stream = null;
+                double best = 4.5;
+                for (var face : player.view().blocks()) {
+                    if (face.block().equals("minecraft:water") && face.y() <= player.y() + 1
+                            && face.y() >= player.y() - 10 && Pos.of(face).distance(player) < best) {
+                        stream = Pos.of(face);
+                        best = stream.distance(player);
+                    }
+                }
+                if (stream != null && best > 0.35) {
+                    return stream.aim(player).pitch(55).move(true, false);
+                }
+            }
             return null;
         }
         if (bucket.slot() != player.selectedSlot()) {

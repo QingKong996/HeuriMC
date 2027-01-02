@@ -2,10 +2,13 @@ package dev.heurimc.core;
 
 import dev.heurimc.core.Observation.SeenEntity;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 final class ArcherGuard {
     private List<SeenEntity> previous = List.of();
+    private final Map<Pos, Integer> lodged = new HashMap<>();
     private int observed = -100;
     private int firstSeen;
     private int lastSeen = -100;
@@ -61,6 +64,9 @@ final class ArcherGuard {
         int now = player.tick();
         if (player.inWater() && player.air() >= 290 && player.dimension().equals("minecraft:overworld")) {
             surfaceAt = now;
+        }
+        if (now % 40 == 0) {
+            lodged.values().removeIf(until -> until <= now);
         }
         int shooters = 0;
         double nearest = 18;
@@ -197,6 +203,10 @@ final class ArcherGuard {
     }
 
     private SeenEntity approaching(Observation player, SeenEntity arrow, double range) {
+        int now = player.tick();
+        if (isLodged(arrow, now)) {
+            return null;
+        }
         SeenEntity source = null;
         for (var old : previous) {
             if (!old.type().equals(arrow.type())) {
@@ -206,14 +216,41 @@ final class ArcherGuard {
                     old.hitY() - arrow.hitY());
             // A lodged arrow can stay beside the player for the entire fight.
             if (travel < 0.6) {
+                if (travel < 0.25) {
+                    markLodged(arrow, now);
+                }
                 return null;
             }
+            if (isLodged(old, now)) {
+                continue;
+            }
             if (travel <= 3 && old.distance(player) - range > travel * 0.7
-                    && !(ledge && player.tick() - blocked < 43 && stillVisible(player, old))) {
+                    && !stillVisible(player, old)) {
                 source = old;
             }
         }
         return source;
+    }
+
+    private void markLodged(SeenEntity arrow, int now) {
+        lodged.put(new Pos((int) Math.floor(arrow.hitX() * 2), (int) Math.floor(arrow.hitY() * 2),
+                (int) Math.floor(arrow.hitZ() * 2)), now + 200);
+    }
+
+    private boolean isLodged(SeenEntity arrow, int now) {
+        int gx = (int) Math.floor(arrow.hitX() * 2);
+        int gy = (int) Math.floor(arrow.hitY() * 2);
+        int gz = (int) Math.floor(arrow.hitZ() * 2);
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dy = -1; dy <= 1; dy++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    if (lodged.getOrDefault(new Pos(gx + dx, gy + dy, gz + dz), 0) > now) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     private static boolean stillVisible(Observation player, SeenEntity old) {

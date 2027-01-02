@@ -206,7 +206,9 @@ final class Nether {
         if (footing != null && !player.inLava() && !player.onGround() && player.tick() < dislodged
                 && player.y() >= footing.y() - 16 && player.tick() - lastGround <= 23) {
             var below = new Pos((int) Math.floor(player.x()), footing.y(), (int) Math.floor(player.z()));
-            boolean overGround = player.y() >= footing.y() - 0.05 && fortress.firm(player, below);
+            boolean blasted = driftY < -0.15 && player.y() < footing.y() + 0.15 && player.tick() - hitAt <= 10;
+            boolean overGround = !blasted && player.y() >= footing.y() - 0.05
+                    && (fortress.firm(player, below) || fortress.landingBelow(player));
             // Counter the first impulse while the player is still above the last bit of floor.
             if (overGround && player.tick() - hitAt <= 5 && driftY > 0 && !action.attack()
                     && (player.x() - groundX) * driftX + (player.z() - groundZ) * driftZ > 0.025) {
@@ -216,6 +218,12 @@ final class Nether {
                         && fortress.firm(player, footing) && !fortress.minedGap(player, footing)) {
                     return footing.aim(player).pitch(52).run();
                 }
+            }
+            if (!blasted && player.y() >= footing.y() - 0.05 && footing.distance(player) < 2.2
+                    && player.equipped("minecraft:shield") && (action.use() || action.attack())
+                    && player.view().entities().stream().anyMatch(e -> e.type().equals("minecraft:hoglin")
+                    && e.distance(player) < 5.0)) {
+                return action;
             }
             if (overGround && (footing.distance(player) <= 0.22 || player.equipped("minecraft:shield")
                     && (action.use() || action.attack() || action.hotbar() >= 0 || action.click() != null
@@ -311,7 +319,7 @@ final class Nether {
         }
         Pos support = null;
         Pos landing = null;
-        double best = 1.55;
+        double best = 2.75;
         for (var face : player.view().blocks()) {
             double above = player.y() - (face.y() + 1);
             if (above < -0.001 || above > 2.45 || face.face().equals("up") || face.face().equals("down")
@@ -362,7 +370,10 @@ final class Nether {
             if (stack.slot() == player.selectedSlot()) {
                 return steer;
             }
-            return stack.slot() < 9 ? steer.select(stack.slot()) : Crafting.equip(player, stack.slot());
+            if (stack.slot() < 9) {
+                return steer.select(stack.slot());
+            }
+            return outward > 0.04 ? steer : Crafting.equip(player, stack.slot());
         }
         // Aim straight back at the exposed side to avoid carrying lateral speed past a narrow bridge.
         double x = support.x() == landing.x() ? Math.clamp(player.x(), support.x() + 0.1, support.x() + 0.9)
@@ -492,7 +503,8 @@ final class Nether {
                 stack.slot() >= 36 && stack.slot() < 40 && stack.item().startsWith("minecraft:golden_"))
                 && (player.count("minecraft:golden_boots") > 0
                 || player.count("minecraft:gold_ingot") >= 4
-                || player.count("minecraft:gold_nugget") >= 36);
+                || player.count("minecraft:gold_nugget") >= 36
+                || !fortress.moving(player) && pearls.wantsGoldBoots(player));
         if (!pearls.committed(player) && !needGoldBoots && fortress.close(player, hunt)
                 && !(hunt && fortress.scouting(player) && pearls.opportunity(player))) {
             return fortress.step(player, hunt);

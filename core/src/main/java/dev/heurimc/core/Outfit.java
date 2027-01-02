@@ -225,8 +225,13 @@ final class Outfit {
             int elapsed = player.tick() - huntingStart;
             int goal = player.tick() < huntingUntil ? Food.MINE_POINTS
                     : elapsed < 9000 ? 36 : elapsed < 12000 && player.tick() % 24000 < 12000 ? 18 : 0;
-            if (player.food() <= 12 || player.health() < 12 && player.food() < 18) {
+            if (elapsed < 16000 && player.food() <= 10
+                    || elapsed < 12000 && (player.food() <= 12 || player.health() < 12 && player.food() < 18)) {
                 goal = Math.max(goal, 16);
+            }
+            if (!has(player, "shield") && elapsed >= 6500 && player.tick() % 24000 >= 11500
+                    && player.food() >= 14 && player.count(Food::raw) == 0) {
+                goal = 0;
             }
             if (player.count(Food::raw) > 0 && Food.ready(player) < 40
                     && (shop.hasFurnace(player) || rock >= 8)) {
@@ -306,7 +311,7 @@ final class Outfit {
                 && (pick.item().equals("minecraft:diamond_pickaxe") || pick.durability() > 24 || stoneDurability >= 16)
                 && player.health() >= 14 && Backpack.occupied(player) < 35) {
             boolean supplied = Food.ready(player) >= 8 || player.food() >= 18;
-            boolean deep = diamondTool || player.y() < -34;
+            boolean deep = diamondTool || player.y() < -44;
             if (!deep) {
                 if (goldUntil == 0) {
                     goldUntil = player.tick() + (supplied ? 12500 : 7200);

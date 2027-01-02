@@ -218,6 +218,9 @@ final class NetherCover {
         if (piglin == null || piglin.distance(player) > 9 || now == witherSeen) {
             return null;
         }
+        if (!wearingGold(player) && now - piglinSeen <= 24 && piglin.distance(player) <= 8.5) {
+            return piglin;
+        }
         return now < braceUntil && now - piglinSeen <= 24 || reloading(player) ? piglin : null;
     }
 
@@ -436,10 +439,11 @@ final class NetherCover {
             }
             // A few centimetres of overlap with the player's body can reject the first block.
             if (Math.abs(support.x() + 0.5 - player.x()) < 0.82 && Math.abs(support.z() + 0.5 - player.z()) < 0.82) {
-                if (!reinforced) {
+                if (!reinforced && !player.horizontalCollision() && buildUntil - now > 15) {
                     return look.retreat();
                 }
                 support = null;
+                retry = now + 80;
                 return null;
             }
             footing.remove(support.offset(0, 1, 0));

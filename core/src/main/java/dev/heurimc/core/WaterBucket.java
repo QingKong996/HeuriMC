@@ -75,7 +75,7 @@ final class WaterBucket {
 
     Controls fill(Observation player) {
         var bucket = player.find("minecraft:bucket"::equals);
-        if (bucket == null || player.air() < 270) {
+        if (bucket == null || player.air() < 270 || !player.onGround() && !player.inWater()) {
             focus = null;
             return null;
         }
