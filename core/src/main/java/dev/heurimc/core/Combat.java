@@ -16,7 +16,8 @@ final class Combat {
             "minecraft:silverfish", "minecraft:endermite", "minecraft:phantom", "minecraft:pillager",
             "minecraft:wither_skeleton", "minecraft:magma_cube", "minecraft:hoglin", "minecraft:piglin_brute",
             "minecraft:blaze", "minecraft:parched", "minecraft:frostbite",
-            "minecraft:camel_husk", "minecraft:breeze", "minecraft:creaking");
+            "minecraft:camel_husk", "minecraft:breeze", "minecraft:creaking",
+            "minecraft:sulfur_cube", "minecraft:guardian");
     private static final int VOLLEY_GUARD = 13;
     private static final int[] ESCAPE_TURNS = {72, -72, 45, -45, 0};
     private float health = 20;
@@ -486,6 +487,10 @@ final class Combat {
                 && archers.observe(player, struckAt, player.tick() == guarding + 1);
         if (shieldHit) {
             lastBlocked = player.tick();
+            if (!nether && player.inWater()) {
+                meleeUntil = Math.max(meleeUntil, player.tick() + 26);
+                scan = Math.max(scan, 4);
+            }
         }
         if (!nether && shield && !shieldHit && player.tick() == struckAt && player.tick() == guarding + 1
                 && lastHitDamage >= 2.0f && player.view().entities().stream().anyMatch(e ->
@@ -1191,7 +1196,8 @@ final class Combat {
                         && !archers.recent(player) && !archers.tridentRecent(player);
                 // Releasing the shield for even one scan tick restarts its blocking delay.
                 if (!suffocateLike && (cave || player.inWater()) && shield
-                        && (archers.recent(player) || archers.tridentRecent(player) || player.tick() == guarding + 1)) {
+                        && (archers.recent(player) || archers.tridentRecent(player)
+                        || player.tick() == guarding + 1 || player.inWater() && player.tick() < meleeUntil)) {
                     var equip = prepareShield(player, look);
                     if (equip != null) {
                         return equip;
@@ -1209,11 +1215,15 @@ final class Combat {
             }
             if (cave && shield && player.onGround() && !player.inWater() && !player.burning()
                     && !player.inLava() && player.health() <= 4.5
-                    && (player.food() >= 18 && player.tick() - struckAt < 90
+                    && (player.tick() - struckAt < 90
                     && lastHitDamage > 1.15f && lastHitDamage < 8.0f
-                    && (player.tick() - lastHostileSeen <= 80 || archers.recent(player))
+                    && (player.tick() - lastHostileSeen <= 40 || archers.recent(player)
+                    || player.food() >= 18 && player.tick() - lastHostileSeen <= 80)
                     || archers.recentBlock(player))) {
-                var look = Controls.look(player.yaw() + 65, 10);
+                var look = lastRanged != null && player.tick() - lastRangedSeen <= 45
+                        && ArcherGuard.archer(lastRanged.type())
+                        ? lastRanged.aim(player)
+                        : Controls.look(player.yaw() + 65, 10);
                 var equip = prepareShield(player, look);
                 if (equip != null) {
                     return equip;
@@ -1370,7 +1380,8 @@ final class Combat {
         }
         if (!ranged(threat.type()) && (nether && nearest > 3 && fighting > 40
                 || cave && nearest > 2.8 && threat.hitY() > player.eyeY() + 0.8 && fighting > 30
-                || cave && fighting > 45 && player.tick() - lastHit > 45 && player.tick() - struckAt > 45
+                || cave && nearest > 2.8 && fighting > 45 && player.tick() - lastHit > 45
+                && player.tick() - struckAt > 45 && player.tick() - lastBlocked > 45
                 && (threat.hitY() < player.y() - 1.0 || threat.hitY() > player.eyeY() + 0.8
                 || player.horizontalCollision()))) {
             // A hostile across or above a ledge can stay in view indefinitely without entering melee range.
@@ -2380,8 +2391,8 @@ final class Combat {
                     if (nearMob >= 2) {
                         crowdedMeleeUntil = player.tick() + 14;
                     }
-                    boolean bypassedShield = struckAt > lastBlocked
-                            && player.tick() - struckAt <= 35 && distance < 1.45;
+                    boolean bypassedShield = player.tick() - struckAt <= 35 && distance < 1.8
+                            && (struckAt > lastBlocked || wallPin >= 6);
                     if (!bypassedShield && (nearMob >= 2 || player.tick() < crowdedMeleeUntil)) {
                         if (distance < 2.2 && wallPin < 16
                                 && !Explore.unsafe(player, aim.yaw() + 180)) {
@@ -2453,8 +2464,13 @@ final class Combat {
                 && !Explore.unsafe(player, aim.yaw() + 180)) {
             return aim.retreat();
         }
+        boolean blindEdge = !close && player.onGround() && !player.inWater() && player.y() > 57
+                && aim.pitch() < 12 && !Explore.support(player, aim.yaw()) && !player.horizontalCollision();
         var move = aim.move(!close && !Explore.unsafe(player, aim.yaw()),
-                player.inWater() || !close && Explore.jump(player));
+                player.inWater() || !close && !blindEdge && Explore.jump(player));
+        if (blindEdge) {
+            move = move.sneaking();
+        }
         if (!player.inWater() && player.equipped("minecraft:shield") && player.health() <= 6
                 && distance < 3.8 && HOSTILES.contains(target.type())) {
             guarding = player.tick();

@@ -1070,7 +1070,8 @@ final class WaterPocket {
             Pos ceilPos = Pos.of(hit);
             boolean unmineable = Mining.falling(hit.block()) && player.air() > 130
                     || hit.block().equals("minecraft:bedrock")
-                    || nearLava(player, ceilPos) || Mining.pick(player) == null && hardBlock(hit.block());
+                    || nearLava(player, ceilPos) || Mining.pick(player) == null && hardBlock(hit.block())
+                    || skipped.getOrDefault(ceilPos, 0) > now && player.air() >= 30;
             int minHopAir = unmineable ? 40 : player.onGround() || hasFloorInReach(ceilPos) ? 95 : 150;
             Pos higher = highHops < 3 && player.air() >= minHopAir
                     ? findHigherCeiling(player, headY) : null;
@@ -1305,7 +1306,7 @@ final class WaterPocket {
     }
 
     private boolean hasFloorInReach(Pos ceiling) {
-        for (int dy = 3; dy <= 4; dy++) {
+        for (int dy = 3; dy <= 5; dy++) {
             if (knownSolid(ceiling.offset(0, -dy, 0))) {
                 return true;
             }
@@ -1314,7 +1315,7 @@ final class WaterPocket {
     }
 
     private boolean tryPlanFoothold(Observation player, Pos ceiling) {
-        for (int dy : new int[]{3, 4}) {
+        for (int dy : new int[]{3, 4, 5}) {
             Pos target = ceiling.offset(0, -dy, 0);
             if (skipped.containsKey(target) || knownSolid(target)) {
                 continue;
@@ -1501,7 +1502,7 @@ final class WaterPocket {
             return dist > 4.1;
         }
         if (!hasFloorInReach(ceiling)) {
-            return dist > 2.3;
+            return dist > 3.9;
         }
         if (!Double.isNaN(floatLowY) && ceiling.y() - (floatLowY + 1.62) > 3.7) {
             return true;

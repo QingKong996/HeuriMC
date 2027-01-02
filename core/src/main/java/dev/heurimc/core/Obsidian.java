@@ -308,6 +308,12 @@ final class Obsidian {
         if (drop != null) {
             return drop;
         }
+        if (!local) {
+            var finish = rise.finishJump(player);
+            if (finish != null) {
+                return finish;
+            }
+        }
         approach.observe(player);
         if (!local && deposit != null && approach.active() && !player.onGround()) {
             var stepAct = approach.step(player);
@@ -327,6 +333,11 @@ final class Obsidian {
             failedDeposits = 0;
             depositCooldownUntil = 0;
             approach.resetSession();
+        }
+        if (coolFailSpot != null && (feet.y() != coolFailSpot.y() || coolFailSpot.distance(player) > 8.0)) {
+            coolFailSpot = null;
+            coolFails = 0;
+            coolCooldownUntil = 0;
         }
         // A freshly opened hole can expose lava between us and the next block.
         if (player.onGround() && now < pickupUntil + 10 && pickupUntil > 0) {
@@ -463,16 +474,17 @@ final class Obsidian {
             if (deepSince < 0) {
                 deepSince = now;
             }
-        } else {
+        } else if (player.onGround()) {
             deepSince = -1;
             riseUntil = 0;
         }
-        if (player.y() <= -54.5 && now - sculkSeen > 600
-                && (sameLevelLava || deepSince >= 0 && now - deepSince >= 160)
+        boolean rising = riseUntil > 0 && now < riseUntil;
+        if ((rising || player.y() <= -54.5 && (sameLevelLava || deepSince >= 0 && now - deepSince >= 160))
+                && now - sculkSeen > 600
                 && !player.inWater() && !player.inLava() && !lavaAtFace(player)
                 && player.find(Mining::filler) != null && now >= riseCooldown) {
             if (riseUntil == 0) {
-                riseUntil = now + 90;
+                riseUntil = now + 200;
             }
             if (now < riseUntil) {
                 return rise.rise(player, player.find(Mining::filler));
@@ -485,7 +497,7 @@ final class Obsidian {
 
     private void failDeposit(Observation player, Pos failed) {
         int now = player.tick();
-        skipped.put(failed, now + 1200);
+        skipped.put(failed, now + 1800);
         Pos feet = Pos.feet(player);
         if (failedSpot == null || feet.y() != failedSpot.y() || failedSpot.distance(player) > 8.0) {
             failedSpot = feet;
@@ -499,11 +511,14 @@ final class Obsidian {
                     Pos p = Pos.of(face);
                     if (Math.hypot(p.x() - failed.x(), p.z() - failed.z()) <= 6.0
                             && Math.abs(p.y() - failed.y()) <= 2) {
-                        skipped.put(p, now + 900);
+                        skipped.put(p, now + 1800);
                     }
                 }
             }
-            depositCooldownUntil = now + 450;
+            depositCooldownUntil = now + 1800;
+            if (failedDeposits >= 3) {
+                coolCooldownUntil = Math.max(coolCooldownUntil, now + 1800);
+            }
         }
         deposit = null;
         shore.reset();
@@ -551,7 +566,10 @@ final class Obsidian {
                             cooled.put(Pos.of(face), now + 1200);
                         }
                     }
-                    coolCooldownUntil = now + 450;
+                    coolCooldownUntil = now + 1500;
+                    if (failedSpot != null && feet.y() == failedSpot.y() && failedSpot.distance(player) <= 8.0) {
+                        depositCooldownUntil = Math.max(depositCooldownUntil, now + 1500);
+                    }
                     coolFails = 0;
                     lake = null;
                     attempts = 0;

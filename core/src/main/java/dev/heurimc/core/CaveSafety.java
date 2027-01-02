@@ -483,6 +483,11 @@ final class CaveSafety {
             return null;
         }
         Pos retreat = findSandRetreat(player, feet, tick);
+        if (retreat == null && (evacuateFrom.x() != feet.x() || evacuateFrom.z() != feet.z())
+                && !solidAt(player, feet.x(), feet.y(), feet.z())
+                && !solidAt(player, feet.x(), feet.y() + 1, feet.z())) {
+            retreat = feet;
+        }
         if (retreat == null) {
             return null;
         }

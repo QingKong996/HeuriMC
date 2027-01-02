@@ -126,7 +126,7 @@ final class ArcherGuard {
             }
             lastSeen = now;
             if (shooters > 1) {
-                crowdedUntil = now + 55;
+                crowdedUntil = now + 140;
             }
         }
         boolean shieldHit = false;
@@ -169,16 +169,18 @@ final class ArcherGuard {
                 && (player.inWater() || !player.onGround() && player.y() <= 64.5) && tridentThreat != null) {
             tridentThreat = null;
         }
+        boolean tridentVisible = player.view().entities().stream().anyMatch(entity ->
+                entity.type().equals("minecraft:trident") && entity.distance(player) < 16);
         if ((shieldHit || now - struckAt <= 16 && now - tridentHit > 16)
                 && player.dimension().equals("minecraft:overworld")
-                && (now - tridentSeen <= 20 || player.view().entities().stream().anyMatch(entity ->
-                entity.type().equals("minecraft:trident") && entity.distance(player) < 16
-                || (player.inWater() || player.y() <= 64.5) && entity.type().equals("minecraft:drowned")
-                && entity.distance(player) < 18))) {
+                && (now - tridentSeen <= 20 || tridentVisible || player.view().entities().stream().anyMatch(entity ->
+                (player.inWater() || player.y() <= 64.5) && entity.type().equals("minecraft:drowned")
+                && entity.distance(player) > 3.2 && entity.distance(player) < 18))) {
             tridentHit = shieldHit ? now : struckAt;
             tridentHitAt = Pos.feet(player);
             for (var entity : player.view().entities()) {
-                if (entity.type().equals("minecraft:drowned") && entity.distance(player) < 18) {
+                if (entity.type().equals("minecraft:drowned") && entity.distance(player) < 18
+                        && (tridentVisible || entity.distance(player) > 3.2)) {
                     tridentThreat = entity;
                     tridentSeen = now;
                     break;
@@ -197,7 +199,8 @@ final class ArcherGuard {
         if (player.dimension().equals("minecraft:overworld")
                 && (now - tridentHit <= 220 || now - tridentSeen <= 220)) {
             for (var entity : player.view().entities()) {
-                if (entity.type().equals("minecraft:drowned") && entity.distance(player) < 18) {
+                if (entity.type().equals("minecraft:drowned") && entity.distance(player) < 18
+                        && (tridentVisible || entity.distance(player) > 3.2)) {
                     tridentThreat = entity;
                     tridentSeen = now;
                     break;
@@ -544,20 +547,22 @@ final class ArcherGuard {
         if (tridentThreat != null && now - tridentSeen <= 220 && tridentHitAt != null) {
             boolean tridentVisible = player.view().entities().stream().anyMatch(entity ->
                     entity.type().equals("minecraft:trident") && entity.distance(player) < 16);
-            boolean waterGuard = (player.inWater() || !player.onGround() && player.y() <= 64.5)
+            boolean closeDrowned = !tridentVisible && tridentThreat.type().equals("minecraft:drowned")
+                    && tridentThreat.distance(player) <= 3.2;
+            boolean waterGuard = !closeDrowned && (player.inWater() || !player.onGround() && player.y() <= 64.5)
                     && player.equipped("minecraft:shield") && player.air() >= 180
                     && (tridentVisible && tridentElapsed <= 220
                     || tridentElapsed >= 0 && tridentElapsed <= 220
                     && tridentHitAt.distance(player) <= 28 && Math.abs(tridentHitAt.y() - player.y()) <= 4
                     && (tridentElapsed <= 60 || player.health() <= 6 || now - tridentSeen <= 4
                     || tridentElapsed % 42 >= 20 || tridentElapsed % 42 <= 8));
-            boolean landGuard = tridentElapsed >= 24 && tridentElapsed <= 60
+            boolean landGuard = !closeDrowned && (tridentElapsed >= 24 && tridentElapsed <= 60
                     && tridentHitAt.distance(player) <= 6 && Math.abs(tridentHitAt.y() - player.y()) <= 3
                     || !player.inWater() && player.equipped("minecraft:shield")
                     && tridentThreat.distance(player) <= 16 && Math.abs(tridentThreat.hitY() - player.y()) <= 4
                     && tridentElapsed >= 0 && tridentElapsed <= 180
                     && (player.health() <= 10 || tridentElapsed >= 20
-                    && (tridentElapsed % 42 >= 20 || tridentElapsed % 42 <= 8));
+                    && (tridentElapsed % 42 >= 20 || tridentElapsed % 42 <= 8)));
             if (waterGuard || landGuard) {
                 return tridentThreat.aim(player);
             }

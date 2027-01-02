@@ -128,7 +128,8 @@ final class Outfit {
                 && (Food.ready(player) >= 16 || player.food() >= 18)) {
             underground = true;
         }
-        if (underground && Food.ready(player) == 0 && player.food() <= 10) {
+        if (underground && Food.ready(player) == 0
+                && (player.food() <= 10 || player.health() <= 6.0f && player.food() < 18)) {
             underground = false;
             huntingStart = player.tick();
             huntingUntil = player.tick() + 3400;
@@ -155,6 +156,31 @@ final class Outfit {
             var meal = travel(player);
             if (meal != null) {
                 return meal;
+            }
+            if (!obsidian && player.onGround() && !player.inWater() && shop.hasTable(player)
+                    && Backpack.occupied(player) < 35 && player.count(Crafting::cobble) >= 3) {
+                int sparePick = 0;
+                int diamondDur = Integer.MAX_VALUE;
+                for (var stack : player.inventory()) {
+                    if (stack.slot() >= 36) {
+                        continue;
+                    }
+                    if (stack.item().equals(STONE_PICK)) {
+                        sparePick = Math.max(sparePick, stack.durability());
+                    } else if (stack.item().equals("minecraft:iron_pickaxe") && stack.durability() > 24) {
+                        sparePick = Math.max(sparePick, stack.durability());
+                    } else if (stack.item().equals("minecraft:diamond_pickaxe")) {
+                        diamondDur = Math.min(diamondDur, stack.durability());
+                    }
+                }
+                if (sparePick < 16 && (pick == null || diamondDur <= 96)) {
+                    if (player.count("minecraft:stick") >= 2) {
+                        return shop.craft(player, Recipe.STONE_PICK);
+                    }
+                    if (player.count(Crafting::planks) >= 2) {
+                        return shop.craft(player, Recipe.STICKS);
+                    }
+                }
             }
             var armor = gear(player, ingots);
             return armor != null ? armor : shop.pack(player);
@@ -450,7 +476,9 @@ final class Outfit {
             return shop.craft(player, Recipe.IRON_CHEST);
         }
         if (!has(player, "diamond_sword") && player.count("minecraft:stick") > 0) {
-            if (player.count("minecraft:diamond") >= 2 && player.count("minecraft:diamond_pickaxe") > 0) {
+            if (player.count("minecraft:diamond") >= 2 && player.count("minecraft:diamond_pickaxe") > 0
+                    && (!has(player, "iron_sword")
+                    || player.count("minecraft:stick") >= 3 || player.count(Crafting::planks) >= 2)) {
                 return shop.craft(player, Recipe.DIAMOND_SWORD);
             }
             if (spare >= 2 && !has(player, "iron_sword")) {

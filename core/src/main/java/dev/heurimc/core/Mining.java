@@ -79,7 +79,8 @@ final class Mining {
                 default -> 0;
             };
             if (preserveIron && (value == 4 && stack.durability() <= 24
-                    || value == 5 && stack.durability() <= (player.dimension().equals("minecraft:the_nether") ? 24 : 36))) {
+                    || value == 5 && stack.durability() <= (player.dimension().equals("minecraft:the_nether")
+                    ? 24 : player.count("minecraft:obsidian") < 10 ? 64 : 36))) {
                 // Reserved picks sort below wood even when a hotbar swap reverses inventory order.
                 value = 1;
             }
@@ -106,6 +107,10 @@ final class Mining {
                  "minecraft:snow_block", "minecraft:red_sand", "minecraft:soul_sand", "minecraft:soul_soil" -> {
                 var shovel = player.find(item -> item.endsWith("_shovel"));
                 yield shovel != null ? shovel : player.find(Mining::nonWeapon);
+            }
+            case "minecraft:cobweb" -> {
+                var sword = player.find(item -> item.endsWith("_sword"));
+                yield sword != null ? sword : player.find(Mining::nonWeapon);
             }
             case "minecraft:crafting_table", "minecraft:hay_block",
                  "minecraft:melon" -> player.find(Mining::nonWeapon);

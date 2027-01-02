@@ -5,6 +5,7 @@ import java.util.Map;
 
 final class FireEscape {
     private final LavaEscape lava = new LavaEscape();
+    private LavaSeal leakSeal = new LavaSeal();
     private final Map<Pos, Integer> recentFire = new HashMap<>();
     private final Map<Pos, Integer> failedFlames = new HashMap<>();
     private final Map<Pos, Integer> failedPour = new HashMap<>();
@@ -48,12 +49,22 @@ final class FireEscape {
             burnSince = 0;
             footChecked = 0;
             lava.reset();
+            leakSeal = new LavaSeal();
         }
         if (player.dimension().equals("minecraft:overworld") && player.y() < 50
                 && player.count("minecraft:water_bucket") == 0) {
             var rescue = lava.shaftEscape(player);
             if (rescue != null) {
                 return rescue;
+            }
+        }
+        if (player.dimension().equals("minecraft:overworld") && player.y() < 50
+                && player.count("minecraft:diamond_pickaxe") == 0
+                && !player.inLava() && !player.inWater() && player.onGround()
+                && !Combat.immediateThreat(player)) {
+            var sealed = leakSeal.step(player);
+            if (sealed != null) {
+                return sealed;
             }
         }
         if (player.dimension().equals("minecraft:the_nether")) {

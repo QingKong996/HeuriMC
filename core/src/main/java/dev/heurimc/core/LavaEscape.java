@@ -18,10 +18,14 @@ final class LavaEscape {
     private final Map<Pos, Integer> solidBlocks = new HashMap<>();
     private final Map<Pos, Integer> lavaCells = new HashMap<>();
     private final Map<Pos, Integer> failedPlaces = new HashMap<>();
+    private final Map<Pos, Integer> rejectedBanks = new HashMap<>();
     private final Map<Pos, Integer> nearbySteps = new HashMap<>();
     private Pos inflow;
     private int inflowSeen;
     private int spillUntil;
+    private Pos lavaOrigin;
+    private int retreatDirIndex;
+    private int retreatStuck;
 
     private Pos bank;
     private boolean bankIsMagma;
@@ -62,9 +66,13 @@ final class LavaEscape {
         solidBlocks.clear();
         lavaCells.clear();
         failedPlaces.clear();
+        rejectedBanks.clear();
         nearbySteps.clear();
         inflow = null;
         spillUntil = 0;
+        lavaOrigin = null;
+        retreatDirIndex = 0;
+        retreatStuck = 0;
         bank = null;
         bankIsMagma = false;
         pendingWall = pendingPlace = null;
@@ -107,6 +115,9 @@ final class LavaEscape {
             }
             plungeSurface = null;
             lastLavaTick = player.tick();
+            lavaOrigin = Pos.feet(player);
+            retreatDirIndex = 0;
+            retreatStuck = 0;
         } else if (player.onGround()) {
             plungeSurface = null;
             spillUntil = 0;
@@ -215,17 +226,38 @@ final class LavaEscape {
             wallFaces.clear();
             solidBlocks.clear();
             lavaCells.clear();
+            rejectedBanks.clear();
+            lavaOrigin = null;
+            retreatDirIndex = 0;
+            retreatStuck = 0;
         }
+    }
+
+    private boolean needsOverworldRetreat(Observation player) {
+        int now = player.tick();
+        if (!player.dimension().equals("minecraft:overworld") || player.inLava() || player.inWater()
+                || !player.onGround() || now - lastLavaTick > 100 || lavaOrigin == null
+                || Combat.immediateThreat(player)) {
+            return false;
+        }
+        Pos feet = Pos.feet(player);
+        return Math.abs(lavaOrigin.y() - feet.y()) <= 1 && lavaOrigin.distance(player) < 5.0;
     }
 
     boolean active(Observation player) {
         int now = player.tick();
         if (player.inLava()) {
             lastLavaTick = now;
+            lavaOrigin = Pos.feet(player);
+            retreatDirIndex = 0;
+            retreatStuck = 0;
             return true;
         }
         if (player.inWater()) {
             return false;
+        }
+        if (needsOverworldRetreat(player)) {
+            return true;
         }
         if (!player.onGround() && now - lastLavaTick <= 14) {
             return true;
@@ -264,12 +296,15 @@ final class LavaEscape {
         }
         if (player.inLava()) {
             lastLavaTick = now;
+            lavaOrigin = Pos.feet(player);
+            retreatDirIndex = 0;
+            retreatStuck = 0;
             if (lavaSurfaceY == Integer.MIN_VALUE || player.y() >= lavaSurfaceY + 1.25) {
                 lavaSurfaceY = (int) Math.floor(player.y());
             }
         }
 
-        // Grounded outside lava: handle magma recovery or emergency eating.
+        // Grounded outside lava: handle magma recovery, overworld tunnel retreat, or emergency eating.
         if (!player.inLava() && player.onGround()) {
             bank = null;
             bankIsMagma = false;
@@ -277,6 +312,13 @@ final class LavaEscape {
                 return recoverFromMagma(player, allowItems);
             }
             pendingWall = pendingPlace = null;
+            if (needsOverworldRetreat(player)) {
+                var retreat = overworldRetreat(player);
+                if (retreat != null) {
+                    return retreat;
+                }
+                lavaOrigin = null;
+            }
             if (allowItems && player.burning() && !imminentThreat(player)) {
                 var meal = emergencyEat(player, true, !afterburnMeal(player));
                 if (meal != null) {
@@ -347,6 +389,7 @@ final class LavaEscape {
             if (inLava && player.horizontalCollision() && !climbing && ++stuckTicks > 8) {
                 dryBanks.remove(bank);
                 waterPools.remove(bank);
+                rejectedBanks.put(bank, now + 80);
                 bank = null;
                 stuckTicks = 0;
             } else {
@@ -389,6 +432,7 @@ final class LavaEscape {
                 } else {
                     dryBanks.remove(bank);
                 }
+                rejectedBanks.put(bank, now + 80);
                 bank = null;
                 stuckTicks = 0;
             } else {
@@ -423,6 +467,46 @@ final class LavaEscape {
             steerUntil = now + 18;
         }
         return Controls.look(escapeYaw, 22).move(true, inLava);
+    }
+
+    private Controls overworldRetreat(Observation player) {
+        float baseAway = Math.round((lavaOrigin.aim(player).yaw() + 180) / 90.0f) * 90.0f;
+        float[] offsets = {0, 90, -90};
+        while (retreatDirIndex < offsets.length) {
+            float yaw = baseAway + offsets[retreatDirIndex];
+            boolean aligned = Math.abs(Math.IEEEremainder(player.yaw() - yaw, 360)) <= 35;
+            if (!aligned) {
+                retreatStuck = 0;
+                return Controls.look(yaw, 28).sneaking();
+            }
+            boolean blockedByLava = false;
+            for (var face : player.view().blocks()) {
+                if (face.block().equals("minecraft:lava") && Math.abs(face.y() - player.y()) <= 1.5
+                        && Pos.of(face).distance(player) < 2.6
+                        && Math.cos(Math.toRadians(Pos.of(face).aim(player).yaw() - yaw)) > 0.45) {
+                    blockedByLava = true;
+                    break;
+                }
+            }
+            if (blockedByLava || Explore.unsafe(player, yaw)) {
+                retreatDirIndex++;
+                retreatStuck = 0;
+                continue;
+            }
+            if (player.horizontalCollision()) {
+                if (++retreatStuck >= 4) {
+                    retreatDirIndex++;
+                    retreatStuck = 0;
+                    continue;
+                }
+            } else {
+                retreatStuck = 0;
+            }
+            boolean supported = Explore.support(player, yaw);
+            var move = Controls.look(yaw, 28).move(true, supported && Explore.jump(player));
+            return supported ? move : move.sneaking();
+        }
+        return null;
     }
 
     private Controls climbToward(Observation player, Pos target, boolean inLava, boolean magma) {
@@ -631,6 +715,7 @@ final class LavaEscape {
             magmaBanks.values().removeIf(u -> u <= now);
             wallFaces.values().removeIf(f -> f.until() <= now);
             failedPlaces.values().removeIf(u -> u <= now);
+            rejectedBanks.values().removeIf(u -> u <= now);
             solidBlocks.values().removeIf(u -> u <= now);
             lavaCells.values().removeIf(u -> u <= now);
         }
@@ -667,6 +752,9 @@ final class LavaEscape {
                 continue;
             }
             if (face.face().equals("up")) {
+                if (rejectedBanks.getOrDefault(pos, 0) > now) {
+                    continue;
+                }
                 if (safeNonMagma(block)) {
                     dryBanks.put(pos, now + 70);
                 } else if (block.equals("minecraft:magma_block")) {

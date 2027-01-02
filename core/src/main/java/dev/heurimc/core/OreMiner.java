@@ -293,6 +293,31 @@ final class OreMiner {
                     return Controls.look(yaw, 16).move(true, true);
                 }
             }
+            int now = player.tick();
+            boolean headingToHazard = false;
+            for (var face : player.view().blocks()) {
+                if (face.block().equals("minecraft:lava") && Math.abs(face.y() - player.y()) <= 2.5
+                        && Pos.of(face).distance(player) < 5.5
+                        && Math.cos(Math.toRadians(Pos.of(face).aim(player).yaw() - heading)) > 0.35) {
+                    headingToHazard = true;
+                    break;
+                }
+            }
+            if (!headingToHazard && !banks.isEmpty()) {
+                for (var entry : banks.entrySet()) {
+                    Pos p = entry.getKey();
+                    if (entry.getValue() > now && Math.abs(p.y() - player.y()) <= 2.5
+                            && p.distance(player) < 5.5
+                            && Math.cos(Math.toRadians(p.aim(player).yaw() - heading)) > 0.35) {
+                        headingToHazard = true;
+                        break;
+                    }
+                }
+            }
+            if (headingToHazard) {
+                heading = (heading + 180) % 360;
+                shaft.follow(heading);
+            }
             return Controls.look(heading, -8).move(true, true);
         }
         var feet = Pos.feet(player);

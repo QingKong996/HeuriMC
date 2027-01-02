@@ -22,9 +22,12 @@ public final class SurvivalPolicy implements Policy {
     private boolean surfacing;
     private Pos breaking;
     private int breakTicks;
+    private int fallingBreakUntil;
+    private int overheadBreakUntil;
     private float prevOverworldHealth = 20;
     private int sonicEscapeUntil;
     private int sonicHitTick = -200;
+    private float sonicAwayYaw;
     private float sonicEscapeYaw;
     private Pos sonicStart;
     private int sonicColliding;
@@ -42,6 +45,12 @@ public final class SurvivalPolicy implements Policy {
         if (guarded.attack() && hit != null && player.view().targeted() == null) {
             breakTicks = breaking != null && breaking.matches(hit) ? breakTicks + 1 : 1;
             breaking = Pos.of(hit);
+            if (Mining.falling(hit.block())) {
+                fallingBreakUntil = player.tick() + 15;
+            }
+            if (hit.y() > Pos.feet(player).y() + 1 && player.pitch() <= -70) {
+                overheadBreakUntil = player.tick() + 6;
+            }
         } else {
             breaking = null;
         }
@@ -59,14 +68,15 @@ public final class SurvivalPolicy implements Policy {
             nether.observe(player);
             portal.inNether(player.tick());
         }
-        if (!player.menu().kind().equals("inventory") && combat.interruptMenu(player)) {
+        boolean lavaDanger = !inNether && nearbyOverworldLava(player);
+        if (!player.menu().kind().equals("inventory") && (combat.interruptMenu(player) || lavaDanger)) {
             return Crafting.close(player);
         }
         if (player.menu().kind().equals("chest")) {
             return supplies.chest(player);
         }
         var menu = player.menu().kind().equals("inventory") && player.menu().cursor() == null
-                && combat.interruptMenu(player) ? null : shop.menu(player);
+                && (combat.interruptMenu(player) || lavaDanger) ? null : shop.menu(player);
         if (menu != null) {
             return menu;
         }
@@ -121,7 +131,8 @@ public final class SurvivalPolicy implements Policy {
                 sonicHitTick = player.tick();
                 if (!alreadyEscaping) {
                     sonicStart = Pos.feet(player);
-                    sonicEscapeYaw = Math.round((player.yaw() + 180) / 90.0f) * 90.0f;
+                    sonicAwayYaw = Math.round((player.yaw() + 180) / 90.0f) * 90.0f;
+                    sonicEscapeYaw = sonicAwayYaw;
                     sonicColliding = 0;
                     sonicTurns = 0;
                 }
@@ -150,8 +161,17 @@ public final class SurvivalPolicy implements Policy {
                     if (player.horizontalCollision()) {
                         if (++sonicColliding >= 4) {
                             sonicTurns++;
-                            if (sonicTurns < 3 || Mining.pick(player) == null) {
-                                sonicEscapeYaw = (sonicEscapeYaw + 90) % 360;
+                            if (sonicTurns == 1) {
+                                sonicEscapeYaw = sonicAwayYaw + 90;
+                                sonicColliding = 0;
+                            } else if (sonicTurns == 2) {
+                                sonicEscapeYaw = sonicAwayYaw - 90;
+                                sonicColliding = 0;
+                            } else if (Mining.pick(player) != null) {
+                                sonicEscapeYaw = sonicAwayYaw;
+                                sonicColliding = 0;
+                            } else {
+                                sonicEscapeYaw = sonicTurns % 2 == 1 ? sonicAwayYaw + 90 : sonicAwayYaw - 90;
                                 sonicColliding = 0;
                             }
                         }
@@ -164,7 +184,7 @@ public final class SurvivalPolicy implements Policy {
                         var feet = Pos.feet(player);
                         if (hit != null && !Mining.liquid(hit.block()) && !hit.block().equals("minecraft:bedrock")
                                 && hit.y() >= feet.y() && hit.y() <= feet.y() + 1
-                                && Pos.of(hit).distance(player) < 2.6) {
+                                && Pos.of(hit).distance(player) < 3.5) {
                             return Mining.breakBlock(player);
                         }
                         var aimWall = Controls.look(sonicEscapeYaw, 15);
@@ -173,10 +193,11 @@ public final class SurvivalPolicy implements Policy {
                         }
                     }
                     if (Explore.unsafe(player, sonicEscapeYaw)) {
-                        sonicEscapeYaw = (sonicEscapeYaw + 90) % 360;
-                        return Controls.look(sonicEscapeYaw, 18).sneaking();
+                        sonicTurns++;
+                        sonicEscapeYaw = sonicTurns % 2 == 1 ? sonicAwayYaw + 90 : sonicAwayYaw - 90;
+                        return Controls.look(sonicEscapeYaw, 15).sneaking();
                     }
-                    return Controls.look(sonicEscapeYaw, 18).move(true, Explore.jump(player)).run();
+                    return Controls.look(sonicEscapeYaw, 15).move(true, Explore.jump(player)).run();
                 }
             }
         }
@@ -197,7 +218,10 @@ public final class SurvivalPolicy implements Policy {
         boolean finishBreak = breaking != null && breaking.matches(obstruction)
                 && (breakTicks < 88 || overworld && breakTicks < 360 && player.onGround()
                 && !player.inWater() && !player.burning() && Mining.pick(player) == null);
-        var defense = combat.defend(player, finishBreak || overworld && obsidian.digging(player));
+        boolean deferScan = finishBreak || overworld && (obsidian.digging(player)
+                || player.tick() < fallingBreakUntil
+                || player.health() <= 6 && player.tick() < overheadBreakUntil);
+        var defense = combat.defend(player, deferScan);
         if (inNether && (defense == null || combat.scanning(player))) {
             var seal = nether.sealBreach(player);
             if (seal != null) {
@@ -215,7 +239,7 @@ public final class SurvivalPolicy implements Policy {
             }
             return defense;
         }
-        var camp = shop.checkCamp(player);
+        var camp = lavaDanger ? null : shop.checkCamp(player);
         if (camp != null) {
             return camp;
         }
@@ -348,5 +372,19 @@ public final class SurvivalPolicy implements Policy {
         }
         var prepare = outfit.provisions(player);
         return prepare != null ? prepare : portal.step(player);
+    }
+
+    private static boolean nearbyOverworldLava(Observation player) {
+        if (!player.dimension().equals("minecraft:overworld") || player.y() >= 55) {
+            return false;
+        }
+        Pos feet = Pos.feet(player);
+        for (var face : player.view().blocks()) {
+            if (face.block().equals("minecraft:lava") && face.y() >= feet.y() && face.y() <= feet.y() + 2
+                    && Pos.of(face).distance(player) < 3.4) {
+                return true;
+            }
+        }
+        return false;
     }
 }
