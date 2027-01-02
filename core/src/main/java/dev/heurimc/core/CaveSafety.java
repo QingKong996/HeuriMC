@@ -337,6 +337,12 @@ final class CaveSafety {
                 return record(action, tick);
             }
         }
+        if (player.burning() && !player.inLava() && !lavaNearAhead(player, feet, x, z)
+                && (waterBelow(player, x, feet.y(), z)
+                || waterBelow(player, (int) Math.floor(player.x() + sx * 1.4), feet.y(),
+                (int) Math.floor(player.z() + sz * 1.4)))) {
+            return record(action, tick);
+        }
         return record(action.sneaking(), tick);
     }
 
@@ -841,6 +847,26 @@ final class CaveSafety {
         for (var face : player.view().blocks()) {
             if (face.x() == x && face.z() == z && face.y() <= feetY && face.y() >= feetY - 2
                     && face.block().equals("minecraft:water")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean waterBelow(Observation player, int x, int feetY, int z) {
+        for (var face : player.view().blocks()) {
+            if (face.x() == x && face.z() == z && face.y() <= feetY && face.y() >= feetY - 3
+                    && face.block().equals("minecraft:water")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean lavaNearAhead(Observation player, Pos feet, int x, int z) {
+        for (var face : player.view().blocks()) {
+            if (face.x() == x && face.z() == z && face.y() <= feet.y() && face.y() >= feet.y() - 3
+                    && face.block().equals("minecraft:lava")) {
                 return true;
             }
         }

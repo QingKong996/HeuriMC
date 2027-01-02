@@ -218,6 +218,12 @@ final class Outfit {
         if (rock >= 2 && !has(player, "_sword") && player.count(STONE_PICK) > 0) {
             return shop.craft(player, Recipe.STONE_SWORD);
         }
+        if (needShield && ingots == 0 && player.count("minecraft:raw_iron") > 0
+                && (shop.hasFurnace(player) || rock >= 8) && player.onGround() && !player.inWater()
+                && Smelting.capacity(player) >= 1
+                && player.count(Crafting::planks) + GatherWood.logs(player) * 4 >= 6) {
+            return shop.smelt(player, "minecraft:raw_iron", 1);
+        }
         if (!underground) {
             if (huntingStart == 0) {
                 huntingStart = player.tick();

@@ -1002,12 +1002,19 @@ final class OreMiner {
                 }
             }
             if (turnsAtFeet >= 8 && feet.y() >= 58 && player.onGround() && !player.inWater() && !player.inLava()) {
-                surfaceEscapeFrom = feet;
-                surfaceEscapeUntil = player.tick() + 180;
-                turnsAtFeet = 0;
-                stalled = 0;
-                nextDescent = player.tick() + 180;
-                return surfaceEscape.step(player);
+                if (surfaceEscapeFrom != null && surfaceEscapeFrom.distance(player) < 1.5) {
+                    surfaceEscapeFails++;
+                } else {
+                    surfaceEscapeFails = 0;
+                }
+                if (surfaceEscapeFails < 2) {
+                    surfaceEscapeFrom = feet;
+                    surfaceEscapeUntil = player.tick() + 180;
+                    turnsAtFeet = 0;
+                    stalled = 0;
+                    nextDescent = player.tick() + 180;
+                    return surfaceEscape.step(player);
+                }
             }
             if (turnsAtFeet >= 8 && player.onGround() && !player.inWater() && !player.inLava()
                     && player.find(Mining::filler) != null

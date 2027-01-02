@@ -51,6 +51,11 @@ final class Obsidian {
     private int resumeUntil;
     private int reserveUntil;
     private Pos reserveSite;
+    private Pos sealAbortTarget;
+    private int sealAborts;
+    private double approachX = Double.NaN;
+    private double approachZ = Double.NaN;
+    private int approachStall;
 
     void remember(Observation player) {
         if (player.y() < 30 && player.count(PICK) == 0 && player.count(OBSIDIAN) < 10) {
@@ -87,6 +92,18 @@ final class Obsidian {
             if (lavaAtFace(player)) {
                 var emergency = seal.step(player);
                 if (emergency != null) {
+                    if (target != null) {
+                        if (target.equals(sealAbortTarget)) {
+                            if (++sealAborts >= 2) {
+                                skipped.put(target, player.tick() + 900);
+                                sealAborts = 0;
+                                sealAbortTarget = null;
+                            }
+                        } else {
+                            sealAbortTarget = target;
+                            sealAborts = 1;
+                        }
+                    }
                     source = null;
                     draining = 0;
                     target = null;
@@ -361,6 +378,9 @@ final class Obsidian {
             failedSpot = null;
             route.found(player);
             approachUntil = now + 34;
+            approachX = player.x();
+            approachZ = player.z();
+            approachStall = 0;
             deadline = now + 319;
             picked = player.count(OBSIDIAN);
             mining = false;
@@ -669,7 +689,18 @@ final class Obsidian {
         if (target.matches(hit) && hit.block().equals(OBSIDIAN)) {
             if (!mining && player.tick() < approachUntil && player.onGround() && target.distance(player) > 1.2
                     && (target.y() == feet.y() - 1 || target.y() == feet.y()) && !Explore.unsafe(player, aim.yaw())) {
-                return aim.move(true, false).sneaking();
+                if (!Double.isNaN(approachX) && Math.hypot(player.x() - approachX, player.z() - approachZ) < 0.05) {
+                    if (++approachStall >= 8) {
+                        approachUntil = player.tick();
+                    }
+                } else {
+                    approachX = player.x();
+                    approachZ = player.z();
+                    approachStall = 0;
+                }
+                if (player.tick() < approachUntil) {
+                    return aim.move(true, false).sneaking();
+                }
             }
             mining = true;
             pickupUntil = player.tick() + 45;

@@ -240,6 +240,18 @@ final class Combat {
     }
 
     Controls defend(Observation player, boolean deferScan) {
+        var action = defendInner(player, deferScan);
+        if (action != null && player.inWater() && action.click() == null) {
+            boolean jump = action.jump() || action.use() || player.air() < 290 || player.y() < 62.2;
+            if (action.sneak() || jump != action.jump()) {
+                return new Controls(action.yaw(), action.pitch(), action.forward(), action.backward(),
+                        jump, action.sprint(), false, action.attack(), action.use(), action.hotbar(), null);
+            }
+        }
+        return action;
+    }
+
+    private Controls defendInner(Observation player, boolean deferScan) {
         if (player.health() < health) {
             float damage = health - player.health();
             boolean freezeTick = player.freezing() && damage <= 2.2f && !immediateThreat(player);
@@ -599,6 +611,7 @@ final class Combat {
                         && player.tick() < creeperRetreatUntil + 62
                         && (player.tick() >= meleeUntil
                         && (entity.distance(player) > 3.4 && entity.hitY() > player.eyeY() + 2
+                        || cave && entity.distance(player) > 3.4 && entity.hitY() > player.eyeY() + 0.9
                         || cave && entity.distance(player) > 4.6 && entity.hitY() > player.eyeY() + 0.6)
                         || entity.distance(player) > 3.2 && entity.hitY() < player.y() - 1.0)) {
                     continue;
@@ -722,7 +735,10 @@ final class Combat {
         } else if (player.tick() < protectUntil && lastCreeper != null && (!player.inWater() || shield)
                 && player.equipped("minecraft:shield") && lastCreeper.distance(player) < 5.5) {
             var aim = lastCreeper.aim(player);
-            if (guardArchers) {
+            if (cave && !player.inWater() && lastCreeper.hitY() > player.eyeY() + 0.5
+                    && lastCreeper.distance(player) < 4.5 && player.tick() >= protectUntil - 13) {
+                aim = Controls.look(aim.yaw() + 180, 10);
+            } else if (guardArchers) {
                 aim = archers.coverBlast(player, aim);
             }
             var equip = guardArchers ? prepareShield(player, aim) : arm(player);
@@ -1028,6 +1044,9 @@ final class Combat {
         if (nearest <= 3 || threat == null || !ranged(threat.type())) {
             drawingAt = null;
         }
+        if (!nether && player.inWater() && splashPotion != null && player.health() <= 10 && player.air() >= 220) {
+            return flee(player, splashPotion, 40);
+        }
         if (!nether && !player.inWater() && creeper == null && !nearbyCreeper
                 && player.tick() >= witchRushUntil) {
             if (nearbyWitch != null && (player.health() <= 10
@@ -1047,12 +1066,17 @@ final class Combat {
         if (!nether && !shieldHit && player.tick() - struckAt <= 2 && !player.burning() && !player.inLava()
                 && creeper == null && !nearbyCreeper
                 && (threat != null && nearest > 3.2 && !ranged(threat.type()) && player.onGround() && !player.inWater()
-                || shield && threat == null && waterSurface && lastHitDamage >= 2.5f)) {
+                || shield && threat == null && waterSurface && lastHitDamage >= 2.5f
+                || shield && !player.inWater() && player.onGround()
+                && player.tick() == struckAt && player.tick() == guarding + 1
+                && lastHitDamage >= 1.5f && threat != null && ranged(threat.type())
+                && !threat.type().equals("minecraft:pillager"))) {
             rearTurnYaw = player.yaw() + 180;
             rearTurnUntil = player.tick() + 5;
         }
         if (!nether && player.tick() < rearTurnUntil && creeper == null && !nearbyCreeper
-                && (threat == null || nearest > 3.2) && (player.onGround() && !player.inWater() || shield && waterSurface)) {
+                && (threat == null || nearest > 3.2 || ranged(threat.type()))
+                && (player.onGround() && !player.inWater() || shield && waterSurface)) {
             var look = Controls.look(rearTurnYaw, 10).move(false, player.inWater());
             if (shield) {
                 var equip = prepareShield(player, look);
@@ -1184,10 +1208,11 @@ final class Combat {
                 return look;
             }
             if (cave && shield && player.onGround() && !player.inWater() && !player.burning()
-                    && !player.inLava() && player.health() <= 4.0 && player.food() >= 18
-                    && player.tick() - struckAt < 90
+                    && !player.inLava() && player.health() <= 4.5
+                    && (player.food() >= 18 && player.tick() - struckAt < 90
                     && lastHitDamage > 1.15f && lastHitDamage < 8.0f
-                    && (player.tick() - lastHostileSeen <= 80 || archers.recent(player))) {
+                    && (player.tick() - lastHostileSeen <= 80 || archers.recent(player))
+                    || archers.recentBlock(player))) {
                 var look = Controls.look(player.yaw() + 65, 10);
                 var equip = prepareShield(player, look);
                 if (equip != null) {
@@ -1246,7 +1271,7 @@ final class Combat {
                     }
                 }
                 // On an upper or lower ledge the creeper may never move or start its fuse at this distance.
-                boolean standoff = cave && !mixed && nearest >= 2.9 && nearest <= 3.2
+                boolean standoff = cave && !mixed && nearest >= 2.9
                         && !threat.equals(player.view().targeted()) && aim.pitch() < -12;
                 boolean belowLedge = nearest > 3.0 && threat.hitY() < player.y() - 1.0 && aim.pitch() > 42
                         && !threat.equals(player.view().targeted());
@@ -2329,7 +2354,7 @@ final class Combat {
         boolean owShield = player.dimension().equals("minecraft:overworld") && player.equipped("minecraft:shield");
         boolean criticalRegen = owShield && player.health() <= 4.5 && player.food() >= 18;
         boolean criticalRegenArcher = archer && player.dimension().equals("minecraft:overworld")
-                && player.health() <= 3.5 && (player.food() >= 18 || archers.crowded(player));
+                && player.health() <= 3.5 && (player.food() >= 18 || archers.crowded(player) && distance > 2.2);
         boolean holdForArcher = owShield && !archer && player.health() <= 7.0
                 && archers.recent(player) && archers.hold(player, lastHit);
         if (hittable) {

@@ -483,23 +483,30 @@ final class Explore {
         if (now < pitCooldown) {
             return null;
         }
-        if (!Pillar.recordWalls(player, feet, pitWalls)) {
-            pitSurveying = false;
-            pitStuck = 0;
-            pitCooldown = now + 120;
-            return null;
-        }
-        int goal = Pillar.pitRim(feet, pitWalls, 1);
+        int goal = 0;
         boolean widePit = false;
-        if (goal <= feet.y()) {
-            pitStuck = 0;
-            int areaGoal = Pillar.pitRim(pitArea, pitAreaWalls, 1);
-            if (areaGoal > feet.y() && areaGoal <= feet.y() + 6 && pitAreaTicks >= 80) {
-                goal = areaGoal;
-                widePit = true;
-            } else if (pitAreaTicks >= 150 && feet.y() >= 58) {
+        if (!Pillar.recordWalls(player, feet, pitWalls)) {
+            if (pitAreaTicks >= 150 && feet.y() >= 52 && !roofDirectlyAbove(player, feet)) {
                 goal = feet.y() + 2;
                 widePit = true;
+            } else {
+                pitSurveying = false;
+                pitStuck = 0;
+                pitCooldown = now + 120;
+                return null;
+            }
+        } else {
+            goal = Pillar.pitRim(feet, pitWalls, 1);
+            if (goal <= feet.y()) {
+                pitStuck = 0;
+                int areaGoal = Pillar.pitRim(pitArea, pitAreaWalls, 1);
+                if (areaGoal > feet.y() && areaGoal <= feet.y() + 6 && pitAreaTicks >= 80) {
+                    goal = areaGoal;
+                    widePit = true;
+                } else if (pitAreaTicks >= 150 && feet.y() >= 52) {
+                    goal = feet.y() + 2;
+                    widePit = true;
+                }
             }
         }
         if (goal <= feet.y()) {
@@ -550,6 +557,16 @@ final class Explore {
         pitDeadline = now + 240;
         pitLift = new Pillar();
         return pitLift.rise(player, stack);
+    }
+
+    private static boolean roofDirectlyAbove(Observation player, Pos feet) {
+        for (var face : player.view().blocks()) {
+            if (face.x() == feet.x() && face.z() == feet.z() && face.y() > feet.y() && face.y() <= feet.y() + 6
+                    && !face.block().endsWith("_leaves")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean softPitWall(String block) {

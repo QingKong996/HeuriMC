@@ -292,6 +292,10 @@ final class ArcherGuard {
         return player.tick() - lastSeen <= 16;
     }
 
+    boolean recentBlock(Observation player) {
+        return player.tick() - blocked <= 65;
+    }
+
     boolean crowded(Observation player) {
         return player.tick() < crowdedUntil;
     }
@@ -418,8 +422,10 @@ final class ArcherGuard {
     boolean safeReloadMeal(Observation player) {
         int now = player.tick();
         boolean finishing = mealAt >= blocked && now == lastBite + 1 && now - mealAt <= 32;
+        boolean crit = player.health() <= 4.5;
         return skeleton != null && now - blocked >= 2 && now - blocked < 42 && now >= crowdedUntil
-                && now >= closeShotUntil && now - pillagerSeen > 16 && (finishing || now - skeletonSeen <= 12)
+                && now >= closeShotUntil && now - pillagerSeen > 16
+                && (finishing || now - skeletonSeen <= (crit ? 60 : 12))
                 && player.onGround() && !player.inWater() && !player.inLava() && !player.burning()
                 && player.health() <= 8 && player.food() < 18 && Food.ready(player) > 0
                 && skeleton.distance(player) > (player.health() <= 6 && now - blocked <= 10 ? 1.8 : 3.5)
@@ -434,7 +440,8 @@ final class ArcherGuard {
         }
         // A slot switch and a full meal must fit before the shield needs to come back up.
         if (mealAt < blocked) {
-            if (now - blocked > 9 || now - skeletonSeen > 8) {
+            boolean crit = player.health() <= 4.5;
+            if (now - blocked > (crit ? 14 : 9) || now - skeletonSeen > (crit ? 60 : 8)) {
                 return null;
             }
             var food = player.find(item -> Food.edible(item) && !Food.raw(item) && !item.equals("minecraft:golden_apple"));

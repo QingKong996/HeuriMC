@@ -12,6 +12,7 @@ final class LavaEscape {
     private record SeenFace(Pos wall, Pos place, String block, String face, int until) {}
 
     private final Map<Pos, Integer> dryBanks = new HashMap<>();
+    private final Map<Pos, Integer> waterPools = new HashMap<>();
     private final Map<Pos, Integer> magmaBanks = new HashMap<>();
     private final Map<Pos, SeenFace> wallFaces = new HashMap<>();
     private final Map<Pos, Integer> solidBlocks = new HashMap<>();
@@ -55,6 +56,7 @@ final class LavaEscape {
         lift = null;
         liftAfter = 0;
         dryBanks.clear();
+        waterPools.clear();
         magmaBanks.clear();
         wallFaces.clear();
         solidBlocks.clear();
@@ -208,6 +210,7 @@ final class LavaEscape {
             lavaSurfaceY = Integer.MIN_VALUE;
             totalPlaceFails = 0;
             dryBanks.clear();
+            waterPools.clear();
             magmaBanks.clear();
             wallFaces.clear();
             solidBlocks.clear();
@@ -320,7 +323,9 @@ final class LavaEscape {
             return climbToward(player, bank, false, true);
         }
         // A crouched landing on adjacent magma beats aiming through a wall for a distant bank.
-        Pos dry = bestBank(player, dryBanks, 7.0);
+        Pos waterPool = inLava && player.dimension().equals("minecraft:overworld")
+                ? bestWater(player, 6.0) : null;
+        Pos dry = waterPool != null ? waterPool : bestBank(player, dryBanks, 7.0);
         Pos magma = bestBank(player, magmaBanks, 7.0);
         boolean beside = magma != null && magma.y() == lavaSurfaceY && magma.distance(player) < 1.4
                 && (dry == null || dry.distance(player) > 1.5)
@@ -341,6 +346,7 @@ final class LavaEscape {
         if (bank != null && !bankIsMagma && now < bankUntil) {
             if (inLava && player.horizontalCollision() && !climbing && ++stuckTicks > 8) {
                 dryBanks.remove(bank);
+                waterPools.remove(bank);
                 bank = null;
                 stuckTicks = 0;
             } else {
@@ -621,6 +627,7 @@ final class LavaEscape {
         int now = player.tick();
         if (now % 16 == 0) {
             dryBanks.values().removeIf(u -> u <= now);
+            waterPools.values().removeIf(u -> u <= now);
             magmaBanks.values().removeIf(u -> u <= now);
             wallFaces.values().removeIf(f -> f.until() <= now);
             failedPlaces.values().removeIf(u -> u <= now);
@@ -642,7 +649,14 @@ final class LavaEscape {
                     dryBanks.remove(pos.offset(0, -2, 0));
                 }
                 magmaBanks.remove(pos);
+                waterPools.remove(pos);
                 solidBlocks.remove(pos);
+                continue;
+            }
+            if (block.equals("minecraft:water") && player.dimension().equals("minecraft:overworld")
+                    && pos.distance(player) <= 6.5 && Math.abs(pos.y() - player.y()) <= 2.5) {
+                waterPools.put(pos, now + 70);
+                lavaCells.remove(pos);
                 continue;
             }
             if (!Mining.liquid(block) && (!Mining.vegetation(block) || block.endsWith("_leaves"))) {
@@ -677,6 +691,28 @@ final class LavaEscape {
         double aimZ = (sf.wall().z() + sf.place().z() + 1) * 0.5;
         double aimY = player.eyeY() > sf.wall().y() + 0.9 ? sf.wall().y() + 0.94 : sf.wall().y() + 0.55;
         return Math.hypot(Math.hypot(aimX - player.x(), aimZ - player.z()), aimY - player.eyeY());
+    }
+
+    private Pos bestWater(Observation player, double maxDist) {
+        int now = player.tick();
+        Pos best = null;
+        double bestDist = maxDist;
+        for (var entry : waterPools.entrySet()) {
+            if (entry.getValue() <= now) {
+                continue;
+            }
+            Pos p = entry.getKey();
+            if (p.y() > player.y() + 1.1 || p.y() < player.y() - 2.1
+                    || lavaCells.getOrDefault(p, 0) > now) {
+                continue;
+            }
+            double d = p.distance(player);
+            if (d < bestDist) {
+                bestDist = d;
+                best = p;
+            }
+        }
+        return best;
     }
 
     private Pos bestBank(Observation player, Map<Pos, Integer> map, double maxDist) {

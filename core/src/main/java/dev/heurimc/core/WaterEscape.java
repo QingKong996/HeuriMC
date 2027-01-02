@@ -353,6 +353,7 @@ final class WaterEscape {
                 return aim.move(false, afloat);
             }
             if (hit != null && !Mining.liquid(hit.block())
+                    && hit.x() == ledge.x() && hit.z() == ledge.z()
                     && hit.y() >= Math.min(ledge.y(), (int) Math.floor(player.y()) + 1)
                     && Pos.of(hit).distance(player) < 2.3 && !pocket.nearLava(player, Pos.of(hit))
                     && (Mining.pick(player) != null || !WaterPocket.hardBlock(hit.block()))) {

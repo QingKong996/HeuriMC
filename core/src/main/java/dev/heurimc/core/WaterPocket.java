@@ -1132,6 +1132,11 @@ final class WaterPocket {
                 return startSidestep(player);
             }
 
+            if (sameColBreaks >= 2 && ceilPos.x() == lastBreakX && ceilPos.z() == lastBreakZ
+                    && player.air() <= 20) {
+                skipped.put(ceilPos, player.tick() + 160);
+                return startSidestep(player);
+            }
             miningCeiling = ceilPos;
             miningTicks = 0;
             floatLowY = player.y();
@@ -1171,11 +1176,6 @@ final class WaterPocket {
             footholdScan = 0;
             scanFootholdCeil = null;
             floatLowY = player.y();
-            if (sameColBreaks >= 2 && player.air() <= 20) {
-                pocket = null;
-                skipped.put(doneCeil.offset(0, 1, 0), player.tick() + 160);
-                return startSidestep(player);
-            }
             return centerAndRise(player, pocket);
         }
         if (Mining.falling(hit.block()) && player.air() > 130 || hit.block().equals("minecraft:bedrock")
@@ -1197,8 +1197,7 @@ final class WaterPocket {
         }
         if (!player.onGround() && miningTicks >= 24 && floatingTooSlow(player, hit.block())
                 && !hasFloorInReach(miningCeiling)
-                && (player.air() >= 30 || deepHard(hit.block()) || miningTicks < 45
-                || findNearbyWall(player, miningCeiling) != null)
+                && (player.air() >= 30 || deepHard(hit.block()) || miningTicks < 45)
                 && (!Double.isNaN(floatLowY) && miningCeiling.y() - (floatLowY + 1.62) > 3.2 || miningTicks >= 95
                 || deepHard(hit.block()) && miningTicks >= 32)) {
             Pos nearWall = player.find(Mining::filler) != null ? findNearbyWall(player, miningCeiling) : null;
@@ -1500,6 +1499,9 @@ final class WaterPocket {
         double dist = ceiling.y() - player.eyeY();
         if (player.onGround()) {
             return dist > 4.1;
+        }
+        if (!hasFloorInReach(ceiling)) {
+            return dist > 2.3;
         }
         if (!Double.isNaN(floatLowY) && ceiling.y() - (floatLowY + 1.62) > 3.7) {
             return true;

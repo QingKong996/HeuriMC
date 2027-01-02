@@ -67,7 +67,7 @@ final class Pillar {
         if (player.tick() < surfaceUntil) {
             return null;
         }
-        if (player.tick() >= survey && player.onGround() && !player.inWater()) {
+        if (detour == null && sidesteps == 0 && player.tick() >= survey && player.onGround() && !player.inWater()) {
             var up = Controls.look(player.yaw(), -90);
             if (!Mining.aligned(player, up)) {
                 return up;

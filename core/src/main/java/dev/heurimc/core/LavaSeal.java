@@ -5,6 +5,7 @@ import java.util.Map;
 
 final class LavaSeal {
     private final Map<Pos, Integer> breaches = new HashMap<>();
+    private final Map<Pos, Integer> unsealable = new HashMap<>();
     private Pos opening;
     private int watchUntil;
     private Pos support;
@@ -201,6 +202,9 @@ final class LavaSeal {
             return closing;
         }
         int now = player.tick();
+        if (!unsealable.isEmpty() && now % 64 == 0) {
+            unsealable.values().removeIf(until -> until <= now);
+        }
         if (support == null && player.onGround() && !player.inLava() && now >= recheck) {
             Pos leak = nearbyLava(player);
             if (leak != null) {
@@ -225,6 +229,9 @@ final class LavaSeal {
             var away = Controls.look(threat.aim(player).yaw() + 180, 35);
             if (!Explore.unsafe(player, away.yaw())) {
                 return away.move(true, false).sneaking();
+            }
+            if (!player.dimension().equals("minecraft:the_nether")) {
+                unsealable.put(threat, now + 360);
             }
             threat = null;
         }
@@ -272,6 +279,7 @@ final class LavaSeal {
             if (block != null && !closed
                     && !player.dimension().equals("minecraft:the_nether")
                     && !breaches.containsKey(opening)) {
+                unsealable.put(opening, now + 360);
                 recheck = Math.max(recheck, now + 320);
             }
             support = null;
@@ -281,6 +289,7 @@ final class LavaSeal {
     }
 
     private Pos nearbyLava(Observation player) {
+        int now = player.tick();
         Pos feet = Pos.feet(player);
         Pos closest = null;
         double best = 2.15;
@@ -289,6 +298,9 @@ final class LavaSeal {
                 continue;
             }
             Pos pos = Pos.of(face);
+            if (unsealable.getOrDefault(pos, 0) > now) {
+                continue;
+            }
             double dist = pos.distance(player);
             if (dist < best && dist > 0.6) {
                 best = dist;
