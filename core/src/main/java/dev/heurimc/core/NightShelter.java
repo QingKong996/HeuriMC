@@ -162,7 +162,7 @@ final class NightShelter {
                 return null;
             }
             var stack = player.find(NightShelter::building);
-            return stack != null ? exit.rise(player, stack) : exit.climb(player);
+            return stack != null && now < dawn + 140 ? exit.rise(player, stack) : exit.climb(player);
         }
         if (now < digUntil && depth < 4 && coverUntil == 0) {
             if (depth > lastDepth) {

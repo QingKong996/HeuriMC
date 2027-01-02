@@ -67,7 +67,7 @@ final class WaterBucket {
     }
 
     private static Pos region(Pos source) {
-        return new Pos(source.x() >> 3, source.y(), source.z() >> 3);
+        return new Pos(source.x() >> 3, source.y() >> 3, source.z() >> 3);
     }
 
     private static boolean water(Observation.BlockFace face) {

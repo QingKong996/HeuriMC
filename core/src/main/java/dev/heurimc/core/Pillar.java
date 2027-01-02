@@ -34,6 +34,7 @@ final class Pillar {
     private int lavaBypassHeading;
     private int lavaBypassRuns;
     private int jumpFails;
+    private int placeFails;
     private Pos jumpBase;
     private int clearVineUntil;
 
@@ -212,6 +213,7 @@ final class Pillar {
             started = player.tick();
             detour = null;
             lastOverhead = null;
+            placeFails = 0;
         }
         Stack stack = player.find(Mining::filler);
         int planks = stack == null && player.dimension().equals("minecraft:overworld")
@@ -221,8 +223,10 @@ final class Pillar {
         if (spare != null && player.y() + boards >= 62) {
             stack = spare;
         }
-        int stallLimit = unarmedOverhead(player, feet) ? 380 : 130;
-        if (detour == null && player.onGround() && (stack == null || player.tick() - started > stallLimit)) {
+        int stallLimit = Mining.pick(player) == null ? 450 : 130;
+        if (detour == null && player.onGround()
+                && (stack == null || placeFails >= 3 || player.tick() - started > stallLimit)) {
+            placeFails = 0;
             int available = player.count("minecraft:crafting_table") > 0 && Mining.pickUses(player) > 12
                     ? planks : boards;
             if (bank != null && (stack != null || feet.y() != bank.y() || feet.equals(bank)
@@ -366,7 +370,11 @@ final class Pillar {
         if (player.onGround() && player.y() >= base.y() + 0.95) {
             base = Pos.feet(player);
             jumpFails = 0;
+            placeFails = 0;
             clearVineUntil = 0;
+        } else if (player.onGround() && placed > 0 && player.tick() - placed >= 5 && player.tick() - placed <= 20) {
+            placeFails++;
+            placed = -10;
         }
         if (player.onGround() && jumpUntil > 0 && player.tick() - placed >= 10) {
             if (base.equals(jumpBase)) {
@@ -384,6 +392,15 @@ final class Pillar {
                 base = Pos.feet(player);
                 centering = 0;
             } else {
+                if (player.horizontalCollision() && centering >= 16) {
+                    var obs = player.view().crosshair();
+                    if (obs != null && obs.y() >= base.y() - 1
+                            && (obs.block().endsWith("_fence") || obs.block().equals("minecraft:iron_bars")
+                            || obs.block().equals("minecraft:pointed_dripstone"))
+                            && Pos.of(obs).distance(player) < 2.2) {
+                        return Mining.breakBlock(player).sneaking();
+                    }
+                }
                 return base.aim(player).move(true, false).sneaking();
             }
         } else {
@@ -437,6 +454,9 @@ final class Pillar {
                     continue;
                 }
                 Pos pos = Pos.of(face);
+                if (obstructedStand(player, pos)) {
+                    continue;
+                }
                 double d = pos.distance(player);
                 if (d > 0.35 && d < nearest) {
                     nearest = d;
@@ -507,7 +527,8 @@ final class Pillar {
         }
         if (overhead && !Mining.liquid(hit.block())) {
             Pos ceiling = Pos.of(hit);
-            if (lastOverhead != null && ceiling.x() == lastOverhead.x() && ceiling.z() == lastOverhead.z()
+            if (lastOverhead == null && Mining.pick(player) == null
+                    || lastOverhead != null && ceiling.x() == lastOverhead.x() && ceiling.z() == lastOverhead.z()
                     && ceiling.y() > lastOverhead.y()) {
                 started = player.tick();
             }
@@ -559,18 +580,6 @@ final class Pillar {
         }
         heading = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 90 : 270) : (dz > 0 ? 180 : 0);
         return true;
-    }
-
-    private static boolean unarmedOverhead(Observation player, Pos feet) {
-        if (Mining.pick(player) != null) {
-            return false;
-        }
-        var hit = player.view().crosshair();
-        return hit != null && hit.x() == feet.x() && hit.z() == feet.z()
-                && hit.y() > feet.y() && hit.y() <= feet.y() + 3
-                && !Mining.liquid(hit.block())
-                && !hit.block().equals("minecraft:bedrock")
-                && !hit.block().endsWith("obsidian");
     }
 
     private Controls bypass(Observation player) {
@@ -656,6 +665,18 @@ final class Pillar {
             default -> {}
         }
         return Pos.aim(player, x, y, z);
+    }
+
+    private static boolean obstructedStand(Observation player, Pos floor) {
+        Pos foot = floor.offset(0, 1, 0);
+        Pos head = floor.offset(0, 2, 0);
+        for (var face : player.view().blocks()) {
+            if ((foot.matches(face) || head.matches(face))
+                    && !Mining.vegetation(face.block()) && !Mining.liquid(face.block())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean climbable(String block) {

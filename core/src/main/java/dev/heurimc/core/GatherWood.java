@@ -340,7 +340,7 @@ final class GatherWood {
                     }
                 }
             }
-            if (standingOnLeaf && (!highDrop || nearFloor)) {
+            if (standingOnLeaf && nearFloor) {
                 probe = below;
                 probeUntil = player.tick() + 23;
                 return Controls.look(player.yaw(), 90).sneaking();

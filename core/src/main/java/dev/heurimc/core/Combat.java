@@ -365,8 +365,8 @@ final class Combat {
                     }
                 }
             } else if (player.inWater()) {
-                if (!shield && player.air() >= 210
-                        && (fleeingArcher || player.health() <= 12
+                if ((!shield || fleeingWitch) && player.air() >= 210
+                        && (fleeingWitch || fleeingArcher || player.health() <= 12
                         || player.find(item -> item.endsWith("_sword")) == null)) {
                     colliding = player.horizontalCollision() ? colliding + 1 : 0;
                     if (escapeOrigin == null || escapeOrigin.distance(player) > 0.8) {
@@ -1074,13 +1074,15 @@ final class Combat {
                 || shield && threat == null && waterSurface && lastHitDamage >= 2.5f
                 || shield && !player.inWater() && player.onGround()
                 && player.tick() == struckAt && player.tick() == guarding + 1
-                && lastHitDamage >= 1.5f && threat != null && ranged(threat.type())
-                && !threat.type().equals("minecraft:pillager"))) {
+                && threat != null && !threat.type().equals("minecraft:pillager")
+                && (lastHitDamage >= 1.5f && ranged(threat.type())
+                || lastHitDamage >= 2.0f && !ranged(threat.type()) && nearest >= 1.2))) {
             rearTurnYaw = player.yaw() + 180;
             rearTurnUntil = player.tick() + 5;
         }
         if (!nether && player.tick() < rearTurnUntil && creeper == null && !nearbyCreeper
-                && (threat == null || nearest > 3.2 || ranged(threat.type()))
+                && (threat == null || nearest > 3.2 || ranged(threat.type())
+                || shield && !player.inWater() && player.onGround() && nearest >= 1.2)
                 && (player.onGround() && !player.inWater() || shield && waterSurface)) {
             var look = Controls.look(rearTurnYaw, 10).move(false, player.inWater());
             if (shield) {
@@ -1482,6 +1484,11 @@ final class Combat {
                     && !Explore.unsafe(player, aim.yaw());
             if (guardArchers) {
                 guarding = player.tick();
+            }
+            if (crowdedLow && cave && !player.inWater() && player.onGround()
+                    && !player.horizontalCollision()
+                    && !Explore.unsafe(player, aim.yaw() + 180)) {
+                return aim.retreat().interact().sneaking();
             }
             return piercedPillager && armed
                     ? aim.move(advance, advance && player.horizontalCollision()).run()

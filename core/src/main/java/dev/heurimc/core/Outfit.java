@@ -139,7 +139,8 @@ final class Outfit {
                 && shop.hasTable(player) && player.onGround() && Backpack.occupied(player) < 34) {
             return shop.craft(player, Recipe.STONE_SHOVEL);
         }
-        if (!bucket && player.count("minecraft:lava_bucket") > 0 && shop.hasFurnace(player)) {
+        if (!bucket && player.count("minecraft:lava_bucket") > 0 && shop.hasFurnace(player)
+                && player.onGround() && !player.inWater() && !player.inLava()) {
             var input = player.find(item -> item.equals("minecraft:raw_iron")
                     || item.equals("minecraft:cobblestone")
                     || item.equals("minecraft:cobbled_deepslate"));
@@ -180,6 +181,13 @@ final class Outfit {
                     if (player.count(Crafting::planks) >= 2) {
                         return shop.craft(player, Recipe.STICKS);
                     }
+                }
+            }
+            if (!obsidian && player.y() < 55 && Mining.pickUses(player) < 88) {
+                int woodStock = player.count(Crafting::planks) + GatherWood.logs(player) * 4;
+                if (!shop.hasTable(player) && woodStock < 4
+                        || player.count("minecraft:stick") < 2 && woodStock < 2) {
+                    return moreWood(player);
                 }
             }
             var armor = gear(player, ingots);

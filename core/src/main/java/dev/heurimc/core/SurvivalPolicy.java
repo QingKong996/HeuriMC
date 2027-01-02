@@ -49,7 +49,7 @@ public final class SurvivalPolicy implements Policy {
                 fallingBreakUntil = player.tick() + 15;
             }
             if (hit.y() > Pos.feet(player).y() + 1 && player.pitch() <= -70) {
-                overheadBreakUntil = player.tick() + 6;
+                overheadBreakUntil = player.tick() + 26;
             }
         } else {
             breaking = null;
@@ -288,7 +288,8 @@ public final class SurvivalPolicy implements Policy {
         if (eat != null) {
             return eat;
         }
-        var discard = overworld && obsidian.digging(player) ? null : backpack.tidy(player);
+        var discard = overworld && (obsidian.digging(player) || finishBreak && Mining.pick(player) == null)
+                ? null : backpack.tidy(player);
         if (discard != null) {
             return discard;
         }

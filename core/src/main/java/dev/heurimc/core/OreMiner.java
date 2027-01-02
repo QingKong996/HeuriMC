@@ -1017,6 +1017,35 @@ final class OreMiner {
             turnsAtFeet = 0;
             return escapePillar.rise(player, player.find(Mining::filler));
         }
+        if (loopTurns >= 16 && feet.y() < 58 && player.onGround() && !player.inWater() && !player.inLava()
+                && player.count(Mining::filler) >= 3) {
+            int now = player.tick();
+            int bestYaw = -1;
+            int bestCost = Integer.MAX_VALUE;
+            for (int off = 0; off < 360; off += 90) {
+                int yaw = (heading + off) % 360;
+                Pos cand = ahead(feet, yaw);
+                if (unsafeBank(cand, now) || hazardAhead(player, cand)) {
+                    continue;
+                }
+                int cost = blocked.getOrDefault(cand, 0);
+                if (cost < bestCost) {
+                    bestCost = cost;
+                    bestYaw = yaw;
+                }
+            }
+            if (bestYaw >= 0) {
+                heading = bestYaw;
+                Pos cand = ahead(feet, bestYaw);
+                blocked.remove(cand);
+                bridge = new Passage();
+                bridge.start(player, cand.x() + 0.5, cand.z() + 0.5);
+                loopTurns = 0;
+                turnsAtFeet = 0;
+                stalled = 0;
+                return player.still().sneaking();
+            }
+        }
         if (turnsAtFeet >= 4) {
             relocate.markBad(feet, player.tick());
             if (relocate.begin(player, feet, true)) {

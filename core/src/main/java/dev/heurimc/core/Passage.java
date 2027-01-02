@@ -11,6 +11,7 @@ final class Passage {
     private int dx, dz;
     private int until;
     private int waitUntil;
+    private int centerTicks;
     private int drop;
     private boolean surface;
     private boolean level;
@@ -40,8 +41,9 @@ final class Passage {
         dz = alongX ? 0 : (int) Math.signum(south);
         next = start.offset(dx, 0, dz);
         step = Step.CENTER;
-        until = player.tick() + (Mining.pick(player) == null ? 460 : 155);
+        until = player.tick() + (Mining.pick(player) == null ? 720 : 155);
         waitUntil = 0;
+        centerTicks = 0;
         gap = null;
         drop = 0;
         surface = false;
@@ -61,7 +63,7 @@ final class Passage {
             return player.still().sneaking();
         }
         if (step == Step.CENTER) {
-            if (start.distance(player) > 0.23) {
+            if (start.distance(player) > 0.23 && (!player.horizontalCollision() || ++centerTicks <= 14)) {
                 return start.aim(player).move(true, false).sneaking();
             }
             step = Step.HEAD;
@@ -194,6 +196,7 @@ final class Passage {
     private static boolean removable(BlockFace face) {
         String block = face.block();
         return Mining.vegetation(block) || block.equals("minecraft:iron_bars") || block.endsWith("_door")
+                || block.endsWith("_fence") || block.equals("minecraft:pointed_dripstone")
                 || Navigator.dryGround(block) && !block.equals("minecraft:bedrock") && !block.endsWith("obsidian");
     }
 }

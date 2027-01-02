@@ -618,12 +618,17 @@ final class ArcherGuard {
                 && blocked < firstSeen && now - firstSeen < 45) {
             return true;
         }
+        if (sinceBlock >= (vulnerable ? 41 : 48) && sinceBlock <= 70) {
+            return true;
+        }
+        if (now < crowdedUntil && player.health() <= 5.0 && sinceBlock < 22) {
+            return true;
+        }
         // Leave time to raise the shield again before the next shot, even at melee range.
         if (now - Math.max(firstSeen, lastHit) > 54) {
             return false;
         }
         return now - firstSeen < (vulnerable ? 16 : 8) && blocked < firstSeen
-                || sinceBlock < (vulnerable ? 14 : 4)
-                || sinceBlock >= (vulnerable ? 41 : 48) && sinceBlock <= 70;
+                || sinceBlock < (vulnerable ? 14 : 4);
     }
 }

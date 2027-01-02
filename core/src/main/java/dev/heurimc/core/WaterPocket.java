@@ -57,6 +57,7 @@ final class WaterPocket {
     private float sidestepYaw;
     private boolean sidestepNoJump;
     private int sidestepSteps;
+    private int sidestepBoxed;
     private Pos sidestepOrigin;
     private int sidestepLastTick = -100;
     private Pos platTarget;
@@ -117,6 +118,7 @@ final class WaterPocket {
         sidestepUntil = 0;
         sidestepYaw = 0;
         sidestepSteps = 0;
+        sidestepBoxed = 0;
         sidestepOrigin = null;
         platTarget = null;
         platAnchor = null;
@@ -158,6 +160,7 @@ final class WaterPocket {
         footholdScan = 0;
         sidestepUntil = 0;
         sidestepSteps = 0;
+        sidestepBoxed = 0;
         sidestepOrigin = null;
         if (pendingKind == PendingKind.FOOTHOLD || pendingKind == PendingKind.EXIT_LEDGE) {
             clearPending();
@@ -457,7 +460,7 @@ final class WaterPocket {
             }
         }
 
-        var filler = player.find(Mining::filler);
+        var filler = platformFiller(player);
         if (filler == null) {
             clearPlatTarget();
             platScan = 0;
@@ -961,6 +964,7 @@ final class WaterPocket {
             highHops = 0;
             highWindowUntil = 0;
             sidestepUntil = 0;
+            sidestepBoxed = 0;
             if (pendingKind == PendingKind.FOOTHOLD) {
                 clearPending();
             }
@@ -1134,7 +1138,8 @@ final class WaterPocket {
             }
 
             if (sameColBreaks >= 2 && ceilPos.x() == lastBreakX && ceilPos.z() == lastBreakZ
-                    && player.air() <= 20) {
+                    && player.air() <= 20 && hardBlock(hit.block())
+                    && !player.horizontalCollision() && sidestepBoxed < 4) {
                 skipped.put(ceilPos, player.tick() + 160);
                 return startSidestep(player);
             }
@@ -1198,8 +1203,8 @@ final class WaterPocket {
         }
         if (!player.onGround() && miningTicks >= 24 && floatingTooSlow(player, hit.block())
                 && !hasFloorInReach(miningCeiling)
-                && (player.air() >= 30 || deepHard(hit.block()) || miningTicks < 45)
-                && (!Double.isNaN(floatLowY) && miningCeiling.y() - (floatLowY + 1.62) > 3.2 || miningTicks >= 95
+                && (player.air() >= 30 || deepHard(hit.block()) || miningTicks < 75)
+                && (!Double.isNaN(floatLowY) && miningCeiling.y() - (floatLowY + 1.62) > 1.5 || miningTicks >= 95
                 || deepHard(hit.block()) && miningTicks >= 32)) {
             Pos nearWall = player.find(Mining::filler) != null ? findNearbyWall(player, miningCeiling) : null;
             skipped.put(miningCeiling, player.tick() + 240);
@@ -1386,7 +1391,7 @@ final class WaterPocket {
         if (player.y() < foothold.y() + 1.02) {
             return Controls.look(player.yaw(), -45).move(false, true);
         }
-        var filler = player.find(Mining::filler);
+        var filler = platformFiller(player);
         if (filler == null) {
             foothold = null;
             return null;
@@ -1427,6 +1432,11 @@ final class WaterPocket {
     private Controls startSidestep(Observation player, boolean jump) {
         int now = player.tick();
         boolean stalled = sidestepOrigin != null && sidestepOrigin.distance(player) < 0.85;
+        if (stalled || player.horizontalCollision()) {
+            sidestepBoxed++;
+        } else if (sidestepOrigin != null) {
+            sidestepBoxed = 0;
+        }
         if (now - sidestepLastTick > 40 || sidestepOrigin == null
                 || player.horizontalCollision() || stalled || ++sidestepSteps >= 4) {
             sidestepYaw = (sidestepOrigin == null ? player.yaw() : sidestepYaw) + 90;
@@ -1460,6 +1470,18 @@ final class WaterPocket {
         return false;
     }
 
+    private static Observation.Stack platformFiller(Observation player) {
+        var filler = player.find(Mining::filler);
+        if (filler != null || Mining.pick(player) != null) {
+            return filler;
+        }
+        filler = player.find(item -> item.equals("minecraft:sandstone") || item.equals("minecraft:red_sandstone"));
+        if (filler != null) {
+            return filler;
+        }
+        return player.count(Crafting::planks) >= 2 ? player.find(Crafting::planks) : null;
+    }
+
     private static boolean floatingTooSlow(Observation player, String block) {
         if (block.equals("minecraft:ice") || block.equals("minecraft:frosted_ice")
                 || block.equals("minecraft:packed_ice") || block.endsWith("_leaves")
@@ -1470,11 +1492,10 @@ final class WaterPocket {
             return player.find(item -> item.endsWith("_shovel")) == null;
         }
         var pick = Mining.pick(player);
-        if (pick == null || deepHard(block)) {
-            return true;
+        if (pick != null && pick.item().equals("minecraft:diamond_pickaxe")) {
+            return deepHard(block);
         }
-        return !pick.item().equals("minecraft:diamond_pickaxe")
-                && !pick.item().equals("minecraft:iron_pickaxe");
+        return true;
     }
 
     private static boolean deepHard(String block) {

@@ -66,6 +66,7 @@ final class Explore {
     private int pitStuck;
     private Pos pitArea;
     private final int[] pitAreaWalls = new int[4];
+    private int pitHighMask;
     private int pitAreaTicks;
     private int pitLastTick = -100;
     private boolean pitSurveying;
@@ -234,7 +235,7 @@ final class Explore {
             consider(player);
             double step = Math.clamp(player.view().horizontalFov() * 0.8, 12, 72);
             scan = Math.max(0, scan - step);
-            nextScan = walkTicks + (trees && hasExpedition && stuck == 0 ? 64 : 42);
+            nextScan = walkTicks + ((trees || seekWater) && hasExpedition && stuck == 0 ? 64 : 42);
             if (scan == 0) {
                 heading = candidate;
                 if (!hasExpedition || trees && candidateFoliage) {
@@ -452,6 +453,7 @@ final class Explore {
                 || Math.abs(pitArea.y() - feet.y()) > 2) {
             pitArea = feet;
             java.util.Arrays.fill(pitAreaWalls, 0);
+            pitHighMask = 0;
             pitAreaTicks = 0;
             pitSurveying = false;
         }
@@ -461,7 +463,22 @@ final class Explore {
             int dx = face.x() - pitArea.x();
             int dz = face.z() - pitArea.z();
             int dy = face.y() - pitArea.y();
-            if (dy < 1 || dy > 6 || !Navigator.dryGround(face.block())) {
+            if (dy < 1 || dy > 8 || !Navigator.dryGround(face.block())) {
+                continue;
+            }
+            if (!face.block().endsWith("_leaves") && Math.abs(dx) <= 4 && Math.abs(dz) <= 4) {
+                if (dx > 0) {
+                    pitHighMask |= 1;
+                } else if (dx < 0) {
+                    pitHighMask |= 2;
+                }
+                if (dz > 0) {
+                    pitHighMask |= 4;
+                } else if (dz < 0) {
+                    pitHighMask |= 8;
+                }
+            }
+            if (dy > 6) {
                 continue;
             }
             if (dx > 0 && dx <= 2 && Math.abs(dz) <= 1) {
@@ -483,10 +500,11 @@ final class Explore {
         if (now < pitCooldown) {
             return null;
         }
+        int highSides = Integer.bitCount(pitHighMask);
         int goal = 0;
         boolean widePit = false;
         if (!Pillar.recordWalls(player, feet, pitWalls)) {
-            if (pitAreaTicks >= 150 && feet.y() >= 52 && !roofDirectlyAbove(player, feet)) {
+            if (pitAreaTicks >= 150 && feet.y() >= 52 && highSides >= 1 && !roofDirectlyAbove(player, feet)) {
                 goal = feet.y() + 2;
                 widePit = true;
             } else {
@@ -503,7 +521,7 @@ final class Explore {
                 if (areaGoal > feet.y() && areaGoal <= feet.y() + 6 && pitAreaTicks >= 80) {
                     goal = areaGoal;
                     widePit = true;
-                } else if (pitAreaTicks >= 150 && feet.y() >= 52) {
+                } else if (pitAreaTicks >= 150 && feet.y() >= 52 && highSides >= 1) {
                     goal = feet.y() + 2;
                     widePit = true;
                 }
@@ -520,22 +538,34 @@ final class Explore {
             stack = player.find(Mining::falling);
         }
         if (stack == null) {
+            boolean allowHard = pitAreaTicks >= 180;
             var hit = player.view().crosshair();
-            if (hit != null && softPitWall(hit.block()) && hit.y() >= feet.y() && hit.y() <= feet.y() + 1
+            if (hit != null && (softPitWall(hit.block()) || allowHard && hardPitWall(hit.block()))
+                    && hit.y() >= feet.y() && hit.y() <= feet.y() + 1
                     && Pos.of(hit).distance(player) < 2.4) {
-                var shovel = player.find(item -> item.endsWith("_shovel"));
-                if (shovel != null && shovel.slot() != player.selectedSlot()) {
-                    return Crafting.equip(player, shovel.slot());
+                if (softPitWall(hit.block())) {
+                    var shovel = player.find(item -> item.endsWith("_shovel"));
+                    if (shovel != null && shovel.slot() != player.selectedSlot()) {
+                        return Crafting.equip(player, shovel.slot());
+                    }
+                    return player.still().mine();
                 }
-                return player.still().mine();
+                return Mining.breakBlock(player);
             }
+            Observation.BlockFace fallback = null;
             for (var face : player.view().blocks()) {
-                if (softPitWall(face.block()) && face.y() >= feet.y() && face.y() <= feet.y() + 1
+                if (face.y() >= feet.y() && face.y() <= feet.y() + 1
                         && Math.abs(face.x() - feet.x()) + Math.abs(face.z() - feet.z()) == 1) {
-                    return Pos.of(face).aim(player);
+                    if (softPitWall(face.block())) {
+                        return Pos.of(face).aim(player);
+                    }
+                    if (allowHard && hardPitWall(face.block())
+                            && (fallback == null || face.y() > fallback.y())) {
+                        fallback = face;
+                    }
                 }
             }
-            return null;
+            return fallback != null ? Pos.of(fallback).aim(player) : null;
         }
         var up = Controls.look(player.yaw(), -90);
         if (!Mining.aligned(player, up)) {
@@ -576,6 +606,10 @@ final class Explore {
                  "minecraft:snow_block", "minecraft:mud", "minecraft:clay", "minecraft:podzol" -> true;
             default -> false;
         };
+    }
+
+    private static boolean hardPitWall(String block) {
+        return Navigator.dryGround(block) && !block.equals("minecraft:bedrock") && !block.endsWith("obsidian");
     }
 
     private Controls clearPath(Observation player) {

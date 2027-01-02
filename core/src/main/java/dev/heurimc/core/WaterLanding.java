@@ -24,8 +24,7 @@ final class WaterLanding {
         }
         var hit = player.view().crosshair();
         if (water != null) {
-            if (!player.onGround() && !player.inWater() && player.tick() >= placedAt + 2
-                    && player.count("minecraft:water_bucket") > 0) {
+            if (player.tick() >= placedAt + 2 && player.count("minecraft:water_bucket") > 0) {
                 water = null;
                 useAfter = 0;
             } else {
@@ -80,21 +79,21 @@ final class WaterLanding {
         double x = player.x() + vx * eta;
         double z = player.z() + vz * eta;
         var down = Pos.aim(player, x, player.y() - 2.5, z);
-        var ground = hit;
-        if ((ground == null || !"up".equals(ground.face()) || !Navigator.dryGround(ground.block())
-                || !overlaps(ground, x, z))
-                && player.pitch() > 62) {
-            ground = null;
-            double best = 1.6;
+        var ground = (hit != null && "up".equals(hit.face()) && Navigator.dryGround(hit.block())
+                && overlaps(hit, x, z)) ? hit : null;
+        if (player.pitch() > 52) {
+            double bestDist = ground == null ? Double.POSITIVE_INFINITY
+                    : Math.hypot(ground.x() + 0.5 - x, ground.z() + 0.5 - z);
             for (var face : player.view().blocks()) {
                 if ("up".equals(face.face()) && Navigator.dryGround(face.block())
-                        && player.y() > face.y()) {
+                        && player.y() > face.y() && overlaps(face, x, z)) {
                     double eyeDist = Math.hypot(Math.hypot(face.x() + 0.5 - player.x(), face.z() + 0.5 - player.z()),
                             face.y() + 1.0 - player.eyeY());
                     double d = Math.hypot(face.x() + 0.5 - x, face.z() + 0.5 - z);
-                    // A higher shelf beside our trajectory can enter reach one tick before the landing.
-                    if (eyeDist <= 4.48 && d < best && overlaps(face, x, z)) {
-                        best = d;
+                    // A higher overlapping ledge intercepts the player's feet before any deeper floor.
+                    if (eyeDist <= 4.48 && (ground == null || face.y() > ground.y()
+                            || face.y() == ground.y() && d < bestDist)) {
+                        bestDist = d;
                         ground = face;
                     }
                 }
