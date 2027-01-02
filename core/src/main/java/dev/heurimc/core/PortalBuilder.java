@@ -72,6 +72,7 @@ final class PortalBuilder {
     private int climbFrom = Integer.MIN_VALUE;
     private int climbAt;
     private int placing;
+    private int placeFails;
     private int lastCount;
     private boolean placedObsidian;
     private boolean climbingBack;
@@ -341,6 +342,7 @@ final class PortalBuilder {
         space.clear();
         index = 0;
         placing = 0;
+        placeFails = 0;
         climbFrom = Integer.MIN_VALUE;
         climbAt = 0;
         probe = -1;
@@ -447,6 +449,7 @@ final class PortalBuilder {
                 }
                 index++;
                 placing = 0;
+                placeFails = 0;
                 deadline = player.tick() + 160;
                 return player.still();
             }
@@ -459,9 +462,32 @@ final class PortalBuilder {
                 placedObsidian = true;
                 index++;
                 placing = 0;
+                placeFails = 0;
                 return player.still();
             }
             placing = 0;
+            placeFails++;
+        }
+        if (placeFails >= 1) {
+            var hitNow = player.view().crosshair();
+            for (var face : player.view().blocks()) {
+                if (part.target().matches(face) && !OBSIDIAN.equals(face.block())
+                        && !Mining.liquid(face.block()) && !face.block().equals("minecraft:bedrock")) {
+                    if (part.target().matches(hitNow)) {
+                        return Mining.vegetation(hitNow.block()) ? player.still().mine() : Mining.breakBlock(player);
+                    }
+                    double y = Mining.vegetation(face.block()) ? part.target().y() + 0.08 : part.target().y() + 0.5;
+                    return Pos.aim(player, part.target().x() + 0.5, y, part.target().z() + 0.5);
+                }
+            }
+            if (placeFails >= 6 && (!placedObsidian || player.count(OBSIDIAN) >= 10)) {
+                for (int ox = -1; ox <= 1; ox++) {
+                    for (int oz = -1; oz <= 1; oz++) {
+                        avoid.put(site.stand().offset(ox, 0, oz), player.tick() + 800);
+                    }
+                }
+                return abandon(player);
+            }
         }
         var stack = part.obsidian() ? player.find(OBSIDIAN::equals) : player.find(Mining::filler);
         if (stack == null) {

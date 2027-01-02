@@ -51,6 +51,9 @@ final class WaterEscape {
     private int lastSurfaceAir = 300;
     private float inlandYaw;
     private int inlandUntil;
+    private Pos freezeOrigin;
+    private int freezeSince;
+    private float freezeYaw;
 
     static boolean needsAir(Observation player) {
         return player.inWater() && player.air() < 275;
@@ -116,8 +119,18 @@ final class WaterEscape {
         }
         pocket.resetTransient();
         if (player.freezing()) {
-            return Controls.look(player.yaw(), 40).move(true, true).mine();
+            int now = player.tick();
+            if (freezeOrigin == null || freezeOrigin.distance(player) > 0.7 || now - freezeSince > 40) {
+                freezeOrigin = Pos.feet(player);
+                freezeSince = now;
+                freezeYaw = player.yaw();
+            } else if (now - freezeSince >= 18 || player.horizontalCollision()) {
+                freezeYaw = (freezeYaw + 90) % 360;
+                freezeSince = now;
+            }
+            return Controls.look(freezeYaw, 28).move(true, true).mine();
         }
+        freezeOrigin = null;
         boolean full = player.count("minecraft:water_bucket") > 0;
         if (!player.inWater() && (player.onGround() || ++dry > 15)) {
             boolean fromPlatform = pocket.hasPlatform();

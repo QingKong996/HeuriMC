@@ -93,7 +93,7 @@ final class WaterLanding {
                             face.y() + 1.0 - player.eyeY());
                     double d = Math.hypot(face.x() + 0.5 - x, face.z() + 0.5 - z);
                     // A higher shelf beside our trajectory can enter reach one tick before the landing.
-                    if (eyeDist <= 4.35 && d < best && (fall < 1.3 || overlaps(face, x, z))) {
+                    if (eyeDist <= 4.48 && d < best && (fall < 1.3 || overlaps(face, x, z))) {
                         best = d;
                         ground = face;
                     }
@@ -105,7 +105,7 @@ final class WaterLanding {
             double eyeDist = Math.hypot(Math.hypot(ground.x() + 0.5 - player.x(), ground.z() + 0.5 - player.z()),
                     ground.y() + 1.0 - player.eyeY());
             double tol = player.y() - (ground.y() + 1.0) > 2.2 ? 0.72 : 1.15;
-            if (eyeDist <= 4.4 && Math.abs(ground.x() + 0.5 - x) < tol && Math.abs(ground.z() + 0.5 - z) < tol) {
+            if (eyeDist <= 4.48 && Math.abs(ground.x() + 0.5 - x) < tol && Math.abs(ground.z() + 0.5 - z) < tol) {
                 water = Pos.adjacent(ground);
                 placedAt = player.tick();
                 useAfter = player.tick() + 5;
@@ -138,17 +138,19 @@ final class WaterLanding {
                     return Pos.aim(player, shore.x() + 0.5, shore.y() + 1.0, shore.z() + 0.5).interact();
                 }
             }
-            Pos stream = null;
-            double best = 2.35;
-            for (var face : player.view().blocks()) {
-                if (face.block().equals("minecraft:water") && face.y() < player.y() - 0.5
-                        && face.y() >= player.y() - 6 && Pos.of(face).distance(player) < best) {
-                    stream = Pos.of(face);
-                    best = stream.distance(player);
+            if (fall < 1.15) {
+                Pos stream = null;
+                double best = 2.35;
+                for (var face : player.view().blocks()) {
+                    if (face.block().equals("minecraft:water") && face.y() < player.y() - 0.5
+                            && face.y() >= player.y() - 6 && Pos.of(face).distance(player) < best) {
+                        stream = Pos.of(face);
+                        best = stream.distance(player);
+                    }
                 }
-            }
-            if (stream != null && best > 0.3) {
-                return stream.aim(player).pitch(76).move(true, false);
+                if (stream != null && best > 0.3) {
+                    return stream.aim(player).pitch(76).move(true, false);
+                }
             }
         }
         if (player.dimension().equals("minecraft:the_end") && Math.hypot(player.x(), player.z()) > 36) {

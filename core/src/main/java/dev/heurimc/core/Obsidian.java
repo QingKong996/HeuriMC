@@ -13,6 +13,11 @@ final class Obsidian {
     private final LavaRoute route = new LavaRoute();
     private final ObsidianApproach approach = new ObsidianApproach();
     private final LavaSeal seal = new LavaSeal();
+    private final Pillar rise = new Pillar();
+    private int riseUntil;
+    private int riseCooldown;
+    private int sculkSeen = -1000;
+    private int deepSince = -1;
     private final Map<Pos, Integer> cooled = new HashMap<>();
     private final Map<Pos, Integer> missed = new HashMap<>();
     private final Map<Pos, Integer> skipped = new HashMap<>();
@@ -420,7 +425,39 @@ final class Obsidian {
             }
         }
         var backtrack = route.backtrack(player);
-        return backtrack != null ? backtrack : tunnel.step(player);
+        if (backtrack != null) {
+            return backtrack;
+        }
+        boolean sculk = player.view().blocks().stream().anyMatch(f -> f.block().startsWith("minecraft:sculk"));
+        if (sculk) {
+            sculkSeen = now;
+            riseUntil = 0;
+        }
+        boolean sameLevelLava = player.y() <= -54.5 && player.view().blocks().stream().anyMatch(f ->
+                f.block().equals(LAVA) && f.face().equals("up")
+                && f.y() == (int) Math.floor(player.y()) && Pos.of(f).distance(player) < 9);
+        if (player.y() <= -54.5) {
+            if (deepSince < 0) {
+                deepSince = now;
+            }
+        } else {
+            deepSince = -1;
+            riseUntil = 0;
+        }
+        if (player.y() <= -54.5 && now - sculkSeen > 600
+                && (sameLevelLava || deepSince >= 0 && now - deepSince >= 160)
+                && !player.inWater() && !player.inLava() && !lavaAtFace(player)
+                && player.find(Mining::filler) != null && now >= riseCooldown) {
+            if (riseUntil == 0) {
+                riseUntil = now + 90;
+            }
+            if (now < riseUntil) {
+                return rise.rise(player, player.find(Mining::filler));
+            }
+            riseUntil = 0;
+            riseCooldown = now + 300;
+        }
+        return tunnel.step(player);
     }
 
     private void failDeposit(Observation player, Pos failed) {

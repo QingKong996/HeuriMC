@@ -9,7 +9,7 @@ final class WaterBucket {
     private final Map<Pos, Integer> dry = new HashMap<>();
     private final Pillar pillar = new Pillar();
     private final Navigator navigator = new Navigator();
-    private final Explore explore = new Explore(false);
+    private final Explore explore = new Explore(false, true);
     private Pos focus;
     private int timeout;
     private int used = -10;
@@ -35,7 +35,8 @@ final class WaterBucket {
     }
 
     void remember(Observation player) {
-        if (player.tick() % 10 != 0 && stream == null) {
+        int interval = player.count("minecraft:water_bucket") == 0 ? 4 : 10;
+        if (player.tick() % interval != 0 && stream == null) {
             return;
         }
         if (stream != null && (stream.distance(player) > 28 || player.tick() > abandonAt)) {
@@ -191,11 +192,12 @@ final class WaterBucket {
             double nearest = 180;
             for (var source : sources.values()) {
                 double dy = Math.abs(source.y() - player.y());
-                if (dy > 32 || dry.containsKey(region(source)) || skipped.getOrDefault(source, 0) > player.tick()) {
+                double maxDy = source.y() < player.y() ? 80 : 32;
+                if (dy > maxDy || dry.containsKey(region(source)) || skipped.getOrDefault(source, 0) > player.tick()) {
                     continue;
                 }
                 double distance = source.distance(player);
-                double score = distance + dy * 2.5;
+                double score = distance + dy * (source.y() < player.y() ? 1.0 : 2.5);
                 if (score < nearest) {
                     nearest = score;
                     destination = source;

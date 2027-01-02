@@ -18,6 +18,8 @@ final class OreMiner {
     private int surfaceEscapeFails;
     private Pos relocateAnchor;
     private int relocateLoopCount;
+    private Pos loopAnchor;
+    private int loopTurns;
     private final int depth;
     private final String ore;
     private final String drop;
@@ -351,6 +353,12 @@ final class OreMiner {
                 } else {
                     relocateLoopCount++;
                 }
+                if (loopAnchor == null || feet.y() != loopAnchor.y() || loopAnchor.distance(player) > 3.5) {
+                    loopAnchor = feet;
+                    loopTurns = 1;
+                } else {
+                    loopTurns += 2;
+                }
                 if (relocate.crossedWater() || relocate.usedBridge()) {
                     heading = relocate.movedHeading(feet, heading);
                     shaft.follow(heading);
@@ -454,8 +462,8 @@ final class OreMiner {
                     break;
                 }
                 lastChaseTick = player.tick();
-                if (stepDown) {
-                    return aim.move(distance > 0.15, false);
+                if (stepDown && (player.y() >= 55 || !overDrop(player, feet))) {
+                    return player.y() < 55 ? aim.move(distance > 0.15, false).sneaking() : aim.move(distance > 0.15, false);
                 }
                 boolean jump = distance < 0.8 && entity.hitY() > player.y() + 1.6
                         && !overDrop(player, feet) && feet.distance(player) < 0.25
@@ -948,10 +956,32 @@ final class OreMiner {
             turnSpot = feet;
             turnsAtFeet = 1;
         }
+        if (loopAnchor == null || feet.y() != loopAnchor.y() || loopAnchor.distance(player) > 3.5) {
+            loopAnchor = feet;
+            loopTurns = 1;
+        } else {
+            loopTurns++;
+        }
         blocked.merge(ahead(feet, heading), player.tick() + delay, Math::max);
         heading = choose(feet, player.tick(), prefer);
         stalled = 0;
         emptyAhead = 0;
+        if (loopTurns >= 16 && feet.y() < 58 && player.tick() >= quietCooldown
+                && player.onGround() && !player.inWater() && !player.inLava()
+                && player.find(Mining::filler) != null
+                && player.view().blocks().stream().noneMatch(f -> f.block().startsWith("minecraft:sculk"))
+                && banks.getOrDefault(feet.offset(0, 2, 0), 0) <= player.tick()
+                && banks.getOrDefault(feet.offset(0, 3, 0), 0) <= player.tick()
+                && banks.getOrDefault(feet.offset(0, 4, 0), 0) <= player.tick()) {
+            escapePillar = new Pillar();
+            escapeTargetY = feet.y() + 3;
+            escapeUntil = player.tick() + 150;
+            escapeCol = feet;
+            loopTurns = 0;
+            relocateLoopCount = 0;
+            turnsAtFeet = 0;
+            return escapePillar.rise(player, player.find(Mining::filler));
+        }
         if (turnsAtFeet >= 4) {
             relocate.markBad(feet, player.tick());
             if (relocate.begin(player, feet, true)) {

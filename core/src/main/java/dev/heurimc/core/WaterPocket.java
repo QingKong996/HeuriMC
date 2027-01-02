@@ -1068,7 +1068,8 @@ final class WaterPocket {
                 return ceilPos.aim(player).pitch(-90).move(true, true);
             }
 
-            boolean needFoothold = hardBlock(hit.block())
+            boolean slowFloat = floatingTooSlow(player, hit.block());
+            boolean needFoothold = hardBlock(hit.block()) || slowFloat
                     || player.air() < 160 && !hit.block().equals("minecraft:ice")
                     && !hit.block().equals("minecraft:frosted_ice");
             if (centered && !player.onGround() && needFoothold
@@ -1083,15 +1084,15 @@ final class WaterPocket {
                     scanFootholdCeil = ceilPos;
                     footholdScan = 1;
                     return Controls.look(player.yaw(), 58).move(false, true);
-                } else if ((deepHard(hit.block()) && player.air() >= 60
+                } else if ((slowFloat && player.air() >= 40
                         || hardBlock(hit.block()) && player.air() >= 80) && !hasFloorInReach(ceilPos)) {
                     footholdScan = 0;
                     skipped.put(ceilPos, player.tick() + 160);
                     return startSidestep(player);
                 }
-            } else if (centered && !player.onGround() && hardBlock(hit.block())
+            } else if (centered && !player.onGround() && (hardBlock(hit.block()) || slowFloat)
                     && !knownSolid(ceilPos.offset(0, -3, 0)) && !hasFloorInReach(ceilPos)
-                    && player.find(Mining::filler) == null && player.air() >= 80) {
+                    && player.find(Mining::filler) == null && player.air() >= (slowFloat ? 40 : 80)) {
                 skipped.put(ceilPos, player.tick() + 160);
                 return startSidestep(player);
             }
@@ -1142,6 +1143,14 @@ final class WaterPocket {
                 && !hasFloorInReach(miningCeiling) && !Double.isNaN(floatLowY)
                 && miningCeiling.y() - (floatLowY + 1.62) > 3.6 && player.air() >= 20) {
             skipped.put(miningCeiling, player.tick() + 160);
+            miningCeiling = null;
+            miningTicks = 0;
+            return startSidestep(player);
+        }
+        if (!player.onGround() && miningTicks >= 24 && floatingTooSlow(player, hit.block())
+                && !hasFloorInReach(miningCeiling)
+                && (!Double.isNaN(floatLowY) && miningCeiling.y() - (floatLowY + 1.62) > 3.2 || miningTicks >= 95)) {
+            skipped.put(miningCeiling, player.tick() + 240);
             miningCeiling = null;
             miningTicks = 0;
             return startSidestep(player);
@@ -1370,6 +1379,23 @@ final class WaterPocket {
             }
         }
         return false;
+    }
+
+    private static boolean floatingTooSlow(Observation player, String block) {
+        if (block.equals("minecraft:ice") || block.equals("minecraft:frosted_ice")
+                || block.equals("minecraft:packed_ice") || block.endsWith("_leaves")
+                || block.endsWith("_wool")) {
+            return false;
+        }
+        if (!hardBlock(block)) {
+            return player.find(item -> item.endsWith("_shovel")) == null;
+        }
+        var pick = Mining.pick(player);
+        if (pick == null || deepHard(block)) {
+            return true;
+        }
+        return !pick.item().equals("minecraft:diamond_pickaxe")
+                && !pick.item().equals("minecraft:iron_pickaxe");
     }
 
     private static boolean deepHard(String block) {

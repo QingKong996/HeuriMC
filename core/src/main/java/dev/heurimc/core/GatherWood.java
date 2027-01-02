@@ -307,12 +307,27 @@ final class GatherWood {
         }
         var below = feet.offset(0, -1, 0);
         if (withoutWood > 210 && player.health() > 14 && feet.distance(player) < 0.23) {
+            boolean highDrop = feet.y() >= 90;
+            boolean nearFloor = false;
+            boolean standingOnLeaf = false;
             for (var face : player.view().blocks()) {
                 if (below.matches(face) && face.block().endsWith("_leaves") && face.face().equals("up")) {
-                    probe = below;
-                    probeUntil = player.tick() + 23;
-                    return Controls.look(player.yaw(), 90).sneaking();
+                    standingOnLeaf = true;
                 }
+                if (face.face().equals("up") && Navigator.dryGround(face.block())
+                        && !face.block().endsWith("_leaves") && Pos.of(face).distance(player) <= 12) {
+                    if (face.y() <= feet.y() - 6) {
+                        highDrop = true;
+                    } else if (face.y() >= feet.y() - 4 && face.y() <= feet.y() - 1
+                            && Pos.of(face).distance(player) <= 3.5) {
+                        nearFloor = true;
+                    }
+                }
+            }
+            if (standingOnLeaf && (!highDrop || nearFloor)) {
+                probe = below;
+                probeUntil = player.tick() + 23;
+                return Controls.look(player.yaw(), 90).sneaking();
             }
         }
         for (var face : player.view().blocks()) {

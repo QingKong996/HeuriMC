@@ -140,7 +140,9 @@ final class Supplies {
             pickupUntil = now + 40;
         }
         double distance = Math.hypot(best.hitX() - player.x(), best.hitZ() - player.z());
-        return best.aim(player).move(distance > 0.4, Explore.jump(player));
+        boolean underground = player.dimension().equals("minecraft:overworld") && player.y() < 55;
+        var move = best.aim(player).move(distance > 0.4, !underground && Explore.jump(player));
+        return underground ? move.sneaking() : move;
     }
 
     Controls forage(Observation player) {

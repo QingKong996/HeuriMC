@@ -106,7 +106,7 @@ public final class SurvivalPolicy implements Policy {
         if (overworld) {
             if (player.y() < 0 && !player.inLava() && !player.burning() && !player.inWater()
                     && prevOverworldHealth - player.health() >= 8.0f && !Combat.immediateThreat(player)) {
-                sonicEscapeUntil = player.tick() + 70;
+                sonicEscapeUntil = player.tick() + 180;
                 sonicStart = Pos.feet(player);
                 sonicEscapeYaw = Math.round((player.yaw() + 180) / 90.0f) * 90.0f;
                 sonicColliding = 0;
@@ -116,6 +116,26 @@ public final class SurvivalPolicy implements Policy {
             food.remember(player);
             if (!seekingStronghold && !portal.building()) {
                 obsidian.remember(player);
+            }
+            if (player.tick() < sonicEscapeUntil && player.y() < 0 && !player.inLava() && !player.inWater()
+                    && !Combat.immediateThreat(player)) {
+                if (sonicStart != null && sonicStart.distance(player) >= 32) {
+                    sonicEscapeUntil = 0;
+                } else {
+                    if (player.horizontalCollision()) {
+                        if (++sonicColliding >= 4) {
+                            sonicEscapeYaw = (sonicEscapeYaw + 90) % 360;
+                            sonicColliding = 0;
+                        }
+                    } else {
+                        sonicColliding = 0;
+                    }
+                    if (Explore.unsafe(player, sonicEscapeYaw)) {
+                        sonicEscapeYaw = (sonicEscapeYaw + 90) % 360;
+                        return Controls.look(sonicEscapeYaw, 18).sneaking();
+                    }
+                    return Controls.look(sonicEscapeYaw, 18).move(true, Explore.jump(player)).run();
+                }
             }
         }
         if (player.dimension().equals("minecraft:the_end")) {
@@ -152,25 +172,6 @@ public final class SurvivalPolicy implements Policy {
                 }
             }
             return defense;
-        }
-        if (overworld && player.tick() < sonicEscapeUntil && player.y() < 0 && !player.inLava() && !player.inWater()) {
-            if (sonicStart != null && sonicStart.distance(player) >= 18) {
-                sonicEscapeUntil = 0;
-            } else {
-                if (player.horizontalCollision()) {
-                    if (++sonicColliding >= 5) {
-                        sonicEscapeYaw += 90;
-                        sonicColliding = 0;
-                    }
-                } else {
-                    sonicColliding = 0;
-                }
-                if (Explore.unsafe(player, sonicEscapeYaw)) {
-                    sonicEscapeYaw += 90;
-                    return Controls.look(sonicEscapeYaw, 18).sneaking();
-                }
-                return Controls.look(sonicEscapeYaw, 18).move(true, Explore.jump(player)).run();
-            }
         }
         var camp = shop.checkCamp(player);
         if (camp != null) {

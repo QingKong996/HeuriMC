@@ -14,6 +14,7 @@ final class Explore {
     private final Navigator detour = new Navigator();
     private final CaveExit caveExit = new CaveExit();
     private final boolean trees;
+    private final boolean seekWater;
     private int detourUntil;
     private float heading;
     private float candidate;
@@ -75,7 +76,12 @@ final class Explore {
     private int pitCooldown;
 
     Explore(boolean trees) {
+        this(trees, false);
+    }
+
+    Explore(boolean trees, boolean seekWater) {
         this.trees = trees;
+        this.seekWater = seekWater;
     }
 
     boolean escapingCave() {
@@ -260,7 +266,7 @@ final class Explore {
             stuck = 0;
             return Controls.look(heading, 25).move(false, player.inWater());
         }
-        if (player.onGround() && !player.inWater() && waterInDirection(player, heading, true)) {
+        if (!seekWater && player.onGround() && !player.inWater() && waterInDirection(player, heading, true)) {
             avoidWaterYaw = heading;
             avoidWaterUntil = now + 180;
             waterTurns++;
@@ -634,10 +640,16 @@ final class Explore {
                 continue;
             }
             if (!foliage && waterInDirection(player, yaw, false)) {
-                if (!trees) {
+                if (seekWater) {
+                    score += 20;
+                } else if (!trees) {
                     continue;
+                } else {
+                    score -= 18;
                 }
-                score -= 18;
+            }
+            if (seekWater && player.y() > 70 && groundY < player.y() - 0.5) {
+                score += Math.min(8, (player.y() - groundY) * 2.0);
             }
             if (!foliage && player.tick() < avoidWaterUntil
                     && Math.cos(Math.toRadians(yaw - avoidWaterYaw)) > 0.35) {

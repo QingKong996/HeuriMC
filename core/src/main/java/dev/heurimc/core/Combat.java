@@ -105,6 +105,8 @@ final class Combat {
     private Pos firingFrom;
     private int firingSince;
     private int struckAt = -100;
+    private float lastHitDamage;
+    private int lastHostileSeen = -200;
     private int lastBlocked = -100;
     private int crowdedMeleeUntil;
     private int wallPin;
@@ -237,8 +239,10 @@ final class Combat {
 
     Controls defend(Observation player, boolean deferScan) {
         if (player.health() < health) {
+            float damage = health - player.health();
             if (!player.burning()) {
                 struckAt = player.tick();
+                lastHitDamage = damage;
                 scan = 6;
                 boolean rangedNetherHit = player.dimension().equals("minecraft:the_nether")
                         && player.view().entities().stream().anyMatch(e -> (e.type().equals("minecraft:arrow")
@@ -273,10 +277,18 @@ final class Combat {
         }
         health = player.health();
         var block = player.view().crosshair();
-        if (coversEyes(player, block) || block != null && Mining.falling(block.block())
+        if (coversEyes(player, block)) {
+            scan = 0;
+            turns = 0;
+            return Mining.breakBlock(player);
+        }
+        if (block != null && Mining.falling(block.block())
                 && player.onGround() && Pos.feet(player).matches(block)) {
             scan = 0;
             turns = 0;
+            if (player.tick() < alert && player.pitch() > 60) {
+                return Controls.look(player.yaw(), -90);
+            }
             return Mining.breakBlock(player);
         }
         if (player.tick() < alert) {
@@ -335,7 +347,9 @@ final class Combat {
                     }
                 }
             } else if (player.inWater()) {
-                if (!shield && player.air() >= 210 && (fleeingArcher || player.health() < 10)) {
+                if (!shield && player.air() >= 210
+                        && (fleeingArcher || player.health() <= 12
+                        || player.find(item -> item.endsWith("_sword")) == null)) {
                     colliding = player.horizontalCollision() ? colliding + 1 : 0;
                     if (escapeOrigin == null || escapeOrigin.distance(player) > 0.8) {
                         escapeOrigin = Pos.feet(player);
@@ -539,6 +553,10 @@ final class Combat {
                     }
                 }
             }
+            if ((HOSTILES.contains(entity.type()) || entity.type().equals("minecraft:arrow")
+                    || entity.type().equals("minecraft:trident")) && entity.distance(player) < 18) {
+                lastHostileSeen = player.tick();
+            }
             if (!nether && entity.type().equals("minecraft:witch") && entity.distance(player) < 9.0
                     && (nearbyWitch == null || entity.distance(player) < nearbyWitch.distance(player))) {
                 nearbyWitch = entity;
@@ -672,8 +690,10 @@ final class Combat {
                     && (!player.equipped("minecraft:shield") || bear.distance(player) > 3.6 && player.tick() >= alert)) {
                 return flee(player, bear, 40);
             }
-            if (player.inWater() && player.air() >= 210 && bear.distance(player) >= 3.6
-                    && bear.distance(player) < 8 && (player.health() <= 10 || player.tick() < alert)) {
+            if (player.inWater() && player.air() >= 210 && bear.distance(player) < 8
+                    && (!player.equipped("minecraft:shield")
+                    && (player.find(item -> item.endsWith("_sword")) == null || player.health() <= 12)
+                    || bear.distance(player) >= 3.6 && (player.health() <= 10 || player.tick() < alert))) {
                 return flee(player, bear, 32);
             }
         }
@@ -1012,11 +1032,12 @@ final class Combat {
                 return flee(player, nearbyArcher, 90);
             }
         }
-        boolean waterSurface = player.inWater() || !player.onGround() && player.y() <= 64.5;
+        boolean waterSurface = player.inWater() && player.y() >= 58
+                || !player.onGround() && player.y() >= 60.5 && player.y() <= 64.5;
         if (!nether && !shieldHit && player.tick() - struckAt <= 2 && !player.burning() && !player.inLava()
                 && creeper == null && !nearbyCreeper
                 && (threat != null && nearest > 3.2 && !ranged(threat.type()) && player.onGround() && !player.inWater()
-                || shield && threat == null && waterSurface)) {
+                || shield && threat == null && waterSurface && lastHitDamage >= 2.5f)) {
             rearTurnYaw = player.yaw() + 180;
             rearTurnUntil = player.tick() + 5;
         }
@@ -1131,8 +1152,11 @@ final class Combat {
             if (scan > 0) {
                 scan--;
                 var look = Controls.look(player.yaw() + 65, 10).move(false, player.inWater());
+                boolean suffocateLike = !nether && lastHitDamage <= 1.15f
+                        && player.tick() - lastHostileSeen > 40
+                        && !archers.recent(player) && !archers.tridentRecent(player);
                 // Releasing the shield for even one scan tick restarts its blocking delay.
-                if ((cave || player.inWater()) && shield
+                if (!suffocateLike && (cave || player.inWater()) && shield
                         && (archers.recent(player) || archers.tridentRecent(player) || player.tick() == guarding + 1)) {
                     var equip = prepareShield(player, look);
                     if (equip != null) {
@@ -1141,7 +1165,7 @@ final class Combat {
                     guarding = player.tick();
                     return player.inWater() ? look.interact() : look.interact().sneaking();
                 }
-                if ((guardArchers && archers.recent(player)
+                if (!suffocateLike && (guardArchers && archers.recent(player)
                         || nether && shield && (player.tick() < meleeUntil || player.tick() == guarding + 1))
                         && holdingSword(player)) {
                     guarding = player.tick();
@@ -1151,7 +1175,9 @@ final class Combat {
             }
             if (cave && shield && player.onGround() && !player.inWater() && !player.burning()
                     && !player.inLava() && player.health() <= 4.0 && player.food() >= 18
-                    && player.tick() - struckAt < 90) {
+                    && player.tick() - struckAt < 90
+                    && lastHitDamage > 1.15f && lastHitDamage < 8.0f
+                    && (player.tick() - lastHostileSeen <= 80 || archers.recent(player))) {
                 var look = Controls.look(player.yaw() + 65, 10);
                 var equip = prepareShield(player, look);
                 if (equip != null) {
