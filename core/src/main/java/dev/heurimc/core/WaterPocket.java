@@ -37,6 +37,11 @@ final class WaterPocket {
     private int highWindowUntil;
     private Pos miningCeiling;
     private int miningTicks;
+    private int lastBreakX = Integer.MIN_VALUE;
+    private int lastBreakZ = Integer.MIN_VALUE;
+    private int sameColBreaks;
+    private Pos wallTarget;
+    private int wallUntil;
     private Pos foothold;
     private Pos anchorPos;
     private String anchorFace;
@@ -93,6 +98,11 @@ final class WaterPocket {
         highWindowUntil = 0;
         miningCeiling = null;
         miningTicks = 0;
+        lastBreakX = Integer.MIN_VALUE;
+        lastBreakZ = Integer.MIN_VALUE;
+        sameColBreaks = 0;
+        wallTarget = null;
+        wallUntil = 0;
         foothold = null;
         anchorPos = null;
         anchorFace = null;
@@ -135,6 +145,11 @@ final class WaterPocket {
         highWindowUntil = 0;
         miningCeiling = null;
         miningTicks = 0;
+        lastBreakX = Integer.MIN_VALUE;
+        lastBreakZ = Integer.MIN_VALUE;
+        sameColBreaks = 0;
+        wallTarget = null;
+        wallUntil = 0;
         foothold = null;
         anchorPos = null;
         anchorFace = null;
@@ -934,6 +949,9 @@ final class WaterPocket {
         if (recovering) {
             miningCeiling = null;
             miningTicks = 0;
+            sameColBreaks = 0;
+            wallTarget = null;
+            wallUntil = 0;
             foothold = null;
             anchorPos = null;
             anchorFace = null;
@@ -961,6 +979,15 @@ final class WaterPocket {
 
         if (player.tick() < sidestepUntil) {
             return Controls.look(sidestepYaw, sidestepNoJump ? 0 : -15).move(true, !sidestepNoJump);
+        }
+        if (wallTarget != null) {
+            if (player.tick() >= wallUntil || player.onGround() || wallTarget.distance(player) <= 1.25
+                    || player.horizontalCollision()) {
+                wallTarget = null;
+            } else {
+                var aim = Pos.aim(player, wallTarget.x() + 0.5, player.y() + 0.3, wallTarget.z() + 0.5);
+                return Controls.look(aim.yaw(), -15).move(true, true);
+            }
         }
 
         if (foothold != null) {
@@ -1087,6 +1114,14 @@ final class WaterPocket {
                 } else if ((slowFloat && player.air() >= 40
                         || hardBlock(hit.block()) && player.air() >= 80) && !hasFloorInReach(ceilPos)) {
                     footholdScan = 0;
+                    Pos nearWall = findNearbyWall(player, ceilPos);
+                    if (nearWall != null) {
+                        wallTarget = nearWall;
+                        wallUntil = player.tick() + 26;
+                        skipped.put(ceilPos, player.tick() + 160);
+                        var aim = Pos.aim(player, nearWall.x() + 0.5, player.y() + 0.3, nearWall.z() + 0.5);
+                        return Controls.look(aim.yaw(), -15).move(true, true);
+                    }
                     skipped.put(ceilPos, player.tick() + 160);
                     return startSidestep(player);
                 }
@@ -1118,7 +1153,15 @@ final class WaterPocket {
         }
         if (hit == null || !miningCeiling.matches(hit) || Mining.liquid(hit.block())) {
             memory.remove(miningCeiling);
-            pocket = miningCeiling;
+            if (miningCeiling.x() == lastBreakX && miningCeiling.z() == lastBreakZ) {
+                sameColBreaks++;
+            } else {
+                lastBreakX = miningCeiling.x();
+                lastBreakZ = miningCeiling.z();
+                sameColBreaks = 1;
+            }
+            Pos doneCeil = miningCeiling;
+            pocket = doneCeil;
             exitStage = 0;
             exitTries = 0;
             exitUntil = 0;
@@ -1128,6 +1171,11 @@ final class WaterPocket {
             footholdScan = 0;
             scanFootholdCeil = null;
             floatLowY = player.y();
+            if (sameColBreaks >= 2 && player.air() <= 20) {
+                pocket = null;
+                skipped.put(doneCeil.offset(0, 1, 0), player.tick() + 160);
+                return startSidestep(player);
+            }
             return centerAndRise(player, pocket);
         }
         if (Mining.falling(hit.block()) && player.air() > 130 || hit.block().equals("minecraft:bedrock")
@@ -1149,10 +1197,18 @@ final class WaterPocket {
         }
         if (!player.onGround() && miningTicks >= 24 && floatingTooSlow(player, hit.block())
                 && !hasFloorInReach(miningCeiling)
+                && (player.air() >= 30 || miningTicks < 45 || findNearbyWall(player, miningCeiling) != null)
                 && (!Double.isNaN(floatLowY) && miningCeiling.y() - (floatLowY + 1.62) > 3.2 || miningTicks >= 95)) {
+            Pos nearWall = player.find(Mining::filler) != null ? findNearbyWall(player, miningCeiling) : null;
             skipped.put(miningCeiling, player.tick() + 240);
             miningCeiling = null;
             miningTicks = 0;
+            if (nearWall != null) {
+                wallTarget = nearWall;
+                wallUntil = player.tick() + 28;
+                var aim = Pos.aim(player, nearWall.x() + 0.5, player.y() + 0.3, nearWall.z() + 0.5);
+                return Controls.look(aim.yaw(), -15).move(true, true);
+            }
             return startSidestep(player);
         }
         // Reaching the floor speeds up the remaining break, even after a long submerged start.
@@ -1221,6 +1277,27 @@ final class WaterPocket {
                 best = pos;
                 bestY = pos.y();
                 bestDist = dist;
+            }
+        }
+        return best;
+    }
+
+    private Pos findNearbyWall(Observation player, Pos ceiling) {
+        Pos best = null;
+        double bestDist = 5.5;
+        for (var entry : memory.entrySet()) {
+            Pos pos = entry.getKey();
+            Seen seen = entry.getValue();
+            if (Mining.liquid(seen.block()) || Mining.vegetation(seen.block()) || nearLava(player, pos)) {
+                continue;
+            }
+            if (pos.y() < ceiling.y() - 4 || pos.y() > ceiling.y() - 1) {
+                continue;
+            }
+            double dist = Math.hypot(pos.x() + 0.5 - player.x(), pos.z() + 0.5 - player.z());
+            if (dist >= 1.35 && dist < bestDist) {
+                bestDist = dist;
+                best = pos;
             }
         }
         return best;

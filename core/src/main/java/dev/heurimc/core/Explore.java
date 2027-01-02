@@ -497,6 +497,9 @@ final class Explore {
             if (areaGoal > feet.y() && areaGoal <= feet.y() + 6 && pitAreaTicks >= 80) {
                 goal = areaGoal;
                 widePit = true;
+            } else if (pitAreaTicks >= 150 && feet.y() >= 58) {
+                goal = feet.y() + 2;
+                widePit = true;
             }
         }
         if (goal <= feet.y()) {
@@ -510,7 +513,21 @@ final class Explore {
             stack = player.find(Mining::falling);
         }
         if (stack == null) {
-            pitStuck = 0;
+            var hit = player.view().crosshair();
+            if (hit != null && softPitWall(hit.block()) && hit.y() >= feet.y() && hit.y() <= feet.y() + 1
+                    && Pos.of(hit).distance(player) < 2.4) {
+                var shovel = player.find(item -> item.endsWith("_shovel"));
+                if (shovel != null && shovel.slot() != player.selectedSlot()) {
+                    return Crafting.equip(player, shovel.slot());
+                }
+                return player.still().mine();
+            }
+            for (var face : player.view().blocks()) {
+                if (softPitWall(face.block()) && face.y() >= feet.y() && face.y() <= feet.y() + 1
+                        && Math.abs(face.x() - feet.x()) + Math.abs(face.z() - feet.z()) == 1) {
+                    return Pos.of(face).aim(player);
+                }
+            }
             return null;
         }
         var up = Controls.look(player.yaw(), -90);
@@ -533,6 +550,15 @@ final class Explore {
         pitDeadline = now + 240;
         pitLift = new Pillar();
         return pitLift.rise(player, stack);
+    }
+
+    private static boolean softPitWall(String block) {
+        return switch (block) {
+            case "minecraft:sand", "minecraft:red_sand", "minecraft:dirt", "minecraft:grass_block",
+                 "minecraft:coarse_dirt", "minecraft:rooted_dirt", "minecraft:gravel",
+                 "minecraft:snow_block", "minecraft:mud", "minecraft:clay", "minecraft:podzol" -> true;
+            default -> false;
+        };
     }
 
     private Controls clearPath(Observation player) {

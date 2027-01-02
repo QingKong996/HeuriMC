@@ -17,6 +17,7 @@ final class Supplies {
     private final Workshop shop;
     private final Navigator navigator = new Navigator();
     private final Map<Pos, Integer> skip = new HashMap<>();
+    private final Map<Pos, Integer> skipPickup = new HashMap<>();
     private final Map<Pos, Pos> failedFrom = new HashMap<>();
     private final Set<Pos> openedChests = new HashSet<>();
     private Pos target;
@@ -29,6 +30,8 @@ final class Supplies {
     private int nextEquip;
     private int collecting;
     private int pickupUntil = -100;
+    private Pos pickupTarget;
+    private Pos pickupOrigin;
     private Pos material;
     private int mineUntil;
 
@@ -113,6 +116,16 @@ final class Supplies {
 
     Controls pickup(Observation player) {
         int now = player.tick();
+        if (now % 64 == 0 && !skipPickup.isEmpty()) {
+            skipPickup.values().removeIf(end -> end <= now);
+        }
+        if (pickupTarget != null && now >= pickupUntil) {
+            if (pickupOrigin != null && pickupOrigin.distance(player) < 1.2) {
+                skipPickup.put(pickupTarget, now + 1200);
+            }
+            pickupTarget = null;
+            pickupOrigin = null;
+        }
         if (player.inWater() || now >= collecting && now >= pickupUntil && now < pickupUntil + 100) {
             return null;
         }
@@ -124,6 +137,11 @@ final class Supplies {
                     || entity.distance(player) >= 4.5 && !Food.edible(item)
                     || entity.distance(player) >= nearest || !wanted(player, item)
                     || Backpack.occupied(player) >= 34 && player.count(item) == 0) {
+                continue;
+            }
+            Pos itemPos = new Pos((int) Math.floor(entity.hitX()), (int) Math.floor(entity.hitY()),
+                    (int) Math.floor(entity.hitZ()));
+            if (skipPickup.getOrDefault(itemPos, 0) > now) {
                 continue;
             }
             float yaw = entity.aim(player).yaw();
@@ -138,6 +156,9 @@ final class Supplies {
         }
         if (now >= pickupUntil) {
             pickupUntil = now + 40;
+            pickupTarget = new Pos((int) Math.floor(best.hitX()), (int) Math.floor(best.hitY()),
+                    (int) Math.floor(best.hitZ()));
+            pickupOrigin = Pos.feet(player);
         }
         double distance = Math.hypot(best.hitX() - player.x(), best.hitZ() - player.z());
         boolean underground = player.dimension().equals("minecraft:overworld") && player.y() < 55;

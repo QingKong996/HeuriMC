@@ -15,7 +15,8 @@ final class Combat {
             "minecraft:witch", "minecraft:stray", "minecraft:bogged", "minecraft:slime",
             "minecraft:silverfish", "minecraft:endermite", "minecraft:phantom", "minecraft:pillager",
             "minecraft:wither_skeleton", "minecraft:magma_cube", "minecraft:hoglin", "minecraft:piglin_brute",
-            "minecraft:blaze", "minecraft:parched", "minecraft:frostbite");
+            "minecraft:blaze", "minecraft:parched", "minecraft:frostbite",
+            "minecraft:camel_husk", "minecraft:breeze", "minecraft:creaking");
     private static final int VOLLEY_GUARD = 13;
     private static final int[] ESCAPE_TURNS = {72, -72, 45, -45, 0};
     private float health = 20;
@@ -56,6 +57,7 @@ final class Combat {
     private int piglinBlocks;
     private int lastPiglinBlock = -200;
     private int shieldDisabledUntil;
+    private int piercedUntil;
     private SeenEntity closeBear;
     private int bearSeen = -100;
     private int bearUntil = -100;
@@ -219,7 +221,7 @@ final class Combat {
                     || player.tick() < alert && (entity.type().equals("minecraft:enderman")
                     && entity.distance(player) < 5.8
                     || entity.type().equals("minecraft:zombified_piglin") && entity.distance(player) < 5.5
-                    || entity.type().equals("minecraft:wolf") && entity.distance(player) < 4.5)
+                    || entity.type().equals("minecraft:wolf") && entity.distance(player) < 7.0)
                     || entity.type().equals("minecraft:piglin") && entity.distance(player) < 6.0 && !wearingGold(player)
                     || entity.distance(player) < 3 && (HOSTILES.contains(entity.type())
                     || entity.type().equals("minecraft:enderman") || entity.type().equals("minecraft:piglin"))) {
@@ -240,7 +242,8 @@ final class Combat {
     Controls defend(Observation player, boolean deferScan) {
         if (player.health() < health) {
             float damage = health - player.health();
-            if (!player.burning()) {
+            boolean freezeTick = player.freezing() && damage <= 2.2f && !immediateThreat(player);
+            if (!player.burning() && !freezeTick) {
                 struckAt = player.tick();
                 lastHitDamage = damage;
                 scan = 6;
@@ -271,9 +274,11 @@ final class Combat {
                     deflectUntil = Math.max(deflectUntil, player.tick() + 28);
                 }
             }
-            alert = player.tick() + 80;
-            ignoreUntil = 0;
-            bypassUntil = 0;
+            if (!freezeTick) {
+                alert = player.tick() + 80;
+                ignoreUntil = 0;
+                bypassUntil = 0;
+            }
         }
         health = player.health();
         var block = player.view().crosshair();
@@ -355,7 +360,7 @@ final class Combat {
                         escapeOrigin = Pos.feet(player);
                         escapeProgressTick = player.tick();
                     }
-                    if (colliding >= 5 || player.tick() - escapeProgressTick >= 16) {
+                    if (colliding >= 3 || player.tick() - escapeProgressTick >= 10) {
                         int[] turns = {90, -90, 135, -135, 180};
                         escapeYaw = away + turns[escapeTurns++ % turns.length];
                         escapeProgressTick = player.tick();
@@ -469,6 +474,11 @@ final class Combat {
                 && archers.observe(player, struckAt, player.tick() == guarding + 1);
         if (shieldHit) {
             lastBlocked = player.tick();
+        }
+        if (!nether && shield && !shieldHit && player.tick() == struckAt && player.tick() == guarding + 1
+                && lastHitDamage >= 2.0f && player.view().entities().stream().anyMatch(e ->
+                        e.type().equals("minecraft:pillager") && e.distance(player) < 12)) {
+            piercedUntil = player.tick() + 140;
         }
         wallPin = player.horizontalCollision() ? wallPin + 1 : 0;
         if (guardArchers && player.health() <= 6 && player.y() > 57 && player.onGround() && !player.inWater()
@@ -1308,7 +1318,8 @@ final class Combat {
         boolean fleeSwarm = !player.equipped("minecraft:shield") && !player.inWater()
                 && player.tick() >= cornerFightUntil
                 && (closeMelees >= 3 || closeMelees >= 2 && player.health() <= 10);
-        if (waterFlee || caveArcherFlee || fleeSwarm || !player.inWater() && (fleeWitch
+        boolean wolfStand = threat.type().equals("minecraft:wolf") && armed && nearest < 5.0;
+        if (waterFlee || caveArcherFlee || fleeSwarm || !player.inWater() && !wolfStand && (fleeWitch
                 || !player.equipped("minecraft:shield")
                 && (!armed || player.tick() >= cornerFightUntil && player.health() < 8 && player.y() > 58))) {
             return flee(player, threat, 90);
@@ -1333,7 +1344,10 @@ final class Combat {
             return null;
         }
         if (!ranged(threat.type()) && (nether && nearest > 3 && fighting > 40
-                || cave && nearest > 2.8 && threat.hitY() > player.eyeY() + 0.8 && fighting > 30)) {
+                || cave && nearest > 2.8 && threat.hitY() > player.eyeY() + 0.8 && fighting > 30
+                || cave && fighting > 45 && player.tick() - lastHit > 45 && player.tick() - struckAt > 45
+                && (threat.hitY() < player.y() - 1.0 || threat.hitY() > player.eyeY() + 0.8
+                || player.horizontalCollision()))) {
             // A hostile across or above a ledge can stay in view indefinitely without entering melee range.
             bypassUntil = player.tick() + 180;
             bypassed = threat;
@@ -1401,7 +1415,13 @@ final class Combat {
                     return Controls.look(player.yaw() + 180, 8).interact().sneaking();
                 }
             }
-            boolean guard = guardArchers && ArcherGuard.archer(threat.type()) && (mixed || archers.hold(player, lastHit));
+            boolean piercedPillager = !nether && threat.type().equals("minecraft:pillager")
+                    && player.tick() < piercedUntil;
+            if (piercedPillager && player.health() <= 6 && (nearest > 5.5 || !armed)) {
+                return flee(player, threat, 75);
+            }
+            boolean guard = guardArchers && ArcherGuard.archer(threat.type())
+                    && !piercedPillager && (mixed || archers.hold(player, lastHit));
             if (guard) {
                 drawingAt = null;
             }
@@ -1419,14 +1439,17 @@ final class Combat {
             if (equip != null) {
                 return equip;
             }
-            boolean crowdedLow = guardArchers && ArcherGuard.archer(threat.type())
+            boolean crowdedLow = !piercedPillager && guardArchers && ArcherGuard.archer(threat.type())
                     && (archers.crowded(player) && player.health() <= 6
                     || player.health() <= 4 && (player.food() >= 18 || Food.ready(player) > 0));
-            boolean advance = !mixed && !crowdedLow && !Explore.unsafe(player, aim.yaw());
+            boolean advance = (!mixed && !crowdedLow || piercedPillager && armed)
+                    && !Explore.unsafe(player, aim.yaw());
             if (guardArchers) {
                 guarding = player.tick();
             }
-            return approachRanged(player, aim, advance, threat);
+            return piercedPillager && armed
+                    ? aim.move(advance, advance && player.horizontalCollision()).run()
+                    : approachRanged(player, aim, advance, threat);
         }
         return strike(player, threat);
     }
@@ -2258,15 +2281,23 @@ final class Combat {
         }
         // A sword sweep can anger a neutral mob standing beside the intended target.
         Stack tool = null;
-        if (player.onGround() && player.dimension().equals("minecraft:the_nether")
-                && !target.type().equals("minecraft:piglin_brute") && crowded(player, target)) {
+        boolean wolfNearby = !player.dimension().equals("minecraft:the_nether")
+                && !HOSTILES.contains(target.type()) && !target.type().equals("minecraft:wolf")
+                && player.view().entities().stream().anyMatch(e -> e.type().equals("minecraft:wolf")
+                && Math.hypot(e.hitX() - target.hitX(), e.hitZ() - target.hitZ()) < 3.2);
+        if (player.onGround() && (wolfNearby || player.dimension().equals("minecraft:the_nether")
+                && !target.type().equals("minecraft:piglin_brute") && crowded(player, target))) {
             tool = player.find(item -> item.endsWith("_axe"));
             if (tool == null) {
                 tool = Mining.pick(player, true);
             }
             if (tool == null || tool.durability() <= 12) {
-                var equip = arm(player);
-                return equip != null ? equip : cover.shield(player, target.aim(player));
+                if (wolfNearby) {
+                    tool = null;
+                } else {
+                    var equip = arm(player);
+                    return equip != null ? equip : cover.shield(player, target.aim(player));
+                }
             }
         }
         var equip = tool == null ? arm(player) : Mining.equip(player, tool);
@@ -2387,7 +2418,8 @@ final class Combat {
         boolean close = distance < 2.45 || phantomAir;
         if (!player.equipped("minecraft:shield") && !player.inWater() && !player.attackReady()
                 && distance < 2.8 && HOSTILES.contains(target.type()) && !ranged(target.type())
-                && player.onGround() && Explore.support(player, aim.yaw() + 180)
+                && player.onGround()
+                && (player.y() > 57 || Explore.support(player, aim.yaw() + 180))
                 && !Explore.unsafe(player, aim.yaw() + 180)) {
             return aim.retreat();
         }

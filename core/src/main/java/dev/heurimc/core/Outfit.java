@@ -63,8 +63,9 @@ final class Outfit {
     Controls shelter(Observation player, boolean ascending) {
         boolean starter = !underground && !has(player, "shield")
                 && player.count("minecraft:iron_pickaxe") == 0 && player.count("minecraft:diamond_pickaxe") == 0;
+        boolean shaftWait = ascending && player.count("minecraft:obsidian") >= 10 && player.y() >= 48;
         // A shield cannot recover lost health during a long, foodless night on the surface.
-        if (!night.active() && !starter && (player.y() < (ascending ? 48 : 58) || Food.ready(player) >= 18
+        if (!night.active() && !starter && !shaftWait && (player.y() < (ascending ? 48 : 58) || Food.ready(player) >= 18
                 || !player.equipped("minecraft:shield") || Food.portions(player) >= 4
                 && player.health() >= 15 && shop.hasFurnace(player))) {
             return null;
@@ -486,7 +487,7 @@ final class Outfit {
     Controls provisions(Observation player) {
         int now = player.tick();
         if (provisionsUntil == 0) {
-            provisionsUntil = now + 4500;
+            provisionsUntil = now + 3000;
         }
         if (player.health() < 15 && player.onGround() && !player.burning() && !player.inWater()) {
             if (recoveryUntil == 0) {
@@ -510,12 +511,11 @@ final class Outfit {
         boolean tableOut = shop.hasTable(player) && player.count("minecraft:crafting_table") == 0;
         boolean furnaceOut = shop.hasFurnace(player) && player.count("minecraft:furnace") == 0;
         int packed = Backpack.occupied(player) + (tableOut ? 1 : 0) + (furnaceOut ? 1 : 0);
-        int hardFoodLimit = provisionsUntil + 3000;
-        int goal = now < provisionsUntil ? 120 : now < hardFoodLimit ? 80
-                : now < hardFoodLimit + 2500 ? 48 : 0;
+        int hardFoodLimit = provisionsUntil + 2200;
+        int goal = now < provisionsUntil ? 64 : now < hardFoodLimit ? 40 : 0;
         int dayTick = now % 24000;
-        if (dayTick >= 12500 && dayTick < 23000) {
-            goal = Math.min(goal, 48);
+        if (dayTick >= 11500 && dayTick < 23000) {
+            goal = Math.min(goal, 24);
         }
         if (packed < 35 && !has(player, "_boots") && shop.hasTable(player)
                 && player.onGround() && !player.inWater() && !player.burning()
@@ -558,8 +558,8 @@ final class Outfit {
             return action != null ? action : player.still();
         }
         if (departBy == 0) {
-            departBy = now + 3200;
-            woodUntil = now + 1400;
+            departBy = now + 2200;
+            woodUntil = now + 1000;
         }
         if (player.burning() || player.inLava()) {
             return shop.pack(player);

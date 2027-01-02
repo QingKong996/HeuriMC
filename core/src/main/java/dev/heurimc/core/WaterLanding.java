@@ -82,7 +82,7 @@ final class WaterLanding {
         var down = Pos.aim(player, x, player.y() - 2.5, z);
         var ground = hit;
         if ((ground == null || !"up".equals(ground.face()) || !Navigator.dryGround(ground.block())
-                || fall >= 1.3 && !overlaps(ground, x, z))
+                || !overlaps(ground, x, z))
                 && player.pitch() > 62) {
             ground = null;
             double best = 1.6;
@@ -93,7 +93,7 @@ final class WaterLanding {
                             face.y() + 1.0 - player.eyeY());
                     double d = Math.hypot(face.x() + 0.5 - x, face.z() + 0.5 - z);
                     // A higher shelf beside our trajectory can enter reach one tick before the landing.
-                    if (eyeDist <= 4.48 && d < best && (fall < 1.3 || overlaps(face, x, z))) {
+                    if (eyeDist <= 4.48 && d < best && overlaps(face, x, z)) {
                         best = d;
                         ground = face;
                     }
@@ -101,10 +101,10 @@ final class WaterLanding {
             }
         }
         if (ground != null && "up".equals(ground.face()) && player.pitch() > 52
-                && Navigator.dryGround(ground.block()) && (fall < 1.3 || overlaps(ground, x, z))) {
+                && Navigator.dryGround(ground.block()) && overlaps(ground, x, z)) {
             double eyeDist = Math.hypot(Math.hypot(ground.x() + 0.5 - player.x(), ground.z() + 0.5 - player.z()),
                     ground.y() + 1.0 - player.eyeY());
-            double tol = player.y() - (ground.y() + 1.0) > 2.2 ? 0.72 : 1.15;
+            double tol = player.y() - (ground.y() + 1.0) > 2.2 ? 0.72 : 0.76;
             if (eyeDist <= 4.48 && Math.abs(ground.x() + 0.5 - x) < tol && Math.abs(ground.z() + 0.5 - z) < tol) {
                 water = Pos.adjacent(ground);
                 placedAt = player.tick();

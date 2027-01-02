@@ -23,6 +23,7 @@ final class WaterEscape {
     private int until;
     private Pos ledge;
     private Pos digging;
+    private int diggingTicks;
     private int clearAbove;
     private int checkAbove;
     private PinMode pinMode = PinMode.NONE;
@@ -120,11 +121,23 @@ final class WaterEscape {
         pocket.resetTransient();
         if (player.freezing()) {
             int now = player.tick();
+            var hit = player.view().crosshair();
+            boolean aimingSnow = hit != null && hit.block().equals("minecraft:powder_snow")
+                    && Pos.of(hit).distance(player) < 3.0;
+            if (aimingSnow) {
+                var emptyBucket = player.find("minecraft:bucket"::equals);
+                if (emptyBucket != null) {
+                    if (emptyBucket.slot() != player.selectedSlot()) {
+                        return Crafting.equip(player, emptyBucket.slot()).move(true, true);
+                    }
+                    return player.still().move(true, true).interact();
+                }
+            }
             if (freezeOrigin == null || freezeOrigin.distance(player) > 0.7 || now - freezeSince > 40) {
                 freezeOrigin = Pos.feet(player);
                 freezeSince = now;
                 freezeYaw = player.yaw();
-            } else if (now - freezeSince >= 18 || player.horizontalCollision()) {
+            } else if (now - freezeSince >= (aimingSnow ? 26 : 18) || !aimingSnow && player.horizontalCollision()) {
                 freezeYaw = (freezeYaw + 90) % 360;
                 freezeSince = now;
             }
@@ -157,6 +170,7 @@ final class WaterEscape {
             blocked = 0;
             ledge = null;
             digging = null;
+            diggingTicks = 0;
             clearAbove = 0;
             until = 0;
             turnCount = 0;
@@ -247,6 +261,7 @@ final class WaterEscape {
             blocked = 0;
             ledge = null;
             digging = null;
+            diggingTicks = 0;
         }
         if (ledge == null) {
             var ahead = Controls.look(heading, 5);
@@ -291,18 +306,28 @@ final class WaterEscape {
         if (ledge.distance(player) < 0.45 || ledge.distance(player) > 3.25) {
             ledge = null;
             digging = null;
+            diggingTicks = 0;
             return Controls.look(heading, 0).move(true, true);
         }
         var hit = player.view().crosshair();
         var upper = ledge.offset(0, 1, 0);
-        boolean afloat = player.air() < 296
+        boolean afloat = player.air() < 292
                 || !player.onGround() && (digging != null
-                ? player.y() < ledge.y() - 1.12 || digging.y() + 0.5 - player.eyeY() > 3.2
+                ? player.y() < ledge.y() - 1.48 || digging.y() + 0.5 - player.eyeY() > 3.2
                 : player.y() < ledge.y() - 0.95);
         if (digging != null) {
+            if (++diggingTicks > 220) {
+                ledge = null;
+                digging = null;
+                diggingTicks = 0;
+                heading = nextHeading();
+                until = player.tick() + 65;
+                return Controls.look(heading, 0).move(true, !player.onGround());
+            }
             if (pocket.nearLava(player, digging)) {
                 ledge = null;
                 digging = null;
+                diggingTicks = 0;
                 heading = (heading + 90) % 360;
                 return Controls.look(heading, 0).move(false, afloat);
             }
@@ -336,6 +361,7 @@ final class WaterEscape {
             }
             ledge = null;
             digging = null;
+            diggingTicks = 0;
             heading = nextHeading();
             return Controls.look(heading, 0).move(false, afloat);
         }
@@ -381,6 +407,7 @@ final class WaterEscape {
             pinAttempt = 0;
             ledge = null;
             digging = null;
+            diggingTicks = 0;
             return null;
         }
         if (pinMode != PinMode.CLEAR_CEIL && player.air() < 278) {

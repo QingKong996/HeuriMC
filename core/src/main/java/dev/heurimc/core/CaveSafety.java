@@ -33,6 +33,7 @@ final class CaveSafety {
     private float lastHealth = 20;
     private int lastGround = -100;
     private int lastJump = -100;
+    private int lastCombat = -100;
     private int dislodged;
     private boolean dislodgedAir;
     private double groundX;
@@ -122,6 +123,11 @@ final class CaveSafety {
                 dislodgedAir = false;
                 lastGround = -100;
                 lastJump = -100;
+                lastCombat = -100;
+            }
+            if (combatActive(player) || tick - seen <= 25 && player.health() < lastHealth - 0.05f
+                    && !player.burning() && !player.freezing()) {
+                lastCombat = tick;
             }
             anchorStall = 0;
             anchorBest = Double.POSITIVE_INFINITY;
@@ -523,18 +529,19 @@ final class CaveSafety {
 
     private static Pos overlappingFalling(Observation player, Pos feet) {
         int headY = (int) Math.floor(player.eyeY());
+        boolean surface = player.y() > 57;
         var hit = player.view().crosshair();
         if (hit != null && Mining.falling(hit.block())
-                && (hit.y() == headY || hit.y() == feet.y())
-                && Math.abs(hit.x() + 0.5 - player.x()) < 0.81
-                && Math.abs(hit.z() + 0.5 - player.z()) < 0.81) {
+                && (hit.y() == headY || !surface && hit.y() == feet.y())
+                && Math.abs(hit.x() + 0.5 - player.x()) < 0.795
+                && Math.abs(hit.z() + 0.5 - player.z()) < 0.795) {
             return new Pos(hit.x(), feet.y(), hit.z());
         }
         for (var face : player.view().blocks()) {
             if (Mining.falling(face.block())
-                    && (face.y() == headY || face.y() == feet.y())
-                    && Math.abs(face.x() + 0.5 - player.x()) < 0.81
-                    && Math.abs(face.z() + 0.5 - player.z()) < 0.81) {
+                    && (face.y() == headY || !surface && face.y() == feet.y())
+                    && Math.abs(face.x() + 0.5 - player.x()) < 0.795
+                    && Math.abs(face.z() + 0.5 - player.z()) < 0.795) {
                 return new Pos(face.x(), feet.y(), face.z());
             }
         }
@@ -643,6 +650,16 @@ final class CaveSafety {
         int z1 = (int) Math.floor(player.z() + sz * 0.75);
         if (isCliffColumn(player, x1, feet.y(), z1, tick)) {
             return groundSneak(action);
+        }
+        if (action.forward() && action.jump() && (combatActive(player) || tick - lastCombat <= 35)
+                && !cliffConeAhead(player, feet, sx, sz)
+                && (lavaSeen < 0 || tick - lavaSeen > 30)
+                && !minedGap(x1, feet.y(), z1, tick)) {
+            int cx2 = (int) Math.floor(player.x() + sx * 1.4);
+            int cz2 = (int) Math.floor(player.z() + sz * 1.4);
+            if (!isCliffColumn(player, cx2, feet.y(), cz2, tick) && !minedGap(cx2, feet.y(), cz2, tick)) {
+                return action;
+            }
         }
         if (tick <= crouchedUntil && !waterAt(player, x1, feet.y(), z1)
                 && !stepUpAhead(player, feet, sx, sz, x1, z1, tick)
@@ -852,9 +869,11 @@ final class CaveSafety {
             }
             double range = switch (entity.type()) {
                 case "minecraft:skeleton", "minecraft:stray", "minecraft:bogged",
-                        "minecraft:witch", "minecraft:pillager", "minecraft:parched" -> 11.0;
+                        "minecraft:witch", "minecraft:pillager", "minecraft:parched",
+                        "minecraft:breeze" -> 11.0;
                 case "minecraft:creeper" -> 7.0;
                 case "minecraft:zombie", "minecraft:zombie_villager", "minecraft:husk",
+                        "minecraft:camel_husk", "minecraft:creaking",
                         "minecraft:spider", "minecraft:cave_spider", "minecraft:drowned",
                         "minecraft:slime", "minecraft:silverfish", "minecraft:frostbite" -> 5.5;
                 default -> 0;

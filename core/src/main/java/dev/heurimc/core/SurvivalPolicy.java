@@ -104,12 +104,22 @@ public final class SurvivalPolicy implements Policy {
             }
         }
         if (overworld) {
+            if (player.freezing() && !Combat.immediateThreat(player)) {
+                var thaw = water.step(player, false);
+                if (thaw != null) {
+                    prevOverworldHealth = player.health();
+                    return thaw;
+                }
+            }
             if (player.y() < 0 && !player.inLava() && !player.burning() && !player.inWater()
                     && prevOverworldHealth - player.health() >= 8.0f && !Combat.immediateThreat(player)) {
-                sonicEscapeUntil = player.tick() + 180;
-                sonicStart = Pos.feet(player);
-                sonicEscapeYaw = Math.round((player.yaw() + 180) / 90.0f) * 90.0f;
-                sonicColliding = 0;
+                boolean alreadyEscaping = player.tick() < sonicEscapeUntil;
+                sonicEscapeUntil = player.tick() + 200;
+                if (!alreadyEscaping) {
+                    sonicStart = Pos.feet(player);
+                    sonicEscapeYaw = Math.round((player.yaw() + 180) / 90.0f) * 90.0f;
+                    sonicColliding = 0;
+                }
             }
             prevOverworldHealth = player.health();
             bucket.remember(player);
@@ -119,7 +129,7 @@ public final class SurvivalPolicy implements Policy {
             }
             if (player.tick() < sonicEscapeUntil && player.y() < 0 && !player.inLava() && !player.inWater()
                     && !Combat.immediateThreat(player)) {
-                if (sonicStart != null && sonicStart.distance(player) >= 32) {
+                if (sonicStart != null && sonicStart.distance(player) >= 48) {
                     sonicEscapeUntil = 0;
                 } else {
                     if (player.horizontalCollision()) {

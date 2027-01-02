@@ -33,6 +33,9 @@ final class Obsidian {
     private int approachHardDeadline;
     private int approachProgressTick;
     private double approachBestDist = Double.POSITIVE_INFINITY;
+    private int coolCooldownUntil;
+    private Pos coolFailSpot;
+    private int coolFails;
     private int depositCooldownUntil;
     private Pos failedSpot;
     private int failedDeposits;
@@ -417,7 +420,7 @@ final class Obsidian {
         if (local) {
             return null;
         }
-        if (player.onGround() && player.count(WATER) > 0) {
+        if (player.onGround() && player.count(WATER) > 0 && now >= coolCooldownUntil) {
             var pour = cool(player, 7);
             if (pour != null) {
                 route.found(player);
@@ -514,9 +517,27 @@ final class Obsidian {
     }
 
     private Controls cool(Observation player, double radius) {
+        int now = player.tick();
         if (lake == null || attempts++ > 65 || lake.distance(player) > radius) {
             if (lake != null) {
-                cooled.put(lake, player.tick() + 200);
+                cooled.put(lake, now + 1200);
+                Pos feet = Pos.feet(player);
+                if (coolFailSpot == null || feet.y() != coolFailSpot.y() || coolFailSpot.distance(player) > 4.5) {
+                    coolFailSpot = feet;
+                    coolFails = 1;
+                } else if (++coolFails >= 3) {
+                    for (var face : player.view().blocks()) {
+                        if (face.block().equals(LAVA) && Pos.of(face).distance(player) <= 9.0) {
+                            cooled.put(Pos.of(face), now + 1200);
+                        }
+                    }
+                    coolCooldownUntil = now + 450;
+                    coolFails = 0;
+                    lake = null;
+                    attempts = 0;
+                    shore.reset();
+                    return null;
+                }
             }
             lake = null;
             attempts = 0;
@@ -527,7 +548,7 @@ final class Obsidian {
                     continue;
                 }
                 Pos pos = Pos.of(face);
-                if (pos.distance(player) < best && cooled.getOrDefault(pos, -1) < player.tick()) {
+                if (pos.distance(player) < best && cooled.getOrDefault(pos, -1) < now) {
                     best = pos.distance(player);
                     lake = pos;
                 }
@@ -572,6 +593,8 @@ final class Obsidian {
         }
         source = best.offset(0, 1, 0);
         poured = player.tick();
+        coolFails = 0;
+        coolFailSpot = null;
         cooled.put(lake, player.tick() + 450);
         attempts = 70;
         return player.still().interact();

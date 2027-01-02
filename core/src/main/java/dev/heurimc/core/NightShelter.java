@@ -51,9 +51,11 @@ final class NightShelter {
     private static boolean roofed(Observation player, Pos feet) {
         var hit = player.view().crosshair();
         if (hit == null || !hit.face().equals("down") || !Navigator.dryGround(hit.block())
-                || Mining.falling(hit.block()) || !feet.offset(0, 3, 0).matches(hit)) {
+                || Mining.falling(hit.block())
+                || !feet.offset(0, 3, 0).matches(hit) && !feet.offset(0, 2, 0).matches(hit)) {
             return false;
         }
+        int wallY = hit.y() - 1;
         int sides = 0;
         for (var face : player.view().blocks()) {
             int dx = face.x() - feet.x();
@@ -64,7 +66,7 @@ final class NightShelter {
             if (Mining.liquid(face.block()) && Math.abs(face.y() - feet.y()) <= 3) {
                 return false;
             }
-            if (face.y() == feet.y() + 2 && Navigator.dryGround(face.block())) {
+            if (face.y() == wallY && Navigator.dryGround(face.block())) {
                 sides |= dx > 0 ? 1 : dx < 0 ? 2 : dz > 0 ? 4 : 8;
             }
         }

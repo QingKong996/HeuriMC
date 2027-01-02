@@ -694,9 +694,18 @@ final class OreMiner {
         int dx = front.x() - feet.x(), dz = front.z() - feet.z();
         int far = 0, left = 0, right = 0, bias = 0;
         boolean tall = false;
+        boolean mineshaft = false;
+        boolean unshielded = !player.equipped("minecraft:shield");
         for (var face : player.view().blocks()) {
+            if (unshielded && (face.block().equals("minecraft:oak_planks")
+                    || face.block().equals("minecraft:oak_fence")
+                    || face.block().equals("minecraft:cobweb")
+                    || face.block().equals("minecraft:rail"))
+                    && Pos.of(face).distance(player) <= 10) {
+                mineshaft = true;
+            }
             int x = face.x() - feet.x(), z = face.z() - feet.z();
-            if (x * dx + z * dz < 2 || x * x + z * z < 36) {
+            if (x * dx + z * dz < 2 || x * x + z * z < (unshielded ? 20 : 36)) {
                 continue;
             }
             int side = z * dx - x * dz;
@@ -708,16 +717,16 @@ final class OreMiner {
             bias += side;
             tall |= face.y() >= feet.y() + 4 || face.y() < feet.y() - 2;
         }
-        if (!tall || far < 10 || right - left < 4) {
+        if (!mineshaft && (!tall || far < (unshielded ? 6 : 10) || right - left < (unshielded ? 3 : 4))) {
             return;
         }
-        chamberUntil = player.tick() + 80;
+        chamberUntil = player.tick() + (unshielded ? 160 : 80);
         if (wallFaces(player, front) == 3) {
             return;
         }
         if (yaw == heading) {
             chamberFront = front;
-            chamberAway = bias == 0 ? -1 : (heading + (bias > 0 ? 270 : 90)) % 360;
+            chamberAway = bias == 0 ? (heading + 180) % 360 : (heading + (bias > 0 ? 270 : 90)) % 360;
         } else if (blocked.getOrDefault(front, 0) <= player.tick()) {
             blocked.put(front, player.tick() + 240);
         }
@@ -966,7 +975,8 @@ final class OreMiner {
         heading = choose(feet, player.tick(), prefer);
         stalled = 0;
         emptyAhead = 0;
-        if (loopTurns >= 16 && feet.y() < 58 && player.tick() >= quietCooldown
+        if (loopTurns >= 16 && (feet.y() < 58 || surfaceEscapeFails >= 2 || relocateLoopCount >= 4)
+                && player.tick() >= quietCooldown
                 && player.onGround() && !player.inWater() && !player.inLava()
                 && player.find(Mining::filler) != null
                 && player.view().blocks().stream().noneMatch(f -> f.block().startsWith("minecraft:sculk"))
