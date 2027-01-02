@@ -38,6 +38,8 @@ final class ArcherGuard {
     private int tridentSeen = -200;
     private int tridentHit = -200;
     private Pos tridentHitAt;
+    private int tridentWallTicks;
+    private int tridentTurn;
     private Controls bearing;
     private Pos position;
     private int stationarySince;
@@ -305,14 +307,30 @@ final class ArcherGuard {
         if (!(player.inWater() || !player.onGround() && player.y() <= 64.5)
                 || player.equipped("minecraft:shield") || player.air() < 180
                 || now - tridentHit > 110 || tridentThreat == null) {
+            tridentWallTicks = 0;
             return null;
         }
-        float yaw = tridentThreat.aim(player).yaw() + 135;
-        return Controls.look(yaw, 15).move(true, player.air() < 240).run();
+        if (player.horizontalCollision()) {
+            if (++tridentWallTicks >= 4) {
+                tridentTurn = (tridentTurn + 1) % 4;
+                tridentWallTicks = 0;
+            }
+        } else {
+            tridentWallTicks = 0;
+        }
+        float[] offsets = {135, -135, 180, 90};
+        float yaw = tridentThreat.aim(player).yaw() + offsets[tridentTurn];
+        boolean jump = player.horizontalCollision() || player.air() < 285 || player.y() < 62.2;
+        return Controls.look(yaw, 15).move(true, jump).run();
     }
 
     boolean stalled(Observation player, SeenEntity target, int lastHit) {
         int now = player.tick();
+        if (player.dimension().equals("minecraft:overworld") && player.equipped("minecraft:shield")
+                && (player.health() <= 6.0 || target.distance(player) < 5.0
+                && Math.abs(target.hitY() - player.y()) <= 2.5)) {
+            return false;
+        }
         if (position == null || position.distance(player) > 1.4 || Math.abs(position.y() - player.y()) > 1) {
             position = Pos.feet(player);
             stationarySince = now;
@@ -404,7 +422,8 @@ final class ArcherGuard {
                 && now >= closeShotUntil && now - pillagerSeen > 16 && (finishing || now - skeletonSeen <= 12)
                 && player.onGround() && !player.inWater() && !player.inLava() && !player.burning()
                 && player.health() <= 8 && player.food() < 18 && Food.ready(player) > 0
-                && skeleton.distance(player) > 3.5 && !skeleton.equals(player.view().targeted());
+                && skeleton.distance(player) > (player.health() <= 6 && now - blocked <= 10 ? 1.8 : 3.5)
+                && !skeleton.equals(player.view().targeted());
     }
 
     Controls reloadMeal(Observation player) {

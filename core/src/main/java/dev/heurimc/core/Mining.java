@@ -78,8 +78,8 @@ final class Mining {
                 case "minecraft:wooden_pickaxe" -> 2;
                 default -> 0;
             };
-            if (preserveIron && (value == 4 || value == 5 && player.dimension().equals("minecraft:the_nether"))
-                    && stack.durability() <= 24) {
+            if (preserveIron && (value == 4 && stack.durability() <= 24
+                    || value == 5 && stack.durability() <= (player.dimension().equals("minecraft:the_nether") ? 24 : 36))) {
                 // Reserved picks sort below wood even when a hotbar swap reverses inventory order.
                 value = 1;
             }
@@ -110,7 +110,8 @@ final class Mining {
             case "minecraft:crafting_table", "minecraft:hay_block",
                  "minecraft:melon" -> player.find(Mining::nonWeapon);
             default -> pick(player, !hit.block().endsWith("diamond_ore") && !hit.block().endsWith("gold_ore")
-                    && !hit.block().endsWith("redstone_ore") && !hit.block().endsWith("emerald_ore"));
+                    && !hit.block().endsWith("redstone_ore") && !hit.block().endsWith("emerald_ore")
+                    && !hit.block().endsWith("obsidian"));
         };
         if (tool != null && tool.slot() != player.selectedSlot()) {
             return Crafting.equip(player, tool.slot());

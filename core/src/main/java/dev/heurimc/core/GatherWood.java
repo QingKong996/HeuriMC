@@ -169,13 +169,19 @@ final class GatherWood {
         }
         var cross = player.view().crosshair();
         var aim = target.aim(player);
+        double horiz = Math.hypot(target.x() + 0.5 - player.x(), target.z() + 0.5 - player.z());
         if (target.matches(cross) && log(cross.block())) {
             mining++;
             leafStuck = 0;
             if (mining >= 15) {
                 lastTree = target;
             }
-            return aim.move(distance > 1.65, player.inWater() && !player.onGround()).mine();
+            boolean stepIn = horiz > 1.65;
+            if (stepIn && player.onGround() && !player.inWater()
+                    && (aim.pitch() < -15 || !Explore.support(player, aim.yaw()))) {
+                return aim.move(true, false).sneaking().mine();
+            }
+            return aim.move(stepIn, player.inWater() && !player.onGround()).mine();
         }
         if (mining >= 45 && pickupUntil == 0) {
             pickupUntil = player.tick() + 40;
@@ -187,7 +193,12 @@ final class GatherWood {
                 if (clearLeaf != null) {
                     return clearLeaf;
                 }
-                return aim.move(distance > 0.42, Explore.jump(player));
+                boolean step = horiz > 0.42;
+                if (step && player.onGround() && !player.inWater()
+                        && (aim.pitch() < -10 || !Explore.support(player, aim.yaw()))) {
+                    return aim.move(true, false).sneaking();
+                }
+                return aim.move(step, Explore.jump(player));
             }
             forget(player, false);
             return explore.step(player);
@@ -233,7 +244,12 @@ final class GatherWood {
         if (distance > 2.6 && !player.inWater() && !player.onGround() && falling && !Explore.support(player, aim.yaw())) {
             return aim.move(false, false).sneaking();
         }
-        return aim.move(distance > 0.9, Explore.jump(player));
+        boolean step = distance > 0.9;
+        if (step && player.onGround() && !player.inWater()
+                && (aim.pitch() < -15 || distance <= 3.2 && !Explore.support(player, aim.yaw()))) {
+            return aim.move(true, false).sneaking();
+        }
+        return aim.move(step, Explore.jump(player));
     }
 
     private Controls clearBlockingLeaves(Observation player, float moveYaw) {

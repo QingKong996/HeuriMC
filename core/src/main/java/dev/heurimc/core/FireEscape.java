@@ -49,6 +49,13 @@ final class FireEscape {
             footChecked = 0;
             lava.reset();
         }
+        if (player.dimension().equals("minecraft:overworld") && player.y() < 50
+                && player.count("minecraft:water_bucket") == 0) {
+            var rescue = lava.shaftEscape(player);
+            if (rescue != null) {
+                return rescue;
+            }
+        }
         if (player.dimension().equals("minecraft:the_nether")) {
             int now = player.tick();
             recentFire.values().removeIf(until -> until <= now);

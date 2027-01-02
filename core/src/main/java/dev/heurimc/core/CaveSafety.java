@@ -34,6 +34,9 @@ final class CaveSafety {
     private int lastGround = -100;
     private int lastJump = -100;
     private int lastCombat = -100;
+    private int crouchPinTicks;
+    private double crouchPinX = Double.NaN;
+    private double crouchPinZ = Double.NaN;
     private int dislodged;
     private boolean dislodgedAir;
     private double groundX;
@@ -124,6 +127,9 @@ final class CaveSafety {
                 lastGround = -100;
                 lastJump = -100;
                 lastCombat = -100;
+                crouchPinTicks = 0;
+                crouchPinX = Double.NaN;
+                crouchPinZ = Double.NaN;
             }
             if (combatActive(player) || tick - seen <= 25 && player.health() < lastHealth - 0.05f
                     && !player.burning() && !player.freezing()) {
@@ -665,8 +671,31 @@ final class CaveSafety {
                 && !stepUpAhead(player, feet, sx, sz, x1, z1, tick)
                 && (!hasSafeFloor(feet.x(), feet.y(), feet.z(), tick)
                 || !hasSafeFloor(x1, feet.y(), z1, tick))) {
+            if (action.forward() && !action.sneak() && !action.jump()) {
+                if (!Double.isNaN(crouchPinX)
+                        && Math.hypot(player.x() - crouchPinX, player.z() - crouchPinZ) < 0.08) {
+                    crouchPinTicks++;
+                } else {
+                    crouchPinX = player.x();
+                    crouchPinZ = player.z();
+                    crouchPinTicks = 1;
+                }
+                if (crouchPinTicks >= 8 && !cliffConeAhead(player, feet, sx, sz)
+                        && !isCliffColumn(player, x1, feet.y(), z1, tick)
+                        && (lavaSeen < 0 || tick - lavaSeen > 30)
+                        && !minedGap(x1, feet.y(), z1, tick)) {
+                    crouchedUntil = -100;
+                    crouchPinTicks = 0;
+                    crouchPinX = Double.NaN;
+                    crouchPinZ = Double.NaN;
+                    return action;
+                }
+            }
             return groundSneak(action);
         }
+        crouchPinTicks = 0;
+        crouchPinX = Double.NaN;
+        crouchPinZ = Double.NaN;
         boolean blindTurn = Math.abs(Math.IEEEremainder(action.yaw() - player.yaw(), 360)) > 55;
         if (blindTurn && !hasSafeFloor(x1, feet.y(), z1, tick)
                 && (lavaSeen >= 0 && tick - lavaSeen <= 30

@@ -40,7 +40,7 @@ final class Passage {
         dz = alongX ? 0 : (int) Math.signum(south);
         next = start.offset(dx, 0, dz);
         step = Step.CENTER;
-        until = player.tick() + 155;
+        until = player.tick() + (Mining.pick(player) == null ? 460 : 155);
         waitUntil = 0;
         gap = null;
         drop = 0;

@@ -2355,7 +2355,9 @@ final class Combat {
                     if (nearMob >= 2) {
                         crowdedMeleeUntil = player.tick() + 14;
                     }
-                    if (nearMob >= 2 || player.tick() < crowdedMeleeUntil) {
+                    boolean bypassedShield = struckAt > lastBlocked
+                            && player.tick() - struckAt <= 35 && distance < 1.45;
+                    if (!bypassedShield && (nearMob >= 2 || player.tick() < crowdedMeleeUntil)) {
                         if (distance < 2.2 && wallPin < 16
                                 && !Explore.unsafe(player, aim.yaw() + 180)) {
                             guarding = player.tick();
@@ -2403,6 +2405,9 @@ final class Combat {
             boolean back = !player.dimension().equals("minecraft:the_nether") && !player.inWater()
                     && player.onGround() && !ranged(target.type()) && distance < 2.2
                     && !Explore.unsafe(player, aim.yaw() + 180);
+            if (player.inWater() && player.air() < 285) {
+                return aim.move(false, true).interact();
+            }
             return back ? aim.retreat().interact().sneaking() : aim.interact();
         }
         if (player.dimension().equals("minecraft:the_nether")) {

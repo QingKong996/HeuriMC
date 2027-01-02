@@ -24,9 +24,11 @@ public final class SurvivalPolicy implements Policy {
     private int breakTicks;
     private float prevOverworldHealth = 20;
     private int sonicEscapeUntil;
+    private int sonicHitTick = -200;
     private float sonicEscapeYaw;
     private Pos sonicStart;
     private int sonicColliding;
+    private int sonicTurns;
 
     @Override
     public Controls decide(Observation player) {
@@ -84,7 +86,8 @@ public final class SurvivalPolicy implements Policy {
                 return cliff;
             }
         }
-        if (WaterEscape.needsAir(player)) {
+        if (WaterEscape.needsAir(player) && (player.air() < 120
+                || !player.equipped("minecraft:shield") || !combat.imminentHit(player))) {
             return water.step(player, false);
         }
         boolean overworld = player.dimension().equals("minecraft:overworld");
@@ -115,10 +118,12 @@ public final class SurvivalPolicy implements Policy {
                     && prevOverworldHealth - player.health() >= 8.0f && !Combat.immediateThreat(player)) {
                 boolean alreadyEscaping = player.tick() < sonicEscapeUntil;
                 sonicEscapeUntil = player.tick() + 200;
+                sonicHitTick = player.tick();
                 if (!alreadyEscaping) {
                     sonicStart = Pos.feet(player);
                     sonicEscapeYaw = Math.round((player.yaw() + 180) / 90.0f) * 90.0f;
                     sonicColliding = 0;
+                    sonicTurns = 0;
                 }
             }
             prevOverworldHealth = player.health();
@@ -132,13 +137,40 @@ public final class SurvivalPolicy implements Policy {
                 if (sonicStart != null && sonicStart.distance(player) >= 48) {
                     sonicEscapeUntil = 0;
                 } else {
+                    int sinceBoom = player.tick() - sonicHitTick;
+                    if (sinceBoom >= 4 && sinceBoom <= 56 && player.health() <= 13.0f
+                            && player.food() < 20 && Food.ready(player) > 0) {
+                        var meal = player.find(item -> Food.edible(item) && !Food.raw(item));
+                        if (meal != null) {
+                            return meal.slot() != player.selectedSlot()
+                                    ? Crafting.equip(player, meal.slot())
+                                    : player.still().interact();
+                        }
+                    }
                     if (player.horizontalCollision()) {
                         if (++sonicColliding >= 4) {
-                            sonicEscapeYaw = (sonicEscapeYaw + 90) % 360;
-                            sonicColliding = 0;
+                            sonicTurns++;
+                            if (sonicTurns < 3 || Mining.pick(player) == null) {
+                                sonicEscapeYaw = (sonicEscapeYaw + 90) % 360;
+                                sonicColliding = 0;
+                            }
                         }
                     } else {
                         sonicColliding = 0;
+                    }
+                    if (sonicTurns >= 3 && sonicStart != null && sonicStart.distance(player) < 22
+                            && Mining.pick(player) != null) {
+                        var hit = player.view().crosshair();
+                        var feet = Pos.feet(player);
+                        if (hit != null && !Mining.liquid(hit.block()) && !hit.block().equals("minecraft:bedrock")
+                                && hit.y() >= feet.y() && hit.y() <= feet.y() + 1
+                                && Pos.of(hit).distance(player) < 2.6) {
+                            return Mining.breakBlock(player);
+                        }
+                        var aimWall = Controls.look(sonicEscapeYaw, 15);
+                        if (!Mining.aligned(player, aimWall)) {
+                            return aimWall;
+                        }
                     }
                     if (Explore.unsafe(player, sonicEscapeYaw)) {
                         sonicEscapeYaw = (sonicEscapeYaw + 90) % 360;

@@ -1010,7 +1010,7 @@ final class WaterPocket {
                 }
             } else if (footholdScan < 4) {
                 footholdScan++;
-                return Controls.look(player.yaw() + 90, 58).move(false, true);
+                return Controls.look(player.yaw() + 90, 66).move(false, true);
             } else {
                 scanFootholdCeil = null;
             }
@@ -1110,8 +1110,8 @@ final class WaterPocket {
                 } else if (footholdScan == 0) {
                     scanFootholdCeil = ceilPos;
                     footholdScan = 1;
-                    return Controls.look(player.yaw(), 58).move(false, true);
-                } else if ((slowFloat && player.air() >= 40
+                    return Controls.look(player.yaw(), 66).move(false, true);
+                } else if ((slowFloat && (player.air() >= 40 || deepHard(hit.block()))
                         || hardBlock(hit.block()) && player.air() >= 80) && !hasFloorInReach(ceilPos)) {
                     footholdScan = 0;
                     Pos nearWall = findNearbyWall(player, ceilPos);
@@ -1197,8 +1197,10 @@ final class WaterPocket {
         }
         if (!player.onGround() && miningTicks >= 24 && floatingTooSlow(player, hit.block())
                 && !hasFloorInReach(miningCeiling)
-                && (player.air() >= 30 || miningTicks < 45 || findNearbyWall(player, miningCeiling) != null)
-                && (!Double.isNaN(floatLowY) && miningCeiling.y() - (floatLowY + 1.62) > 3.2 || miningTicks >= 95)) {
+                && (player.air() >= 30 || deepHard(hit.block()) || miningTicks < 45
+                || findNearbyWall(player, miningCeiling) != null)
+                && (!Double.isNaN(floatLowY) && miningCeiling.y() - (floatLowY + 1.62) > 3.2 || miningTicks >= 95
+                || deepHard(hit.block()) && miningTicks >= 32)) {
             Pos nearWall = player.find(Mining::filler) != null ? findNearbyWall(player, miningCeiling) : null;
             skipped.put(miningCeiling, player.tick() + 240);
             miningCeiling = null;
@@ -1304,7 +1306,7 @@ final class WaterPocket {
     }
 
     private boolean hasFloorInReach(Pos ceiling) {
-        for (int dy = 3; dy <= 6; dy++) {
+        for (int dy = 3; dy <= 4; dy++) {
             if (knownSolid(ceiling.offset(0, -dy, 0))) {
                 return true;
             }
