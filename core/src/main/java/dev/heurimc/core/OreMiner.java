@@ -15,6 +15,7 @@ final class OreMiner {
     private final Explore surfaceEscape = new Explore(false);
     private int surfaceEscapeUntil;
     private Pos surfaceEscapeFrom;
+    private int surfaceEscapeFails;
     private Pos relocateAnchor;
     private int relocateLoopCount;
     private final int depth;
@@ -982,15 +983,26 @@ final class OreMiner {
                 turnsAtFeet = 0;
                 return escapePillar.rise(player, player.find(Mining::filler));
             }
+            boolean surfaceStuck = false;
             if (turnsAtFeet >= 12 && feet.y() >= 55 && player.onGround() && !player.inWater() && !player.inLava()) {
-                surfaceEscapeFrom = feet;
-                surfaceEscapeUntil = player.tick() + 180;
-                turnsAtFeet = 0;
-                stalled = 0;
-                nextDescent = player.tick() + 180;
-                return surfaceEscape.step(player);
+                if (surfaceEscapeFrom != null && surfaceEscapeFrom.distance(player) < 1.5) {
+                    surfaceEscapeFails++;
+                } else {
+                    surfaceEscapeFails = 0;
+                }
+                if (surfaceEscapeFails >= 2 && player.count(Mining::filler) >= 3) {
+                    surfaceStuck = true;
+                } else {
+                    surfaceEscapeFrom = feet;
+                    surfaceEscapeUntil = player.tick() + 180;
+                    turnsAtFeet = 0;
+                    stalled = 0;
+                    nextDescent = player.tick() + 180;
+                    return surfaceEscape.step(player);
+                }
             }
-            if (turnsAtFeet >= 8 && feet.y() < 58 && player.onGround() && !player.inWater() && !player.inLava()
+            if ((turnsAtFeet >= 8 && feet.y() < 58 || surfaceStuck)
+                    && player.onGround() && !player.inWater() && !player.inLava()
                     && player.count(Mining::filler) >= 3) {
                 int now = player.tick();
                 int bestYaw = -1;

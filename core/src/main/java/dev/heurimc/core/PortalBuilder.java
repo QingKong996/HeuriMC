@@ -579,6 +579,13 @@ final class PortalBuilder {
             lightAttempts++;
             return player.still().mine();
         }
+        if (hit != null && !OBSIDIAN.equals(hit.block()) && !PORTAL.equals(hit.block())
+                && !Mining.liquid(hit.block()) && !hit.block().equals("minecraft:bedrock")
+                && Pos.of(hit).distance(player) < 4.5
+                && (opening.matches(hit) || site.at(1, 1, 2).matches(hit)
+                || hit.block().equals("minecraft:snow") || Mining.vegetation(hit.block()))) {
+            return Mining.breakBlock(player);
+        }
         return site.aim(player, new Part(opening, base, false));
     }
 

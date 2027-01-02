@@ -193,7 +193,7 @@ final class Pillar {
             return bypass(player);
         }
         Pos feet = Pos.feet(player);
-        if (player.onGround() && feet.distance(player) > 0.21) {
+        if (detour == null && player.onGround() && feet.distance(player) > 0.21) {
             if (!feet.equals(centerFrom)) {
                 centerFrom = feet;
                 centering = 0;
@@ -312,6 +312,10 @@ final class Pillar {
             }
         }
         if (anchor == null) {
+            var hit = player.view().crosshair();
+            if (hit != null && Mining.falling(hit.block()) && Pos.of(hit).distance(player) < 2.2) {
+                return null;
+            }
             return centering % 8 == 0 ? Controls.look(player.yaw(), 90).sneaking() : null;
         }
         base = anchor;

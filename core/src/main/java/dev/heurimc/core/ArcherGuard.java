@@ -162,6 +162,11 @@ final class ArcherGuard {
             crossbowHit = now;
             hitAt = Pos.feet(player);
         }
+        if (!shieldHit && now == struckAt && player.dimension().equals("minecraft:overworld")
+                && player.equipped("minecraft:shield")
+                && (player.inWater() || !player.onGround() && player.y() <= 64.5) && tridentThreat != null) {
+            tridentThreat = null;
+        }
         if ((shieldHit || now - struckAt <= 16 && now - tridentHit > 16)
                 && player.dimension().equals("minecraft:overworld")
                 && (now - tridentSeen <= 20 || player.view().entities().stream().anyMatch(entity ->
@@ -516,7 +521,7 @@ final class ArcherGuard {
             boolean waterGuard = (player.inWater() || !player.onGround() && player.y() <= 64.5)
                     && player.equipped("minecraft:shield") && player.air() >= 180
                     && (tridentVisible && tridentElapsed <= 220
-                    || tridentElapsed >= 18 && tridentElapsed <= 220
+                    || tridentElapsed >= 0 && tridentElapsed <= 220
                     && tridentHitAt.distance(player) <= 28 && Math.abs(tridentHitAt.y() - player.y()) <= 4
                     && (tridentElapsed <= 60 || player.health() <= 6 || now - tridentSeen <= 4
                     || tridentElapsed % 42 >= 20 || tridentElapsed % 42 <= 8));
@@ -578,6 +583,10 @@ final class ArcherGuard {
         }
         boolean vulnerable = now < crowdedUntil || player.health() <= 8 || now == pillagerSeen;
         int sinceBlock = now - blocked;
+        if (player.dimension().equals("minecraft:overworld") && player.health() <= 4.5
+                && blocked < firstSeen && now - firstSeen < 45) {
+            return true;
+        }
         // Leave time to raise the shield again before the next shot, even at melee range.
         if (now - Math.max(firstSeen, lastHit) > 54) {
             return false;

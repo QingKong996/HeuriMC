@@ -1136,7 +1136,9 @@ final class WaterPocket {
             miningTicks = 0;
             return startSidestep(player);
         }
-        if (!player.onGround() && miningTicks >= 24 && hardBlock(hit.block())
+        var curPick = Mining.pick(player);
+        if (!player.onGround() && miningTicks >= 24 && miningTicks <= 36 && hardBlock(hit.block())
+                && (deepHard(hit.block()) || curPick == null || !curPick.item().equals("minecraft:diamond_pickaxe"))
                 && !hasFloorInReach(miningCeiling) && !Double.isNaN(floatLowY)
                 && miningCeiling.y() - (floatLowY + 1.62) > 3.6 && player.air() >= 20) {
             skipped.put(miningCeiling, player.tick() + 160);

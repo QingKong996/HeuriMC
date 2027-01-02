@@ -63,7 +63,8 @@ public final class SurvivalPolicy implements Policy {
         if (player.menu().kind().equals("chest")) {
             return supplies.chest(player);
         }
-        var menu = shop.menu(player);
+        var menu = player.menu().kind().equals("inventory") && player.menu().cursor() == null
+                && combat.interruptMenu(player) ? null : shop.menu(player);
         if (menu != null) {
             return menu;
         }
