@@ -463,7 +463,9 @@ final class Combat {
                 boolean support = Explore.support(player, escapeYaw);
                 boolean stepUp = player.horizontalCollision() && !escapeWall(player, escapeYaw)
                         && !Explore.unsafe(player, escapeYaw);
-                if (player.onGround() && !support && !stepUp && (fleeingArcher || unshielded && cautiousEscape(player))) {
+                if (player.onGround() && !support && !stepUp
+                        && (fleeingArcher || unshielded && cautiousEscape(player)
+                        || player.y() > 74 && Explore.unsafe(player, escapeYaw))) {
                     return Controls.look(escapeYaw, 55).move(true, false).sneaking();
                 }
                 boolean jump = !ceilingAbove(player) && Explore.jump(player);
@@ -741,7 +743,8 @@ final class Combat {
                 && player.equipped("minecraft:shield") && lastCreeper.distance(player) < 5.5) {
             var aim = lastCreeper.aim(player);
             if (cave && !player.inWater() && lastCreeper.hitY() > player.eyeY() + 0.5
-                    && lastCreeper.distance(player) < 4.5 && player.tick() >= protectUntil - 13) {
+                    && lastCreeper.distance(player) < 4.5 && player.tick() >= protectUntil - 13
+                    && aim.pitch() > -55) {
                 aim = Controls.look(aim.yaw() + 180, 10);
             } else if (guardArchers) {
                 aim = archers.coverBlast(player, aim);
@@ -1076,7 +1079,10 @@ final class Combat {
                 && player.tick() == struckAt && player.tick() == guarding + 1
                 && threat != null && !threat.type().equals("minecraft:pillager")
                 && (lastHitDamage >= 1.5f && ranged(threat.type())
-                || lastHitDamage >= 2.0f && !ranged(threat.type()) && nearest >= 1.2))) {
+                || lastHitDamage >= 2.0f && !ranged(threat.type()) && nearest >= 1.2
+                && player.view().entities().stream().noneMatch(e ->
+                        (ranged(e.type()) || e.type().equals("minecraft:creeper")
+                        || e.type().equals("minecraft:arrow")) && e.distance(player) < 16)))) {
             rearTurnYaw = player.yaw() + 180;
             rearTurnUntil = player.tick() + 5;
         }

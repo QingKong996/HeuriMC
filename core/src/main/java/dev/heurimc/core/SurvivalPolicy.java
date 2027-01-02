@@ -263,6 +263,7 @@ public final class SurvivalPolicy implements Policy {
                 water.leaveBank(player, player.yaw() + 180);
             }
             if ((player.inWater() || food.eating(player) && !player.onGround()) && player.air() >= 285
+                    && !player.inLava()
                     && (player.health() <= 10 && player.food() < 18 || food.eating(player))
                     && !combat.imminentHit(player)) {
                 var meal = food.eat(player);
@@ -282,7 +283,7 @@ public final class SurvivalPolicy implements Policy {
                 return cook;
             }
         }
-        var eat = (inNether && combat.imminentHit(player)
+        var eat = (player.inLava() || inNether && combat.imminentHit(player)
                 || overworld && !food.eating(player) && combat.overworldArcherDanger(player))
                 ? null : food.eat(player);
         if (eat != null) {

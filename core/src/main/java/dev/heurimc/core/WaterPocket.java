@@ -1203,8 +1203,8 @@ final class WaterPocket {
         }
         if (!player.onGround() && miningTicks >= 24 && floatingTooSlow(player, hit.block())
                 && !hasFloorInReach(miningCeiling)
-                && (player.air() >= 30 || deepHard(hit.block()) || miningTicks < 75)
-                && (!Double.isNaN(floatLowY) && miningCeiling.y() - (floatLowY + 1.62) > 1.5 || miningTicks >= 95
+                && (deepHard(hit.block()) || player.air() >= 80 && miningTicks < 55)
+                && (!Double.isNaN(floatLowY) && miningCeiling.y() - (floatLowY + 1.62) > 2.2 || miningTicks >= 95
                 || deepHard(hit.block()) && miningTicks >= 32)) {
             Pos nearWall = player.find(Mining::filler) != null ? findNearbyWall(player, miningCeiling) : null;
             skipped.put(miningCeiling, player.tick() + 240);
@@ -1445,10 +1445,10 @@ final class WaterPocket {
         }
         sidestepOrigin = Pos.feet(player);
         sidestepLastTick = now;
-        sidestepNoJump = !jump;
+        sidestepNoJump = !jump || sidestepBoxed >= 2;
         sidestepUntil = now + 16;
         stallTicks = 0;
-        return Controls.look(sidestepYaw, jump ? -15 : 0).move(true, jump);
+        return Controls.look(sidestepYaw, sidestepNoJump ? 0 : -15).move(true, !sidestepNoJump);
     }
 
     boolean lavaOverhead(Observation player) {

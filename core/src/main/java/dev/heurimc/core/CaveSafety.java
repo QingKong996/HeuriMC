@@ -492,7 +492,11 @@ final class CaveSafety {
             return null;
         }
         if (player.horizontalCollision()) {
-            if (++evacuateStall >= 8) {
+            var hit = player.view().crosshair();
+            int bump = hit != null && Mining.falling(hit.block())
+                    && hit.y() >= feet.y() && hit.y() <= feet.y() + 1 ? 3 : 1;
+            evacuateStall += bump;
+            if (evacuateStall >= 8) {
                 return null;
             }
         } else {
