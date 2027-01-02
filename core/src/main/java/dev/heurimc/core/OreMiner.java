@@ -430,7 +430,9 @@ final class OreMiner {
                 if (stepDown) {
                     return aim.move(distance > 0.15, false);
                 }
-                boolean jump = distance < 0.8 && entity.hitY() > player.y() + 1.6;
+                boolean jump = distance < 0.8 && entity.hitY() > player.y() + 1.6
+                        && !overDrop(player, feet) && feet.distance(player) < 0.25
+                        && Explore.support(player, aim.yaw());
                 return aim.move(distance > 0.48, jump).sneaking();
             }
         }

@@ -323,7 +323,9 @@ final class FireEscape {
                             stack.slot() == player.selectedSlot() && Food.edible(stack.item()));
                     if (now - burnSince >= (holdingFood ? 95 : 85) && now >= footChecked && !incomingFireball(player)) {
                         footChecked = now + 75;
-                        return Controls.look(player.yaw(), 78).sneaking();
+                        var check = Controls.look(player.yaw(), 78).sneaking();
+                        return defending && player.equipped("minecraft:shield") && !holdingFood
+                                ? check.interact() : check;
                     }
                 }
             } else {

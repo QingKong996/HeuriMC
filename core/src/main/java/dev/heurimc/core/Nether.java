@@ -3,7 +3,7 @@ package dev.heurimc.core;
 import dev.heurimc.core.Crafting.Recipe;
 
 final class Nether {
-    static final int EYES = 18;
+    static final int EYES = 14;
     private static final String EYE = "minecraft:ender_eye";
     private static final String PEARL = "minecraft:ender_pearl";
     private static final String POWDER = "minecraft:blaze_powder";

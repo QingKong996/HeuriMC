@@ -774,6 +774,10 @@ final class Fortress {
                 strandedAt = here;
                 strandedCount = 1;
             }
+            if (strandedCount >= 3 && goal != null) {
+                ignored.put(goal.region(), now + 3600);
+                goal = null;
+            }
             if (strandedCount >= 2 && blocks(player) > RESERVE + 1) {
                 stuckSwaps = Math.max(stuckSwaps, 1);
             }
@@ -800,7 +804,9 @@ final class Fortress {
             }
             return survey(player);
         }
-        strandedCount = 0;
+        if (!here.equals(strandedAt)) {
+            strandedCount = 0;
+        }
         boolean tunnel = target == null && !walking && (blocked(choice, now) || blocked(choice.offset(0, 1, 0), now));
         int deltaY = targetY - here.y();
         boolean openAirRise = deltaY > 0 && blocks(player) <= RESERVE + 22

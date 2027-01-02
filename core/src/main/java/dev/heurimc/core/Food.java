@@ -90,8 +90,8 @@ final class Food {
                  "minecraft:cooked_salmon", "minecraft:golden_carrot" -> 6;
             case "minecraft:apple", "minecraft:golden_apple" -> 4;
             case "minecraft:carrot" -> 3;
-            case "minecraft:melon_slice", "minecraft:sweet_berries", "minecraft:glow_berries" -> 2;
-            case "minecraft:beetroot", "minecraft:dried_kelp" -> 1;
+            case "minecraft:melon_slice", "minecraft:sweet_berries", "minecraft:glow_berries",
+                 "minecraft:beetroot", "minecraft:dried_kelp" -> 1;
             case "minecraft:pumpkin_pie" -> 8;
             default -> 5;
         };
@@ -113,7 +113,18 @@ final class Food {
                 || eating == 0 && player.health() >= 18 && player.food() >= 18) {
             return null;
         }
-        Stack food = player.find(item -> READY.contains(item) && !item.equals("minecraft:golden_apple"));
+        Stack food = null;
+        int bestValue = 0;
+        for (var stack : player.inventory()) {
+            if (stack.slot() < 36 && READY.contains(stack.item())
+                    && !stack.item().equals("minecraft:golden_apple")) {
+                int v = value(stack.item());
+                if (food == null || v > bestValue) {
+                    food = stack;
+                    bestValue = v;
+                }
+            }
+        }
         if (eating == 0 && player.food() > 14 && player.health() >= 18) {
             boolean cave = player.dimension().equals("minecraft:overworld") && player.y() < 55;
             boolean nether = player.dimension().equals("minecraft:the_nether");

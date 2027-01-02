@@ -96,7 +96,8 @@ final class WaterEscape {
                 }
             }
             if (player.air() < 296) {
-                return Controls.look(player.yaw(), -90).move(false, true);
+                return pocket.lavaOverhead(player) ? pocket.breathe(player)
+                        : Controls.look(player.yaw(), -90).move(false, true);
             }
         } else {
             lastSurfaceAir = 300;

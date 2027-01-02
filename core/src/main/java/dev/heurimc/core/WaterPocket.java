@@ -50,6 +50,7 @@ final class WaterPocket {
     private int exitTries;
     private int sidestepUntil;
     private float sidestepYaw;
+    private boolean sidestepNoJump;
     private int sidestepSteps;
     private Pos sidestepOrigin;
     private int sidestepLastTick = -100;
@@ -924,6 +925,12 @@ final class WaterPocket {
         stallTicks = rose ? 0 : stallTicks + 1;
         lastY = player.y();
 
+        if (lavaOverhead(player)) {
+            miningCeiling = null;
+            miningTicks = 0;
+            return startSidestep(player, false);
+        }
+
         if (recovering) {
             miningCeiling = null;
             miningTicks = 0;
@@ -953,7 +960,7 @@ final class WaterPocket {
         }
 
         if (player.tick() < sidestepUntil) {
-            return Controls.look(sidestepYaw, -15).move(true, true);
+            return Controls.look(sidestepYaw, sidestepNoJump ? 0 : -15).move(true, !sidestepNoJump);
         }
 
         if (foothold != null) {
@@ -1075,6 +1082,10 @@ final class WaterPocket {
                     scanFootholdCeil = ceilPos;
                     footholdScan = 1;
                     return Controls.look(player.yaw(), 58).move(false, true);
+                } else if (deepHard(hit.block()) && !hasFloorInReach(ceilPos) && player.air() >= 80) {
+                    footholdScan = 0;
+                    skipped.put(ceilPos, player.tick() + 160);
+                    return startSidestep(player);
                 }
             }
 
@@ -1305,6 +1316,10 @@ final class WaterPocket {
     }
 
     private Controls startSidestep(Observation player) {
+        return startSidestep(player, true);
+    }
+
+    private Controls startSidestep(Observation player, boolean jump) {
         int now = player.tick();
         boolean stalled = sidestepOrigin != null && sidestepOrigin.distance(player) < 0.85;
         if (now - sidestepLastTick > 40 || sidestepOrigin == null
@@ -1315,9 +1330,38 @@ final class WaterPocket {
         }
         sidestepOrigin = Pos.feet(player);
         sidestepLastTick = now;
+        sidestepNoJump = !jump;
         sidestepUntil = now + 16;
         stallTicks = 0;
-        return Controls.look(sidestepYaw, -15).move(true, true);
+        return Controls.look(sidestepYaw, jump ? -15 : 0).move(true, jump);
+    }
+
+    boolean lavaOverhead(Observation player) {
+        int fx = (int) Math.floor(player.x());
+        int fz = (int) Math.floor(player.z());
+        int headY = (int) Math.floor(player.y() + 1.80 + 0.06);
+        var hit = player.view().crosshair();
+        if (hit != null && hit.block().equals("minecraft:lava")
+                && Math.abs(hit.x() - fx) <= 1 && Math.abs(hit.z() - fz) <= 1
+                && hit.y() >= headY - 1 && hit.y() <= headY + 2) {
+            return true;
+        }
+        for (var face : player.view().blocks()) {
+            if (face.block().equals("minecraft:lava") && face.x() == fx && face.z() == fz
+                    && face.y() >= headY && face.y() <= headY + 2) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean deepHard(String block) {
+        return switch (block) {
+            case "minecraft:deepslate", "minecraft:cobbled_deepslate", "minecraft:obsidian",
+                 "minecraft:crying_obsidian", "minecraft:basalt", "minecraft:blackstone",
+                 "minecraft:ancient_debris", "minecraft:reinforced_deepslate" -> true;
+            default -> block.startsWith("minecraft:deepslate_");
+        };
     }
 
     private static Controls centerAndRise(Observation player, Pos column) {
